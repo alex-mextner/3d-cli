@@ -24,6 +24,8 @@ compatibility wrappers.
 - `lib/cli/remote.py` builds the rsync/ssh argv and loads `~/.config/3d-cli/remote.yaml` for `3d remote`.
 - `lib/cli/resources.py` sizes every worker pool and caps native thread pools
   (`THREED_MAX_WORKERS`, default `min(6, cores / 2)`); the dispatcher applies it first.
+- `lib/cli/agenttools_loader.py` imports the vendored agent-tools `agenttools_subscriptions` library from `lib/vendor/` (one `SubscriptionsUnavailable` error when it is missing or damaged; `printer_ops/agentsub.py` turns that into stand-ins so an alert still reaches the `tg` fallback).
+- `lib/vendor/agenttools_subscriptions/` is a verbatim copy of the agent-tools library of that name (stamp: `lib/vendor/VERSION`). Never edit it here: change agent-tools, then run `scripts/sync_agenttools_subscriptions.py`. Vendored because 3d-cli's CI cannot reach the private agent-tools repository; `tests/test_agenttools_vendor.py` fails when the copy differs from the stamped commit.
 - `lib/errors.py` defines structured CLI errors and exit-code mapping.
 
 ### Commands
@@ -116,7 +118,8 @@ Target package: `lib/geometry/`, with subpackages only when a real boundary appe
   `watch.py` / `watch_run.py` / `watch_sinks.py` (`3d printer watch`: detectors, streams,
   the event Dispatcher and its staged sinks; agents first, `tg` (with the frame, after the optional
   automatic pause) only when nobody can judge, as one short message per incident under a per-printer cooldown: `watch.tg_fallback`, on by default), `subscriptions.py` (`3d printer subscribe`: the agent-subscription
-  registry `subscriptions.yaml` and the `SubscriptionSink` every watcher adds),
+  registry `subscriptions.yaml` and the `SubscriptionSink` every watcher adds; the locked registry/state files, `omp-live`
+  send-with-receipt and the omp-in-tmux spawner come from the vendored agent-tools library, bound in `agentsub.py`),
   `auto_pause.py` (`watch.pause_without_agent`: the watcher's own claimed, once-per-job native
   pause for critical verified findings when no agent took the alert; shares `guard.py`'s claim), and
   `printer_agent.py` (`3d printer agent`: the temporary per-printer omp agent in tmux for
