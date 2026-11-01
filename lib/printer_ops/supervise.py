@@ -983,12 +983,16 @@ def cmd_notify_failure(
     try:
         if not printing_when_stopped(name, kind, env.states(), now):
             return 0
+        from printer_ops.agentsub import SubscriptionsUnavailable
         from printer_ops.subscriptions import DeliveryState
         from printer_ops.watch_sinks import find_tool, run_real_tg
 
-        ledger = env.ledger or DeliveryState()
+        try:
+            ledger = env.ledger or DeliveryState()
+        except SubscriptionsUnavailable:   # no state to throttle with: the failure is reported rather than lost
+            ledger = None
         key = f"supervisor-down:{name}:{kind}"
-        if not ledger.claim_warning(key, now, NOTIFY_EVERY_S, fail_open=True):
+        if ledger is not None and not ledger.claim_warning(key, now, NOTIFY_EVERY_S, fail_open=True):
             return 0
         run = runner or run_real_tg
         status = env_vars.get("EXIT_STATUS", "")
@@ -1004,7 +1008,8 @@ def cmd_notify_failure(
             timeout=60,
         )
         if r.returncode != 0:
-            ledger.release_warning(key)  # not delivered: the next stop may try again
+            if ledger is not None:
+                ledger.release_warning(key)  # not delivered: the next stop may try again
             print(
                 f"supervise: tg refused the failure line: exit {r.returncode}",
                 file=sys.stderr,

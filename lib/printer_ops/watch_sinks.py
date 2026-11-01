@@ -56,13 +56,13 @@ import subprocess
 import sys
 import threading
 import time
-import uuid
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from printer_ops.agentsub import UNAVAILABLE, OmpLiveBase, SubscriptionsUnavailable
 from printer_ops.watch import CRITICAL, INFO, WARNING, Event, severity_rank
 
 if TYPE_CHECKING:
@@ -127,7 +127,11 @@ def notify_held_service(printer: str, *, runner: Runner | None = None, now: floa
 
     try:
         stamp = time.time() if now is None else now
-        if not DeliveryState().claim_warning("held-service", stamp, HELD_WARNING_EVERY_S):
+        try:
+            claimed = DeliveryState().claim_warning("held-service", stamp, HELD_WARNING_EVERY_S)
+        except SubscriptionsUnavailable:   # no state to throttle with: the warning is sent rather than lost
+            claimed = True
+        if not claimed:
             return False
         r = run([find_tool("tg") or "tg", "--tag", "problem",
                     f"[{printer}] a printer watcher service refused to start: it was started with --dry-run, which "
@@ -483,90 +487,12 @@ class TgSink(Sink):
                 _log(f"{printer}: the folded-alerts summary was not sent: {exc}")
 
 
-class OmpLive:
-    """The `tg-ctl omp-live` bridge into live omp sessions (status + send), shared by the
-    steer and subscription sinks."""
-
-    STATUS_TIMEOUT_S = 10.0   # `status` probes every socket itself: more than this means a stuck bridge
-    SEND_TIMEOUT_S = 30.0
+class OmpLive(OmpLiveBase):
+    """The `tg-ctl omp-live` bridge into live omp sessions (status + send), shared by the steer and
+    subscription sinks. The mechanics are agent-tools' `OmpLive`; 3d-cli only names its request ids."""
 
     def __init__(self, *, runner: Runner = subprocess.run, tgctl: str = "tg-ctl") -> None:
-        self.runner = runner
-        self.tgctl = tgctl
-
-    def sessions(self) -> list[dict[str, Any]]:
-        """The live omp sessions NOW (never cached): `omp-live status` drops a registry entry whose
-        pid is gone and probes each live socket, within STATUS_TIMEOUT_S."""
-        try:
-            r = self.runner([self.tgctl, "omp-live", "status", "--json"], text=True, capture_output=True,
-                            timeout=self.STATUS_TIMEOUT_S)
-        except FileNotFoundError as exc:
-            raise RuntimeError(f"{self.tgctl} not found: cannot reach omp sessions") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"tg-ctl omp-live status did not answer within {self.STATUS_TIMEOUT_S:g} s") from exc
-        if r.returncode != 0:
-            raise RuntimeError(f"tg-ctl omp-live status exit {r.returncode}: {(r.stderr or '').strip()[:200]}")
-        try:
-            hosts = json.loads(r.stdout or "[]")
-        except ValueError as exc:
-            raise RuntimeError(f"tg-ctl omp-live status printed no JSON: {(r.stdout or '').strip()[:120]!r}") from exc
-        return [h for h in hosts if isinstance(h, dict)] if isinstance(hosts, list) else []
-
-    @staticmethod
-    def resolve(target: str, hosts: list[dict[str, Any]], *, titles: bool = True) -> list[dict[str, Any]]:
-        """pid, sessionId, sessionId prefix, then (with `titles`) a unique title substring;
-        `all` = every host. Subscriptions pass titles=False: a dead session id that merely
-        appears in another session's title must not reach that session."""
-        t = target
-        if t == "all":
-            return hosts
-        matchers: list[Callable[[dict[str, Any]], bool]] = [
-            lambda h: str(h.get("pid")) == t,
-            lambda h: str(h.get("sessionId", "")) == t,
-            lambda h: str(h.get("sessionId", "")).startswith(t),
-        ]
-        if titles:
-            matchers.append(lambda h: t.lower() in str(h.get("title") or "").lower())
-        for match in matchers:
-            sel = [h for h in hosts if match(h)]
-            if sel:
-                if len(sel) > 1:
-                    names = "; ".join(f"{h.get('pid')} {h.get('title')!r}" for h in sel)
-                    raise RuntimeError(f"steer target {t!r} matches {len(sel)} sessions ({names}); "
-                                       "use the sessionId (prefix) or pid")
-                return sel
-        raise RuntimeError(f"no live omp session matches {t!r} (see: omp-steer list)")
-
-    def send(self, host: dict[str, Any], text: str) -> None:
-        """Deliver `text` and require the host's receipt: `ok` + `accepted` for THIS request id and
-        session. An exit 0 without it (an old bridge, a half answer) counts as NOT delivered."""
-        rid = f"3d-printer-watch-{int(time.time() * 1000)}-{host.get('pid')}-{uuid.uuid4().hex[:8]}"
-        sid = str(host.get("sessionId"))
-        try:
-            r = self.runner([self.tgctl, "omp-live", "send", str(host.get("pid")), "--request-id", rid,
-                             "--session", sid, text],
-                            text=True, capture_output=True, timeout=self.SEND_TIMEOUT_S)
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"omp-live send to {host.get('pid')}: no acknowledgement within "
-                               f"{self.SEND_TIMEOUT_S:g} s") from exc
-        out = (r.stdout or "").strip()
-        if r.returncode != 0 or '"ok":false' in out.replace(" ", ""):
-            raise RuntimeError(f"omp-live send to {host.get('pid')} failed: {(out or r.stderr or '').strip()[:300]}")
-        if not self._acknowledged(out, rid, sid):
-            raise RuntimeError(f"omp-live send to {host.get('pid')} was not acknowledged (no `accepted` receipt for "
-                               f"request {rid}): {out[:200] or '(empty answer)'}")
-
-    @staticmethod
-    def _acknowledged(out: str, rid: str, sid: str) -> bool:
-        for line in reversed(out.splitlines()):
-            try:
-                reply = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(reply, dict):
-                return (reply.get("ok") is True and reply.get("accepted") is True
-                        and reply.get("requestId") == rid and str(reply.get("sessionId")) == sid)
-        return False
+        super().__init__(runner=runner, tgctl=tgctl, request_prefix="3d-printer-watch")
 
 
 class SteerSink(Sink):
@@ -678,16 +604,20 @@ class Dispatcher:
         `3d printer subscribe` registry (every printer, so watch and vision reach subscribers
         without flags; the registry is re-read when it changes)."""
         from printer_ops.printer_agent import PrinterAgents, PrinterAgentSink, record_event
-        from printer_ops.subscriptions import DeliveryState, SubscriptionSink
+        from printer_ops.subscriptions import DeliveryState, subscription_sink
 
         if dry_run:
             refuse_dry_run_service(printer)
-        state = DeliveryState()
-        sinks = [*sinks_for(settings["sinks"], dry_run=dry_run), SubscriptionSink(dry_run=dry_run, state=state)]
+        # Without the vendored agent-tools library there is no delivery state: the subscription sink then
+        # reports `subscriber_unreachable`, the agent sink hands every alert back, and tg (no ledger = no
+        # cooldown, never muted) is what reaches the user.
+        state = DeliveryState() if UNAVAILABLE is None else None
+        sinks = [*sinks_for(settings["sinks"], dry_run=dry_run), subscription_sink(dry_run=dry_run, state=state)]
         # Managed subscribers may be intentionally read-only. Never replace a missing
         # managed agent with a broader default agent when the operator disables fallback.
         if settings.get("agent_fallback", True):
-            agents = PrinterAgents(state=state, ready_timeout_s=settings.get("agent_ack_s", 90.0))
+            agents = None if state is None else PrinterAgents(state=state,
+                                                              ready_timeout_s=settings.get("agent_ack_s", 90.0))
             sinks.append(PrinterAgentSink(agents=agents, dry_run=dry_run))
         self.add(printer, sinks, settings["min_severity"], settings["dedup_s"])
         route = self.routes.get("tg")

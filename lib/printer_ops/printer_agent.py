@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any
 
 from errors import ThreeDError, UsageError
+from printer_ops.agentsub import SubscriptionsUnavailable
 from printer_ops.subscriptions import (
     DeliveryState,
     Registry,
@@ -558,7 +559,12 @@ class PrinterAgentSink(Sink):
         reached: list[Event] = []
         for printer, evs in by_printer.items():
             if self.agents is None:
-                self.agents = PrinterAgents()
+                try:
+                    self.agents = PrinterAgents()
+                except SubscriptionsUnavailable as exc:   # no library, no agent: the tg fallback gets them
+                    self.stats.last_error = f"{printer}: {exc.message}"
+                    _log(f"{printer}: {exc.message}")
+                    continue
             agents = self.agents
             if self.dry_run:
                 _log(f"dry-run temporary {printer} agent ({session_name(printer)}):\n{agent_alert(evs, printer)}")
