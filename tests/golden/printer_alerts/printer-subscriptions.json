@@ -1,0 +1,83 @@
+{
+ "subscriptions": {
+  "sf61c94d438": {
+   "last_ts": "1970-01-12T13:50:25+00:00",
+   "last_printer": "u1",
+   "last_kinds": [
+    "vision_detached"
+   ],
+   "last_target": "session 01a12cd6-7b39 pid 433553",
+   "delivered": 4,
+   "consecutive_failed": 0
+  },
+  "s1f2a4268e0": {
+   "last_ts": "1970-01-12T13:47:55+00:00",
+   "last_printer": "u1",
+   "last_kinds": [
+    "bed_free"
+   ],
+   "last_target": "session 01a12cd6-7b39 pid 433553",
+   "delivered": 1,
+   "consecutive_failed": 0
+  },
+  "sa57169f6c1": {
+   "last_error": "omp-live send to 14610 was not acknowledged (no `accepted` receipt for request 3d-printer-watch-<rid>): {\"ok\":true}",
+   "last_error_ts": "1970-01-12T14:49:39+00:00",
+   "failed": 2,
+   "consecutive_failed": 2
+  }
+ },
+ "agents": {
+  "u1": {
+   "start_claimed": 1003049.0,
+   "started": "1970-01-12T14:37:29+00:00",
+   "handoff_asked": null,
+   "stopped": null,
+   "start_failures": 0,
+   "last_ts": "1970-01-12T14:50:39+00:00",
+   "last_kinds": [
+    "vision_dead_again"
+   ],
+   "consecutive_errors": 0,
+   "dry_run_ts": null,
+   "dry_run_events": null,
+   "handoff_asked_ts": "<wall clock>",
+   "last_error": "omp-live send to 9002 was not acknowledged (no `accepted` receipt for request 3d-printer-watch-<rid>): {\"ok\":true}",
+   "last_error_ts": "1970-01-12T14:49:39+00:00"
+  }
+ },
+ "counters": {
+  "u1": {
+   "subscriber_dead": 9,
+   "agent_start_failed": 8,
+   "fallback_tg_sent": 4,
+   "agent_restart_limit": 1,
+   "fallback_tg_folded": 2,
+   "fallback_tg_failed": 1,
+   "subscriber_unreachable": 1,
+   "subscriber_send_failed": 1
+  }
+ },
+ "limiter": {
+  "u1": {
+   "last_sent": 1003749.0,
+   "max_severity": 1,
+   "folded": 0,
+   "kinds": []
+  }
+ },
+ "pruned": [
+  {
+   "id": "s9f1fd27b8e",
+   "session": "deadbeef",
+   "printers": [
+    "u1"
+   ],
+   "dead_since": "1970-01-12T13:48:55+00:00",
+   "pruned": "1970-01-16T14:50:39+00:00"
+  }
+ ],
+ "warnings": {
+  "bed-free:s1f2a4268e0": 1000075.0
+ }
+}

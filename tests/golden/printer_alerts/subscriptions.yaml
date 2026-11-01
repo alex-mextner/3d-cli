@@ -1,0 +1,24 @@
+# Agent subscriptions to printer alerts. Managed by `3d printer subscribe` /
+# `3d printer unsubscribe`; read live by `3d printer watch` and `3d printer vision`.
+prune_after_days: 3
+subscriptions:
+- id: s9acc4998f5
+  session: 01a12cd6
+  printers:
+  - u1
+  kinds:
+  - exception
+  - vision_*
+  min_severity: warning
+  note: golden
+  created: '2026-01-01T00:00:00+00:00'
+- id: sdad36b32e9
+  session: 01a11af0
+  printers:
+  - u1
+  kinds: []
+  min_severity: warning
+  note: ''
+  created: '2026-01-01T00:00:00+00:00'
+  'on': bed-free
+  once: true
