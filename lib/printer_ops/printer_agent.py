@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any
 
 from errors import ThreeDError, UsageError
+from printer_ops.agentsub import SubscriptionsUnavailable
 from printer_ops.subscriptions import (
     DeliveryState,
     Registry,
@@ -558,6 +559,16 @@ class PrinterAgentSink(Sink):
         if self.agents is not None:
             self.agents.join(timeout)
 
+    def agents_for(self, printer: str) -> PrinterAgents | None:
+        """The agents of this sink, built on first use; None when the shared library is unavailable."""
+        if self.agents is None:
+            try:
+                self.agents = PrinterAgents()
+            except SubscriptionsUnavailable as exc:   # no library, no agent: the tg fallback gets them
+                self.stats.last_error = f"{printer}: {exc.message}"
+                _log(f"{printer}: {exc.message}")
+        return self.agents
+
     def deliver(self, events: list[Event], suppressed: int = 0) -> list[Event]:
         mine = [e for e in events if severity_rank(e.severity) >= severity_rank(AGENT_MIN_SEVERITY)]
         by_printer: dict[str, list[Event]] = {}
@@ -565,9 +576,9 @@ class PrinterAgentSink(Sink):
             by_printer.setdefault(e.printer, []).append(e)
         reached: list[Event] = []
         for printer, evs in by_printer.items():
-            if self.agents is None:
-                self.agents = PrinterAgents()
-            agents = self.agents
+            agents = self.agents_for(printer)
+            if agents is None:
+                continue
             if self.dry_run:
                 _log(f"dry-run temporary {printer} agent ({session_name(printer)}):\n{agent_alert(evs, printer)}")
                 agents.record_dry_run(printer, evs)  # the only persisted trace: nothing else happens
@@ -586,6 +597,15 @@ class PrinterAgentSink(Sink):
             agents.record_success(printer, evs)
             reached += evs
         return reached
+
+
+def agent_sink(state: DeliveryState, ready_timeout_s: float, *, dry_run: bool = False) -> PrinterAgentSink:
+    """The LAST_RESORT sink of a watcher. Without the agent-tools library no agent can start: the sink then
+    reports each batch as not taken (`PrinterAgentSink.agents_for`) and the `tg` fallback gets it."""
+    try:
+        return PrinterAgentSink(agents=PrinterAgents(state=state, ready_timeout_s=ready_timeout_s), dry_run=dry_run)
+    except SubscriptionsUnavailable:
+        return PrinterAgentSink(dry_run=dry_run)
 
 
 # ---- CLI ------------------------------------------------------------------------------------

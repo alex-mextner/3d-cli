@@ -29,10 +29,7 @@ INVARIANTS: stdlib + pyyaml (lazy); a broken registry or a dead session is recor
 """
 from __future__ import annotations
 
-import contextlib
 import dataclasses
-import datetime
-import fcntl
 import fnmatch
 import hashlib
 import json
@@ -40,21 +37,29 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from errors import InvalidArgument, ThreeDError, UsageError
+from printer_ops.agentsub import (
+    UNAVAILABLE,
+    DeliveryStateBase,
+    EntryCodecBase,
+    RegistryBase,
+    atomic_write,
+    consecutive_failures,
+    flock,
+    iso,
+)
 from printer_ops.watch import INFO, SEVERITIES, WARNING, Event, severity_rank
 from printer_ops.watch_sinks import Admission, Dispatcher, OmpLive, Runner, Sink
 
 REGISTRY_NAME = "subscriptions.yaml"
 STATE_NAME = "printer-subscriptions.json"
-DEFAULT_PRUNE_DAYS = 3.0   # a session dead for longer is removed from the registry (0 = never)
 # Failed deliveries in a row after which an entry is flagged stale (`3d printer subscriptions`,
 # doctor check `alert-subscribers`): the delivery state counts one per failed delivery attempt
 # and resets on the first success, so a session that was only briefly away never reaches it.
@@ -69,10 +74,6 @@ class RegistryError(ThreeDError):
 
 def _log(msg: str) -> None:
     print(f"subscriptions: {msg}", file=sys.stderr, flush=True)
-
-
-def iso(ts: float) -> str:
-    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
 def registry_path() -> Path:
@@ -221,265 +222,74 @@ def _trigger(on: Any, once: Any, printers: tuple[str, ...], kinds: tuple[str, ..
 
 # ---- registry -------------------------------------------------------------------------------
 
-@contextlib.contextmanager
-def flock(path: Path) -> Iterator[None]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a+") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
+class PrinterCodec(EntryCodecBase[Subscription]):
+    """A `subscriptions.yaml` entry: the printer fields of `Subscription`, validated by `make`."""
 
-
-def atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
-class Registry:
-    """`subscriptions.yaml`: `{subscriptions: [entry, ...]}`. Reads are lock-free (writes are
-    atomic renames); every change is read-modify-write under `subscriptions.yaml.lock`."""
-
-    HEADER = ("# Agent subscriptions to printer alerts. Managed by `3d printer subscribe` /\n"
+    file_format = "yaml"
+    header = ("# Agent subscriptions to printer alerts. Managed by `3d printer subscribe` /\n"
               "# `3d printer unsubscribe`; read live by `3d printer watch` and `3d printer vision`.\n")
+    parse_errors = (ThreeDError,)
+
+    def fail(self, path: Path, why: str) -> Exception:
+        return RegistryError(f"{path}: {why}", command="printer",
+                             remediation=[f"Fix or delete {path}, then check: 3d printer subscriptions"])
+
+    def raw_ok(self, raw: Any) -> str | None:
+        return None if isinstance(raw, dict) and raw.get("session") else "must be a mapping with `session: ID`"
+
+    def parse(self, raw: dict[Any, Any], where: str) -> Subscription:
+        return make(session=raw["session"], printers=raw.get("printers"), kinds=raw.get("kinds"),
+                    min_severity=raw.get("min_severity", WARNING), note=str(raw.get("note") or ""),
+                    created=str(raw.get("created") or ""),
+                    sid=str(raw["id"]) if raw.get("id") else None, where=where,
+                    on=raw.get("on", raw.get(True)), once=raw.get("once", False))  # YAML 1.1 reads a bare `on:` key as True
+
+    def dump(self, entry: Subscription) -> dict[str, Any]:
+        return entry.to_dict()
+
+    def ident(self, entry: Subscription) -> str:
+        return entry.id
+
+    def same(self, a: Subscription, b: Subscription) -> bool:
+        return (a.session, a.printers, a.kinds, a.on) == (b.session, b.printers, b.kinds, b.on)
+
+    def merge(self, old: Subscription, new: Subscription) -> Subscription:
+        """An entry keeps its id and `created` when the same session + filters subscribe again."""
+        return dataclasses.replace(new, id=old.id, created=old.created or new.created)
+
+
+class Registry(RegistryBase[Subscription]):
+    """`subscriptions.yaml`: `{subscriptions: [entry, ...]}`. Reads are lock-free (writes are
+    atomic renames); every change is read-modify-write under `subscriptions.yaml.lock`. The locking, the
+    atomic write and the extra top-level keys (`prune_after_days`) are the library's."""
 
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or registry_path()
-
-    def _error(self, why: str) -> RegistryError:
-        return RegistryError(f"{self.path}: {why}", command="printer",
-                             remediation=[f"Fix or delete {self.path}, then check: 3d printer subscriptions"])
-
-    def _read_doc(self) -> Any:
-        """The parsed registry file (None: missing or empty)."""
-        import yaml
-
-        try:
-            text = self.path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return None
-        except OSError as exc:
-            raise self._error(f"cannot read: {exc}") from exc
-        try:
-            return yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            raise self._error(f"invalid YAML: {exc}") from exc
-
-    def _entry(self, i: int, raw: Any) -> Subscription:
-        where = f"subscriptions[{i}]."
-        if not isinstance(raw, dict) or not raw.get("session"):
-            raise self._error(f"{where[:-1]} must be a mapping with `session: ID`")
-        try:
-            return make(session=raw["session"], printers=raw.get("printers"), kinds=raw.get("kinds"),
-                        min_severity=raw.get("min_severity", WARNING), note=str(raw.get("note") or ""),
-                        created=str(raw.get("created") or ""),
-                        sid=str(raw["id"]) if raw.get("id") else None, where=where,
-                        on=raw.get("on", raw.get(True)), once=raw.get("once", False))  # YAML 1.1 reads a bare `on:` key as True
-        except ThreeDError as exc:
-            raise self._error(exc.message) from exc
-
-    def load(self) -> list[Subscription]:
-        data = self._read_doc()
-        if data is None:
-            return []
-        if not isinstance(data, dict) or not isinstance(data.get("subscriptions", []), list):
-            raise self._error("top level must be `subscriptions: [ ... ]`")
-        days = data.get("prune_after_days")
-        if days is not None and (isinstance(days, bool) or not isinstance(days, (int, float)) or days < 0):
-            raise self._error("prune_after_days must be a number of days >= 0 (0 = never prune)")
-        out = [self._entry(i, raw) for i, raw in enumerate(data.get("subscriptions") or [])]
-        ids = [s.id for s in out]
-        dup = sorted({i for i in ids if ids.count(i) > 1})
-        if dup:
-            raise self._error(f"duplicate id(s) {', '.join(dup)}")
-        return out
-
-    def _settings(self) -> dict[str, Any]:
-        """The registry's top-level keys other than `subscriptions` (`prune_after_days`); {} when unreadable."""
-        import yaml
-
-        try:
-            data = yaml.safe_load(self.path.read_text(encoding="utf-8"))
-        except (OSError, yaml.YAMLError):
-            return {}
-        return {k: v for k, v in data.items() if k != "subscriptions"} if isinstance(data, dict) else {}
-
-    def prune_after_days(self) -> float:
-        """Days a dead session may stay registered; a bad value (load() reports it) means the default."""
-        days = self._settings().get("prune_after_days", DEFAULT_PRUNE_DAYS)
-        if isinstance(days, bool) or not isinstance(days, (int, float)) or days < 0:
-            return DEFAULT_PRUNE_DAYS
-        return float(days)
-
-    def save(self, subs: list[Subscription]) -> None:
-        import yaml
-
-        body = yaml.safe_dump({**self._settings(), "subscriptions": [s.to_dict() for s in subs]},
-                              sort_keys=False, allow_unicode=True)
-        atomic_write(self.path, self.HEADER + body)
-
-    def update(self, change: Callable[[list[Subscription]], list[Subscription]]) -> list[Subscription]:
-        with flock(self.path.with_name(self.path.name + ".lock")):
-            new = change(self.load())
-            self.save(new)
-            return new
-
-    def put(self, sub: Subscription) -> tuple[Subscription, bool]:
-        """Add, or update the entry with the same session + printers + kinds (keeping its id and
-        `created`). -> (entry, is_new)."""
-        got: dict[str, Any] = {}
-
-        def same(s: Subscription) -> bool:
-            return (s.session, s.printers, s.kinds, s.on) == (sub.session, sub.printers, sub.kinds, sub.on)
-
-        def change(subs: list[Subscription]) -> list[Subscription]:
-            old = next((s for s in subs if same(s)), None)  # by identity: an entry keeps its id
-            if old is None and any(s.id == sub.id for s in subs):
-                raise self._error(f"id {sub.id} of the new entry collides with another subscription")
-            new = dataclasses.replace(sub, id=old.id, created=old.created or sub.created) if old else sub
-            got.update(sub=new, new=old is None)
-            return [new if same(s) else s for s in subs] if old else [*subs, new]
-
-        self.update(change)
-        return got["sub"], got["new"]
-
-    def remove(self, pick: Callable[[Subscription], bool]) -> list[Subscription]:
-        gone: list[Subscription] = []
-
-        def change(subs: list[Subscription]) -> list[Subscription]:
-            gone.extend(s for s in subs if pick(s))
-            return [s for s in subs if not pick(s)]
-
-        self.update(change)
-        return gone
+        super().__init__(path or registry_path(), PrinterCodec())
 
 
 # ---- delivery state -------------------------------------------------------------------------
 
-class DeliveryState:
+class DeliveryState(DeliveryStateBase):
     """Shared by every watcher process (flock + atomic replace); failures are logged, never raised.
     `subscriptions`: id -> last delivery / error / `dead_since`; `agents`: printer -> temporary agent
     state; `counters`: printer -> failures of the delivery chain (CHAIN_COUNTERS); `pruned`: the
     registry entries removed for being dead too long (newest last); `limiter`: printer -> the outgoing
     message limiter (`last_sent`, `max_severity` sent in this incident, `folded` count + `kinds` waiting
-    for the cooldown to end)."""
+    for the cooldown to end). The file mechanics, claims, counters and agent rows are the library's
+    (agent-tools `agenttools_subscriptions.state`); the `scope` of a row is a printer here."""
+
+    scope_key = "last_printer"
 
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or state_path()
-
-    def read(self) -> dict[str, Any]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-        for key in ("subscriptions", "agents", "counters", "limiter"):
-            if not isinstance(data.get(key), dict):
-                data[key] = {}
-        if not isinstance(data.get("pruned"), list):
-            data["pruned"] = []
-        return data
-
-    def update(self, change: Callable[[dict[str, Any]], Any]) -> Any:
-        try:
-            with flock(self.path.with_name(self.path.name + ".lock")):
-                data = self.read()
-                result = change(data)
-                atomic_write(self.path, json.dumps(data, ensure_ascii=False, indent=1))
-                return result
-        except OSError as exc:
-            _log(f"state {self.path}: {exc}")
-            return None
+        super().__init__(path or state_path(), log=_log)
 
     def record(self, sid: str, events: list[Event], now: float, *, ok: bool, detail: str) -> None:
-        def change(data: dict[str, Any]) -> None:
-            row = data["subscriptions"].setdefault(sid, {})
-            if ok:
-                row.update(last_ts=iso(now), last_printer=events[0].printer if events else None,
-                           last_kinds=sorted({e.kind for e in events}), last_target=detail,
-                           delivered=int(row.get("delivered", 0)) + len(events), consecutive_failed=0)
-            else:
-                row.update(last_error=detail, last_error_ts=iso(now), failed=int(row.get("failed", 0)) + len(events),
-                           consecutive_failed=consecutive_failures(row) + 1)
+        self.record_delivery(sid, scope=events[0].printer if events else None, kinds=[e.kind for e in events],
+                             count=len(events), now=now, ok=ok, detail=detail)
 
-        self.update(change)
-
-    def mark_dead(self, sid: str, now: float) -> None:
-        """The subscription's session is not live: remember since when (the first time only; an entry
-        already marked costs no state rewrite)."""
-        if "dead_since_ts" in self.read()["subscriptions"].get(sid, {}):
-            return
-
-        def change(data: dict[str, Any]) -> None:
-            row = data["subscriptions"].setdefault(sid, {})
-            if not isinstance(row.get("dead_since_ts"), (int, float)):
-                row.update(dead_since_ts=now, dead_since=iso(now))
-
-        self.update(change)
-
-    def mark_live(self, sid: str) -> None:
-        """The session answers again (`omp -r` keeps the session id): it is no longer dead."""
-        row = self.read()["subscriptions"].get(sid)
-        if not isinstance(row, dict) or "dead_since_ts" not in row:
-            return
-
-        def change(data: dict[str, Any]) -> None:
-            data["subscriptions"].get(sid, {}).pop("dead_since_ts", None)
-            data["subscriptions"].get(sid, {}).pop("dead_since", None)
-
-        self.update(change)
-
-    def record_pruned(self, sub: Subscription, dead_since: Any, now: float) -> None:
-        def change(data: dict[str, Any]) -> None:
-            data["subscriptions"].pop(sub.id, None)
-            data["pruned"] = [*data["pruned"], {"id": sub.id, "session": sub.session, "printers": list(sub.printers),
-                                                "dead_since": dead_since, "pruned": iso(now)}][-PRUNED_KEPT:]
-
-        self.update(change)
-
-    def claim_warning(self, key: str, now: float, every_s: float, *, fail_open: bool = False) -> bool:
-        """True (and the slot is taken) when no warning `key` was sent in the last `every_s` seconds;
-        `release_warning` gives the slot back. An unusable state file (`update` returns None) refuses the claim,
-        unless `fail_open`: a warning that must not be lost is then sent every time."""
-        def change(data: dict[str, Any]) -> bool:
-            warned = data.setdefault("warnings", {})
-            last = warned.get(key)
-            if isinstance(last, (int, float)) and 0 <= now - last < every_s:
-                return False
-            warned[key] = now
-            return True
-
-        claimed = self.update(change)
-        if claimed is None and fail_open:  # the state file is unusable: say it rather than stay silent
-            return True
-        return bool(claimed)
-
-    def release_warning(self, key: str) -> None:
-        """Give back a slot taken by `claim_warning(key)`: the warning could not be sent, so the next try is not held off."""
-        def change(data: dict[str, Any]) -> None:
-            data.setdefault("warnings", {}).pop(key, None)
-
-        self.update(change)
-
-    def bump(self, printer: str, name: str, n: int = 1) -> None:
-        """Count `n` more failures of the chain of `printer` (names: CHAIN_COUNTERS)."""
-        def change(data: dict[str, Any]) -> None:
-            row = data["counters"].setdefault(printer, {})
-            row[name] = int(row.get(name, 0)) + n
-
-        self.update(change)
+    def record_pruned(self, sub: Subscription, dead_since: Any, now: float) -> None:  # type: ignore[override]
+        super().record_pruned({"id": sub.id, "session": sub.session, "printers": list(sub.printers),
+                               "dead_since": dead_since}, now)
 
     def admit(self, printer: str, severity: int, kinds: list[str], now: float, cooldown_s: float) -> Admission:
         """May `printer` send a message about `kinds` (one per event, worst severity rank `severity`)?
@@ -530,30 +340,6 @@ class DeliveryState:
 
         self.update(change)
 
-    def agent(self, printer: str) -> dict[str, Any]:
-        row = self.read()["agents"].get(printer)
-        return row if isinstance(row, dict) else {}
-
-    def set_agent(self, printer: str, **fields: Any) -> None:
-        def change(data: dict[str, Any]) -> None:
-            data["agents"].setdefault(printer, {}).update(fields)
-
-        self.update(change)
-
-    def claim_start(self, printer: str, now: float, every_s: float) -> bool:
-        """True (and the start slot is taken) when no agent was started for `printer` in `every_s`."""
-        def change(data: dict[str, Any]) -> bool:
-            row = data["agents"].setdefault(printer, {})
-            last = row.get("start_claimed")
-            if isinstance(last, (int, float)) and 0 <= now - last < every_s:
-                return False
-            row["start_claimed"] = now
-            return True
-
-        return bool(self.update(change))
-
-
-PRUNED_KEPT = 20
 # Failures of the delivery chain, counted per printer in DeliveryState.counters and listed by
 # `3d printer subscriptions` and `3d printer agent list`. Name -> what it counts.
 CHAIN_COUNTERS = {
@@ -593,28 +379,6 @@ def counter_lines(counters: dict[str, Any], *, printers: tuple[str, ...] = ()) -
 
 
 # ---- health of the entries --------------------------------------------------------------------
-
-def _ts(value: Any) -> float | None:
-    try:
-        return datetime.datetime.fromisoformat(str(value)).timestamp()
-    except ValueError:
-        return None
-
-
-def consecutive_failures(row: dict[str, Any]) -> int:
-    """Failed deliveries since the last success. State written before the counter existed has only
-    the lifetime `failed` total: when its last event was a failure (no success, or an error newer
-    than the last success) that total is the best (upper) bound."""
-    n = row.get("consecutive_failed")
-    if isinstance(n, int) and not isinstance(n, bool):
-        return max(n, 0)
-    failed = row.get("failed")
-    if not isinstance(failed, int) or isinstance(failed, bool) or failed <= 0:
-        return 0
-    last_ok, last_bad = _ts(row.get("last_ts")), _ts(row.get("last_error_ts"))
-    if last_bad is None or (last_ok is not None and last_ok >= last_bad):
-        return 0
-    return failed
 
 
 @dataclass(frozen=True)
@@ -1134,6 +898,33 @@ class SubscriptionSink(Sink):
                     _log(f"handoff request to the {p} agent failed: {exc}")
 
 
+class UnavailableSubscriptionSink(Sink):
+    """Stands in for `SubscriptionSink` when the agent-tools library cannot be loaded (`agentsub.UNAVAILABLE`):
+    nobody can tell who is subscribed or live, so nothing is sent and every batch is reported as
+    `subscriber_unreachable` (logged, and `stats.last_error` for the heartbeat). The batch falls through to
+    the printer agent and then to the `tg` fallback: an alert is never lost to a missing library."""
+
+    name = "subscriptions"
+    rate = None
+    agent = True
+
+    def __init__(self, why: str) -> None:
+        super().__init__()
+        self.why = why
+
+    def deliver(self, events: list[Event], suppressed: int = 0) -> list[Event]:
+        self.stats.last_error = f"subscriber_unreachable: {self.why}"
+        _log(f"{self.stats.last_error} — {len(events)} event(s) go on to the agent/tg fallback")
+        return []
+
+
+def subscription_sink(*, dry_run: bool = False, state: DeliveryState | None = None) -> Sink:
+    """The sink a watcher adds for every printer: the real one, or the stand-in without the library."""
+    if UNAVAILABLE is not None:
+        return UnavailableSubscriptionSink(UNAVAILABLE)
+    return SubscriptionSink(dry_run=dry_run, state=state)
+
+
 # ---- CLI ------------------------------------------------------------------------------------
 
 USAGE = """3d printer subscribe --session ID [--printer P,P] [--kinds K,K] [--min-severity LEVEL] [--note TEXT] [--json]
@@ -1523,8 +1314,9 @@ def run(sub: str, argv: list[str]) -> int:
     return cmd_list(argv[1:] if argv and argv[0] == "list" else argv)
 
 
-__all__ = ["CHAIN_COUNTERS", "DEFAULT_PRUNE_DAYS", "ON_EVENTS", "STALE_AFTER_FAILURES", "USAGE", "DeliveryState", "Health",
-           "Registry", "RegistryError", "SubscriptionSink", "Subscription", "agent_message", "alert_text", "atomic_write",
-           "bed_free_event", "bed_free_message", "consecutive_failures", "counter_lines", "dead_age_s", "flock",
-           "fresh_frame_hint", "frames_of", "has_vision", "has_watcher", "healths", "iso", "liveness", "make", "names",
-           "ordered", "parse", "read_health", "run", "sub_id", "unwatched"]
+__all__ = ["CHAIN_COUNTERS", "ON_EVENTS", "STALE_AFTER_FAILURES", "USAGE", "DeliveryState", "Health",
+           "PrinterCodec", "Registry", "RegistryError", "SubscriptionSink", "Subscription", "UnavailableSubscriptionSink",
+           "agent_message", "alert_text", "atomic_write", "bed_free_event", "bed_free_message", "consecutive_failures",
+           "counter_lines", "dead_age_s", "flock", "fresh_frame_hint", "frames_of", "has_vision", "has_watcher", "healths",
+           "iso", "liveness", "make", "names", "ordered", "parse", "read_health", "run", "sub_id", "subscription_sink",
+           "unwatched"]
