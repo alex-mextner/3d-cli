@@ -60,7 +60,6 @@ from printer_ops.watch_sinks import Admission, Dispatcher, OmpLive, Runner, Sink
 
 REGISTRY_NAME = "subscriptions.yaml"
 STATE_NAME = "printer-subscriptions.json"
-DEFAULT_PRUNE_DAYS = 3.0   # a session dead for longer is removed from the registry (0 = never)
 # Failed deliveries in a row after which an entry is flagged stale (`3d printer subscriptions`,
 # doctor check `alert-subscribers`): the delivery state counts one per failed delivery attempt
 # and resets on the first success, so a session that was only briefly away never reaches it.
@@ -1259,7 +1258,7 @@ def run(sub: str, argv: list[str]) -> int:
     return cmd_list(argv[1:] if argv and argv[0] == "list" else argv)
 
 
-__all__ = ["CHAIN_COUNTERS", "DEFAULT_PRUNE_DAYS", "ON_EVENTS", "STALE_AFTER_FAILURES", "USAGE", "DeliveryState", "Health",
+__all__ = ["CHAIN_COUNTERS", "ON_EVENTS", "STALE_AFTER_FAILURES", "USAGE", "DeliveryState", "Health",
            "PrinterCodec", "Registry", "RegistryError", "SubscriptionSink", "Subscription", "UnavailableSubscriptionSink",
            "agent_message", "alert_text", "atomic_write", "bed_free_event", "bed_free_message", "consecutive_failures",
            "counter_lines", "dead_age_s", "flock", "fresh_frame_hint", "frames_of", "has_vision", "has_watcher", "healths",
