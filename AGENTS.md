@@ -313,6 +313,19 @@ if offline** (must never block `render`/`help`). `OPENSCADPATH` is auto-exported
 `libs/` by `cli/env.export_openscadpath()` (called in the dispatcher before any
 subprocess) so `include <BOSL2/std.scad>` resolves with no manual step.
 
+### Vendored agent-tools library
+`lib/vendor/agenttools_subscriptions/` is a **verbatim copy** of agent-tools' `lib/agenttools_subscriptions/`
+(the shared subscription mechanism: locked registry/state files, `omp-live` send with receipt, omp-in-tmux
+spawner). It is vendored because 3d-cli's CI (GitHub Actions) cannot reach the private agent-tools repository
+and its public mirror lags; agent-tools stays the single source of truth. **Never edit the copy by hand**:
+change the library in agent-tools, then run `python3 scripts/sync_agenttools_subscriptions.py` (it re-copies from
+`~/dev/agent-tools` / `~/xp/agent-tools`, or `--source PATH`, and rewrites the stamp `lib/vendor/VERSION` with the
+commit). `tests/test_agenttools_vendor.py` fails when the copy differs from the stamped commit (when a checkout
+holding it exists) and `ruff`/`mypy` skip the directory. Code imports it only through
+`cli.agenttools_loader` / `printer_ops/agentsub.py`; a copy that cannot be loaded degrades to the `tg` fallback
+(`tests/test_printer_alert_library_missing.py`). Printer behaviour on top of it is pinned byte for byte by
+`tests/test_printer_alert_golden.py` (regenerate its `tests/golden/printer_alerts/` only for an intended change).
+
 ## Commit discipline (project specifics)
 
 General commit hygiene — atomic commits, AI review before commit, the pre-commit

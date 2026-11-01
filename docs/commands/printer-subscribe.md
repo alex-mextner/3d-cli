@@ -130,6 +130,15 @@ with the failure counters of the delivery chain per printer (below). `--json` pr
 data as an array (`dead_for_s` per entry). The delivery state lives in
 `~/.local/state/3d-cli/printer-subscriptions.json`, not in the registry.
 
+The registry and state files, the `omp-live` send with receipt and the tmux/omp spawner of the temporary
+agent are the shared agent-tools library `agenttools_subscriptions` (the same mechanism routes desktop
+errors to a subscribed agent for ubuntu-tweaks). 3d-cli carries a verbatim copy in `lib/vendor/`
+(`lib/vendor/VERSION` names the agent-tools commit; refresh with `scripts/sync_agenttools_subscriptions.py`);
+the printer parts stay here: the entry fields, matching, message texts, the `tg` limiter and the agent's role.
+The file formats above are unchanged. If the vendored copy cannot be loaded the subscription sink reports
+`subscriber_unreachable` (log line + the sink's `last_error`), no agent can be started, and every warning+
+alert goes to the `tg` fallback at once (without the delivery state there is no cooldown, so nobody is muted).
+
 **Stale entries** ([#526](https://github.com/alex-mextner/3d-cli/issues/526)). An entry whose session is not
 live, or whose last 5 deliveries in a row failed (the state keeps `consecutive_failed`, reset by the first
 success; state written before that counter existed falls back to the lifetime `failed` total when its last
