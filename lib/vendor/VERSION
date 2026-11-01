@@ -1,0 +1,4 @@
+package: agenttools_subscriptions
+package-version: 0.1.0
+agent-tools-commit: 2567817ad32ee89bd452e7c7c864a84b2e8bf21f+dirty
+source: lib/agenttools_subscriptions of agent-tools (copied verbatim by scripts/sync_agenttools_subscriptions.py)
