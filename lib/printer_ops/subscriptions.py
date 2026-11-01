@@ -261,19 +261,36 @@ class Registry:
         return RegistryError(f"{self.path}: {why}", command="printer",
                              remediation=[f"Fix or delete {self.path}, then check: 3d printer subscriptions"])
 
-    def load(self) -> list[Subscription]:
+    def _read_doc(self) -> Any:
+        """The parsed registry file (None: missing or empty)."""
         import yaml
 
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            return []
+            return None
         except OSError as exc:
             raise self._error(f"cannot read: {exc}") from exc
         try:
-            data = yaml.safe_load(text)
+            return yaml.safe_load(text)
         except yaml.YAMLError as exc:
             raise self._error(f"invalid YAML: {exc}") from exc
+
+    def _entry(self, i: int, raw: Any) -> Subscription:
+        where = f"subscriptions[{i}]."
+        if not isinstance(raw, dict) or not raw.get("session"):
+            raise self._error(f"{where[:-1]} must be a mapping with `session: ID`")
+        try:
+            return make(session=raw["session"], printers=raw.get("printers"), kinds=raw.get("kinds"),
+                        min_severity=raw.get("min_severity", WARNING), note=str(raw.get("note") or ""),
+                        created=str(raw.get("created") or ""),
+                        sid=str(raw["id"]) if raw.get("id") else None, where=where,
+                        on=raw.get("on", raw.get(True)), once=raw.get("once", False))  # YAML 1.1 reads a bare `on:` key as True
+        except ThreeDError as exc:
+            raise self._error(exc.message) from exc
+
+    def load(self) -> list[Subscription]:
+        data = self._read_doc()
         if data is None:
             return []
         if not isinstance(data, dict) or not isinstance(data.get("subscriptions", []), list):
@@ -281,19 +298,7 @@ class Registry:
         days = data.get("prune_after_days")
         if days is not None and (isinstance(days, bool) or not isinstance(days, (int, float)) or days < 0):
             raise self._error("prune_after_days must be a number of days >= 0 (0 = never prune)")
-        out: list[Subscription] = []
-        for i, raw in enumerate(data.get("subscriptions") or []):
-            where = f"subscriptions[{i}]."
-            if not isinstance(raw, dict) or not raw.get("session"):
-                raise self._error(f"{where[:-1]} must be a mapping with `session: ID`")
-            try:
-                out.append(make(session=raw["session"], printers=raw.get("printers"), kinds=raw.get("kinds"),
-                                min_severity=raw.get("min_severity", WARNING), note=str(raw.get("note") or ""),
-                                created=str(raw.get("created") or ""),
-                                sid=str(raw["id"]) if raw.get("id") else None, where=where,
-                                on=raw.get("on", raw.get(True)), once=raw.get("once", False)))  # YAML 1.1 reads a bare `on:` key as True
-            except ThreeDError as exc:
-                raise self._error(exc.message) from exc
+        out = [self._entry(i, raw) for i, raw in enumerate(data.get("subscriptions") or [])]
         ids = [s.id for s in out]
         dup = sorted({i for i in ids if ids.count(i) > 1})
         if dup:
@@ -839,6 +844,21 @@ def bed_free_message(event: Event, sub: Subscription) -> str:
 
 # ---- the sink -------------------------------------------------------------------------------
 
+def _matching(s: Subscription, events: list[Event]) -> list[Event]:
+    """The `events` the subscription `s` takes."""
+    return [e for e in events if s.matches(e)]
+
+
+def _among(events: list[Event], reached: list[Event]) -> list[Event]:
+    """`events` that are (by identity) in `reached`, in their own order."""
+    return [e for e in events if any(e is r for r in reached)]
+
+
+def _not_in(events: list[Event], seen: list[Event]) -> list[Event]:
+    """`events` that are not (by identity) in `seen`."""
+    return [e for e in events if all(e is not g for g in seen)]
+
+
 class SubscriptionSink(Sink):
     """One `tg-ctl omp-live send` per live subscribed session per batch. Returns the events that
     reached a session; a dead session is recorded, never raised. When a session that takes every
@@ -1040,44 +1060,66 @@ class SubscriptionSink(Sink):
         if not matched:
             return []
         now = self.clock()
+        hosts = self._live_hosts(matched, now)
+        if hosts is None:
+            return []
+        reached: list[Event] = []
+        for host, subs, evs in self._group_by_session(matched, hosts, now).values():
+            reached += self._deliver_group(host, subs, evs, hosts, now)
+        self._prune(now)
+        return _among(events, reached)
+
+    def _live_hosts(self, matched: list[tuple[Subscription, list[Event]]], now: float) -> list[dict[str, Any]] | None:
+        """The live omp sessions asked afresh for EVERY delivery (never a cached "live"); None when nobody can
+        tell (tg-ctl missing/broken): nothing is sent, every matched subscription records the failure."""
         try:
-            hosts = self.live.sessions()   # asked afresh for EVERY delivery: never a cached "live"
-        except Exception as exc:  # tg-ctl missing/broken: nobody can tell who is live, nothing is sent
+            return self.live.sessions()
+        except Exception as exc:
             for s, evs in matched:
                 self._fail(s, evs, str(exc), now, "subscriber_unreachable")
-            return []
+            return None
+
+    def _host_of(self, s: Subscription, evs: list[Event], hosts: list[dict[str, Any]], now: float) -> dict[str, Any] | None:
+        """`s`'s live session; None (recorded as dead, its events fall through) when it is not live."""
+        try:
+            return OmpLive.resolve(s.session, hosts, titles=False)[0]
+        except RuntimeError as exc:
+            self._dead(s, evs, str(exc), now)
+            return None
+
+    def _group_by_session(self, matched: list[tuple[Subscription, list[Event]]], hosts: list[dict[str, Any]],
+                          now: float) -> dict[str, tuple[dict[str, Any], list[Subscription], list[Event]]]:
+        """The subscriptions (with their events) that resolve to a live session, per session; a dead one is recorded."""
         groups: dict[str, tuple[dict[str, Any], list[Subscription], list[Event]]] = {}
         for s, evs in matched:
-            try:
-                host = OmpLive.resolve(s.session, hosts, titles=False)[0]
-            except RuntimeError as exc:
-                self._dead(s, evs, str(exc), now)
+            host = self._host_of(s, evs, hosts, now)
+            if host is None:
                 continue
             if not self.dry_run:
                 self.state.mark_live(s.id)
             _, subs, got = groups.setdefault(str(host.get("sessionId")), (host, [], []))
             subs.append(s)
-            got += [e for e in evs if all(e is not g for g in got)]
-        reached: list[Event] = []
-        for host, subs, evs in groups.values():
-            if self.dry_run:  # liveness is real, only the send is skipped
-                _log(f"dry-run {', '.join(s.id for s in subs)} -> session {subs[0].session} "
-                     f"(pid {host.get('pid')}):\n{agent_message(evs, subs)}")
-                reached += evs
-                continue
-            try:
-                self.live.send(host, agent_message(evs, subs))
-            except Exception as exc:  # also "accepted but never acknowledged": that is NOT delivered
-                for s in subs:
-                    self._fail(s, [e for e in evs if s.matches(e)], str(exc), now, "subscriber_send_failed")
-                continue
+            got += _not_in(evs, got)
+        return groups
+
+    def _deliver_group(self, host: dict[str, Any], subs: list[Subscription], evs: list[Event],
+                       hosts: list[dict[str, Any]], now: float) -> list[Event]:
+        """One send to one session; -> the events that reached it ([] when the send failed)."""
+        if self.dry_run:  # liveness is real, only the send is skipped
+            _log(f"dry-run {', '.join(s.id for s in subs)} -> session {subs[0].session} "
+                 f"(pid {host.get('pid')}):\n{agent_message(evs, subs)}")
+            return evs
+        try:
+            self.live.send(host, agent_message(evs, subs))
+        except Exception as exc:  # also "accepted but never acknowledged": that is NOT delivered
             for s in subs:
-                self.state.record(s.id, [e for e in evs if s.matches(e)], now, ok=True,
-                                  detail=f"session {host.get('sessionId')} pid {host.get('pid')}")
-            reached += evs
-            self._handoffs(subs, {e.printer for e in evs}, host, hosts)
-        self._prune(now)
-        return [e for e in events if any(e is r for r in reached)]
+                self._fail(s, _matching(s, evs), str(exc), now, "subscriber_send_failed")
+            return []
+        for s in subs:
+            self.state.record(s.id, _matching(s, evs), now, ok=True,
+                              detail=f"session {host.get('sessionId')} pid {host.get('pid')}")
+        self._handoffs(subs, {e.printer for e in evs}, host, hosts)
+        return evs
 
     def _handoffs(self, subs: list[Subscription], printers: set[str], host: dict[str, Any],
                   hosts: list[dict[str, Any]]) -> None:
@@ -1185,6 +1227,18 @@ _FLAGS = {"--json", "--all", "--send", "--once"}
 _LISTS = {"--printer", "--kinds"}
 
 
+def _take_value(argv: list[str], i: int, opts: dict[str, Any]) -> None:
+    """The value of the option at `argv[i]`: a comma list (`_LISTS`, repeatable) or the plain string."""
+    a = argv[i]
+    if i + 1 >= len(argv):
+        raise UsageError(f"{a} needs a value", command="printer")
+    v = argv[i + 1]
+    if a in _LISTS:
+        opts.setdefault(a, []).extend(x.strip() for x in v.split(",") if x.strip())
+    else:
+        opts[a] = v
+
+
 def parse(argv: list[str], allowed: set[str], sub: str) -> tuple[list[str], dict[str, Any]]:
     pos: list[str] = []
     opts: dict[str, Any] = {}
@@ -1192,13 +1246,7 @@ def parse(argv: list[str], allowed: set[str], sub: str) -> tuple[list[str], dict
     while i < len(argv):
         a = argv[i]
         if a in _VALUE and a in allowed:
-            if i + 1 >= len(argv):
-                raise UsageError(f"{a} needs a value", command="printer")
-            v = argv[i + 1]
-            if a in _LISTS:
-                opts.setdefault(a, []).extend(x.strip() for x in v.split(",") if x.strip())
-            else:
-                opts[a] = v
+            _take_value(argv, i, opts)
             i += 2
             continue
         if a in _FLAGS and a in allowed:
@@ -1354,6 +1402,39 @@ def _stale_text(h: Health) -> str:
             f"; remove it: 3d printer unsubscribe --id {h.sub.id}")
 
 
+def _list_json(subs: list[Subscription], live: dict[str, dict[str, Any]], state: dict[str, Any],
+               by_id: dict[str, Health], now: float) -> str:
+    return json.dumps([{**s.to_dict(), "live": live[s.id], "state": state.get(s.id, {}),
+                        "dead_for_s": dead_age_s(state.get(s.id), now),
+                        "stale": by_id[s.id].stale, "stale_reasons": by_id[s.id].reasons,
+                        "consecutive_failed": by_id[s.id].consecutive_failed,
+                        "last_success": by_id[s.id].last_success} for s in subs],
+                      ensure_ascii=False, indent=1)
+
+
+def _print_staleness(st: dict[str, Any], h: Health, reg: Registry, now: float) -> None:
+    if (age := dead_age_s(st, now)) is not None:
+        days = reg.prune_after_days()
+        print(f"  STALE: dead since {st.get('dead_since')} ({age / 3600:.1f} h); "
+              + (f"removed automatically after {days:g} d" if days > 0 else "automatic removal is off"))
+    elif h.stale:  # dead sessions are described above; this is a live one that keeps failing
+        print(f"  {_stale_text(h)}")
+
+
+def _print_entry(s: Subscription, st: dict[str, Any], live_info: dict[str, Any], h: Health, reg: Registry,
+                 now: float) -> None:
+    print(f"{s.id}  {s.target} — {s.filters()}")
+    print(f"  {_live_text(live_info)}")
+    last = (f"{st['last_ts']} {st.get('last_printer')} {','.join(st.get('last_kinds') or [])} "
+            f"({st.get('delivered', 0)} delivered)") if st.get("last_ts") else "never"
+    print(f"  last delivery: {last}")
+    if st.get("last_error"):
+        print(f"  last error: {st.get('last_error_ts')} {st['last_error']}")
+    _print_staleness(st, h, reg, now)
+    if s.note:
+        print(f"  note: {s.note}")
+
+
 def cmd_list(argv: list[str]) -> int:
     _, opts = parse(argv, {"--json"}, "subscriptions")
     reg = Registry()
@@ -1369,34 +1450,14 @@ def cmd_list(argv: list[str]) -> int:
                 f"printer agent or nowhere. Subscribe a live session: 3d printer subscribe --session ID --printer {p}"
                 for p in missing]
     if opts.get("--json"):
-        print(json.dumps([{**s.to_dict(), "live": live[s.id], "state": state.get(s.id, {}),
-                           "dead_for_s": dead_age_s(state.get(s.id), now),
-                           "stale": by_id[s.id].stale, "stale_reasons": by_id[s.id].reasons,
-                           "consecutive_failed": by_id[s.id].consecutive_failed,
-                           "last_success": by_id[s.id].last_success} for s in subs],
-                         ensure_ascii=False, indent=1))
+        print(_list_json(subs, live, state, by_id, now))
         for w in warnings:  # stdout stays the array consumers already parse
             print(w, file=sys.stderr)
         return 0
     if not subs:
         print(f"no subscriptions (registry: {reg.path})\nAdd one: 3d printer subscribe --session ID --printer NAME")
     for s in subs:
-        st = state.get(s.id, {})
-        print(f"{s.id}  {s.target} — {s.filters()}")
-        print(f"  {_live_text(live[s.id])}")
-        last = (f"{st['last_ts']} {st.get('last_printer')} {','.join(st.get('last_kinds') or [])} "
-                f"({st.get('delivered', 0)} delivered)") if st.get("last_ts") else "never"
-        print(f"  last delivery: {last}")
-        if st.get("last_error"):
-            print(f"  last error: {st.get('last_error_ts')} {st['last_error']}")
-        if (age := dead_age_s(st, now)) is not None:
-            days = reg.prune_after_days()
-            print(f"  STALE: dead since {st.get('dead_since')} ({age / 3600:.1f} h); "
-                  + (f"removed automatically after {days:g} d" if days > 0 else "automatic removal is off"))
-        elif by_id[s.id].stale:  # dead sessions are described above; this is a live one that keeps failing
-            print(f"  {_stale_text(by_id[s.id])}")
-        if s.note:
-            print(f"  note: {s.note}")
+        _print_entry(s, state.get(s.id, {}), live[s.id], by_id[s.id], reg, now)
     if subs:
         print(f"registry: {reg.path}")
     for p in full["pruned"][-5:]:

@@ -376,21 +376,26 @@ class TgSink(Sink):
             pauser = self.pausers.get(printer)
             if pauser is None:
                 continue
-            try:
-                result = pauser.pause([e for e in events if e.printer == printer])
-            except Exception as exc:  # the words must still reach the user
-                _log(f"{printer}: automatic pause crashed: {exc.__class__.__name__}: {exc}")
-                self._count(printer, "auto_pause_failed")
-                out[printer] = ["The automatic pause crashed: the print was NOT paused — check the printer."]
-                continue
-            if result is None:
-                continue
-            self._count(printer, f"auto_pause_{result.outcome}")
-            _log(f"{printer}: automatic pause {result.outcome}: {result.detail}")
-            if self.on_pause is not None:
-                self.on_pause(result)
-            out[printer] = pause_lines(result)
+            lines = self._pause_one(printer, pauser, [e for e in events if e.printer == printer])
+            if lines is not None:
+                out[printer] = lines
         return out
+
+    def _pause_one(self, printer: str, pauser: Pauser, events: list[Event]) -> list[str] | None:
+        """One printer's pause attempt; -> its message lines (None: nothing was paused or reported)."""
+        try:
+            result = pauser.pause(events)
+        except Exception as exc:  # the words must still reach the user
+            _log(f"{printer}: automatic pause crashed: {exc.__class__.__name__}: {exc}")
+            self._count(printer, "auto_pause_failed")
+            return ["The automatic pause crashed: the print was NOT paused — check the printer."]
+        if result is None:
+            return None
+        self._count(printer, f"auto_pause_{result.outcome}")
+        _log(f"{printer}: automatic pause {result.outcome}: {result.detail}")
+        if self.on_pause is not None:
+            self.on_pause(result)
+        return pause_lines(result)
 
     def startup_test(self, printers: list[str], *, role: str = "watch", now: float | None = None) -> bool | None:
         """Prove at start that the user can be reached: ONE `[TEST]` message through the same `tg` command line
@@ -443,27 +448,35 @@ class TgSink(Sink):
         now = self.clock()
         errors: list[Exception] = []
         for printer in dict.fromkeys(e.printer for e in events):
-            mine = [e for e in events if e.printer == printer]
-            cooldown = self.cooldowns.get(printer, DEFAULT_COOLDOWN_S)
-            adm = Admission(True)
-            if self.ledger is not None:
-                adm = self.ledger.admit(printer, max(severity_rank(e.severity) for e in mine),
-                                        [e.kind for e in mine], now, cooldown)
-            if not adm.send:
-                self._count(printer, "fallback_tg_folded", len(mine))
-                _log(f"{printer}: tg message folded by the {cooldown / 60:g} min cooldown "
-                     f"({', '.join(dict.fromkeys(e.kind for e in mine))})")
-                continue
-            try:
-                self._send(short_text(printer, mine, paused.get(printer, []), adm), tg_frames(mine))
-                self._count(printer, "fallback_tg_sent")
-            except Exception as exc:  # the other printers of the batch still get theirs
-                self._count(printer, "fallback_tg_failed")
-                if self.ledger is not None:
-                    self.ledger.restore_limiter(printer, adm.before)
-                errors.append(exc)
+            error = self._deliver_printer(printer, [e for e in events if e.printer == printer],
+                                          paused.get(printer, []), now)
+            if error is not None:   # the other printers of the batch still get theirs
+                errors.append(error)
         if errors:
             raise errors[0]
+
+    def _deliver_printer(self, printer: str, mine: list[Event], paused_lines: list[str], now: float) -> Exception | None:
+        """One printer's message: admitted by the limiter, then sent. -> the send's error (its limiter slot is
+        handed back), or None."""
+        cooldown = self.cooldowns.get(printer, DEFAULT_COOLDOWN_S)
+        adm = Admission(True)
+        if self.ledger is not None:
+            adm = self.ledger.admit(printer, max(severity_rank(e.severity) for e in mine),
+                                    [e.kind for e in mine], now, cooldown)
+        if not adm.send:
+            self._count(printer, "fallback_tg_folded", len(mine))
+            _log(f"{printer}: tg message folded by the {cooldown / 60:g} min cooldown "
+                 f"({', '.join(dict.fromkeys(e.kind for e in mine))})")
+            return None
+        try:
+            self._send(short_text(printer, mine, paused_lines, adm), tg_frames(mine))
+            self._count(printer, "fallback_tg_sent")
+        except Exception as exc:
+            self._count(printer, "fallback_tg_failed")
+            if self.ledger is not None:
+                self.ledger.restore_limiter(printer, adm.before)
+            return exc
+        return None
 
     def maintain(self) -> None:
         """Send the `+N more: kinds` line of every printer whose cooldown has ended."""
@@ -530,12 +543,17 @@ class OmpLive:
         for match in matchers:
             sel = [h for h in hosts if match(h)]
             if sel:
-                if len(sel) > 1:
-                    names = "; ".join(f"{h.get('pid')} {h.get('title')!r}" for h in sel)
-                    raise RuntimeError(f"steer target {t!r} matches {len(sel)} sessions ({names}); "
-                                       "use the sessionId (prefix) or pid")
-                return sel
+                return OmpLive._only(t, sel)
         raise RuntimeError(f"no live omp session matches {t!r} (see: omp-steer list)")
+
+    @staticmethod
+    def _only(t: str, sel: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """`sel` when it is one session; a target that names several is refused, never guessed."""
+        if len(sel) > 1:
+            names = "; ".join(f"{h.get('pid')} {h.get('title')!r}" for h in sel)
+            raise RuntimeError(f"steer target {t!r} matches {len(sel)} sessions ({names}); "
+                               "use the sessionId (prefix) or pid")
+        return sel
 
     def send(self, host: dict[str, Any], text: str) -> None:
         """Deliver `text` and require the host's receipt: `ok` + `accepted` for THIS request id and
@@ -771,14 +789,7 @@ class Dispatcher:
             self.last_event[e.printer] = e.to_json()
         taken: set[int] = set()
         for route in sorted(self.routes.values(), key=lambda r: r.sink.stage):
-            mine = [e for e in events if e.printer in route.printers]
-            if route.sink.stage != FIRST:
-                left = [e for e in mine if id(e) not in taken]
-                if route.sink.stage == FALLBACK:
-                    route.sink.stats.left_to_agent += len(mine) - len(left)
-                    # what no agent is meant to take (info) is no emergency
-                    left = [e for e in left if severity_rank(e.severity) >= severity_rank(WARNING)]
-                mine = left
+            mine = self._due(route, events, taken)
             if not mine:
                 continue
             got = self._deliver(route, mine, now)
@@ -786,20 +797,44 @@ class Dispatcher:
                 taken.update(id(e) for e in got)
         return [e for e in events if id(e) in taken]
 
+    @staticmethod
+    def _due(route: _Route, events: list[Event], taken: set[int]) -> list[Event]:
+        """The events this route's sink is to get: its printers' events; a LAST_RESORT or FALLBACK sink only
+        gets what no agent took (a FALLBACK sink also counts those and skips what is below warning)."""
+        mine = [e for e in events if e.printer in route.printers]
+        if route.sink.stage == FIRST:
+            return mine
+        left = [e for e in mine if id(e) not in taken]
+        if route.sink.stage == FALLBACK:
+            route.sink.stats.left_to_agent += len(mine) - len(left)
+            # what no agent is meant to take (info) is no emergency
+            left = [e for e in left if severity_rank(e.severity) >= severity_rank(WARNING)]
+        return left
+
+    @staticmethod
+    def _hold_back(route: _Route, events: list[Event], now: float) -> list[Event] | None:
+        """What `_deliver` returns when the sink's rate budget is used up; None = the budget allows a send."""
+        sink = route.sink
+        if sink.rate is None:
+            return None
+        limit, per = sink.rate
+        while route.sent and now - route.sent[0] > per:
+            route.sent.popleft()
+        critical = any(e.severity == CRITICAL for e in events)
+        if len(route.sent) >= limit and not critical:
+            route.held += len(events)
+            sink.stats.suppressed += len(events)
+            # a --steer agent that is only rate-limited and was reached last time still has
+            # them (its next message counts them); a dead one does not
+            return events if sink.agent and route.last_ok else []
+        return None
+
     def _deliver(self, route: _Route, events: list[Event], now: float) -> list[Event]:
         """-> the events that reached the sink's target ([] when held back or failed)."""
         sink = route.sink
-        if sink.rate is not None:
-            limit, per = sink.rate
-            while route.sent and now - route.sent[0] > per:
-                route.sent.popleft()
-            critical = any(e.severity == CRITICAL for e in events)
-            if len(route.sent) >= limit and not critical:
-                route.held += len(events)
-                sink.stats.suppressed += len(events)
-                # a --steer agent that is only rate-limited and was reached last time still has
-                # them (its next message counts them); a dead one does not
-                return events if sink.agent and route.last_ok else []
+        held = self._hold_back(route, events, now)
+        if held is not None:
+            return held
         try:
             got = sink.deliver(events, suppressed=route.held)
         except Exception as exc:  # a sink must never kill the watcher
