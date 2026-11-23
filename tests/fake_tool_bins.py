@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-FAKE_TOOLS = ("tg", "tg-ctl", "omp", "tmux", "systemd-run", "omp-steer")
+FAKE_TOOLS = ("tg", "tg-ctl", "omp", "tmux", "systemd-run", "omp-steer", "agent-sub")
 # modules whose find_tool() falls back to fixed install dirs (~/.local/bin, /usr/bin) after PATH
 _TOOL_DIR_MODULES = ("printer_ops.printer_agent", "printer_ops.watch_sinks")
 
@@ -46,6 +46,9 @@ if name == "systemd-run":  # a resource scope: run the wrapped command (lib/cli/
 if name == "tg-ctl" and sys.argv[1:4] == ["omp-live", "status", "--json"]:
     print("[]")
 if name == "tmux" and sys.argv[1:2] == ["has-session"]:
+    sys.exit(1)
+if name == "agent-sub":
+    print("A shared-broker fixture must provide the receipt for this test.", file=sys.stderr)
     sys.exit(1)
 """
 

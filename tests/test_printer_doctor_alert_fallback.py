@@ -1,5 +1,5 @@
 """`alert-fallback-agent` (Refs #526): with no live subscriber, can the temporary printer agent take the alerts?
-Temp state dir, fake tmux runner, fake tool paths, fake `tg-ctl`: never the real tmux, omp or state."""
+Temp state dir, fake shared status runner and `tg-ctl`: never real workers, delivery, or state."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from printer_doctor.engine import Options, run_printer, summarize
 from printer_doctor.registry import discover_checks
 from printer_doctor_fakes import (
     FakeTgCtl,
-    FakeTmux,
+    FakeSharedAgent,
     agent_sources,
     ev,
     rig,
@@ -21,7 +21,6 @@ from printer_doctor_fakes import (
     target,
 )
 from printer_ops import subscriptions as subs
-from printer_ops.printer_agent import session_name
 
 CHECK = {c.id: c for c in discover_checks()}["alert-fallback-agent"]
 LIVE = {
@@ -42,9 +41,9 @@ class Lab:
                  running: bool = False) -> None:  # fmt: skip
         self.base = tmp_path
         self.tg = FakeTgCtl(hosts)
-        self.tmux = FakeTmux({session_name("p1")} if running else set())
+        self.broker = FakeSharedAgent(running=running)
         self.subscriptions = subscription_sources(tmp_path, self.tg)
-        self.agents = agent_sources(tmp_path, self.tmux, tools)
+        self.agents = agent_sources(tmp_path, self.broker, tools)
         assert self.agents.state is not None
         self.state = self.agents.state
 
@@ -117,7 +116,7 @@ def test_passes_when_a_live_subscriber_takes_the_alerts_whatever_the_agent_looks
     lab.agent_row(last_error="tmux not found", last_error_ts=T1, consecutive_errors=9)
     rec, r = lab.run()
     assert rec.result.status == "pass" and "not needed" in rec.result.summary
-    assert lab.tmux.calls == [] and r.journal == []
+    assert lab.broker.calls == [] and r.journal == []
 
 
 def test_passes_with_a_running_agent_that_took_the_newest_watcher_alert(
@@ -129,9 +128,8 @@ def test_passes_with_a_running_agent_that_took_the_newest_watcher_alert(
     res = lab.run()[0].result
     assert res.status == "pass" and "running" in res.summary, res.summary
     assert ev(res)["agent"]["running"] is True and ev(res)["problems"] == []
-    assert all(
-        "has-session" in c for c in lab.tmux.calls
-    )  # only asked whether the session exists
+    assert len(lab.broker.calls) == 1
+    assert lab.broker.calls[0][1] == "status"
 
 
 def test_passes_with_a_startable_agent_and_nothing_to_compare(tmp_path: Path) -> None:
@@ -141,7 +139,7 @@ def test_passes_with_a_startable_agent_and_nothing_to_compare(tmp_path: Path) ->
     res = lab.run()[0].result
     assert (
         res.status == "pass"
-        and "startable on the next alert" in res.summary
+        and "source is vacant" in res.summary
         and "no alert yet" in res.summary
     )
 
@@ -160,26 +158,85 @@ def test_an_agent_that_took_a_slightly_older_alert_is_within_the_grace(
 # ---- failing --------------------------------------------------------------------------------------
 
 
-def test_fails_with_no_subscriber_and_no_tmux(tmp_path: Path) -> None:
-    lab = Lab(tmp_path, hosts=[LIVE], tools={"tmux": None, "omp": "/usr/bin/omp"})
+def test_fails_with_no_shared_dependency(tmp_path: Path) -> None:
+    lab = Lab(tmp_path, hosts=[LIVE], tools={"agent-sub": None})
     rec, _ = lab.run()
     res = rec.result
     assert (res.status, res.severity) == ("fail", "error")
-    assert (
-        "tmux is not installed" in res.summary
-        and ev(res)["tmux"] is None
-        and ev(res)["omp"] == "/usr/bin/omp"
-    )
-    assert (
-        ev(res)["agent"]["running"] is False and lab.tmux.calls == []
-    )  # no tmux: nothing to ask
-    assert rec.fix is not None and rec.fix.manual_steps[0].startswith("Install tmux")
+    assert "agent-sub is not installed" in res.summary
+    assert ev(res)["agent_sub"] is None and lab.broker.calls == []
+    assert rec.fix is not None
+    assert rec.fix.manual_steps[0].startswith("Install the shared agent-sub")
 
 
-def test_fails_with_no_omp(tmp_path: Path) -> None:
-    lab = Lab(tmp_path, hosts=[LIVE], tools={"tmux": "/usr/bin/tmux", "omp": None})
+def test_shared_status_does_not_require_private_tmux_or_omp_lookup(
+    tmp_path: Path,
+) -> None:
+    lab = Lab(tmp_path, tools={"agent-sub": "/usr/bin/agent-sub"}, running=True)
     res = lab.run()[0].result
-    assert res.status == "fail" and "omp is not installed" in res.summary
+    assert res.status == "pass" and ev(res)["agent"]["running"] is True
+    assert len(lab.broker.calls) == 1
+
+
+def test_shared_status_unknown_is_not_vacancy_or_success(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.broker.owned = {"state": "unknown"}
+    lab.broker.native = {"state": "unknown"}
+    res = lab.run()[0].result
+    assert res.status == "skip" and "cannot confirm" in res.summary
+    assert ev(res)["agent"]["running"] is None
+
+
+def test_shared_status_requires_exact_owned_endpoint_identity(tmp_path: Path) -> None:
+    lab = Lab(tmp_path, running=True)
+    assert lab.broker.owned is not None
+    lab.broker.owned["endpoint"]["instance_id"] = ""
+    res = lab.run()[0].result
+    assert res.status == "skip" and ev(res)["agent"]["running"] is None
+
+
+def test_absent_owned_worker_does_not_imply_native_vacancy(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.broker.owned = {"state": "absent"}
+    lab.broker.native = {"state": "reserved"}
+    res = lab.run()[0].result
+    assert res.status == "skip" and ev(res)["agent"]["running"] is None
+
+
+def test_unknown_shared_status_does_not_hide_a_recorded_delivery_failure(
+    tmp_path: Path,
+) -> None:
+    lab = Lab(tmp_path)
+    lab.broker.native = {"state": "unknown"}
+    lab.agent_row(last_error="delivery refused", last_error_ts=T1)
+    res = lab.run()[0].result
+    assert res.status == "fail" and "delivery refused" in res.summary
+
+
+def test_invalid_shared_status_is_not_success(tmp_path: Path) -> None:
+    lab = Lab(tmp_path)
+    lab.broker.invalid = True
+    assert lab.run()[0].result.status == "skip"
+
+
+def test_pending_shared_delivery_does_not_claim_endpoint_acceptance(
+    tmp_path: Path,
+) -> None:
+    lab = Lab(tmp_path)
+    lab.broker.pending_deadline = "2027-01-15T08:00:00+00:00"
+    res = lab.run()[0].result
+    assert res.status == "skip" and "delivery is pending" in res.summary
+    assert ev(res)["agent"]["last_alert"] is None
+
+
+def test_shared_status_errors_are_unknown_without_a_second_launch(
+    tmp_path: Path,
+) -> None:
+    lab = Lab(tmp_path)
+    lab.broker.missing = True
+    res = lab.run()[0].result
+    assert res.status == "skip"
+    assert "cannot confirm" in res.summary and len(lab.broker.calls) == 1
 
 
 def test_fails_when_the_agent_took_alerts_before_but_the_newest_watcher_alert_never_reached_it(
@@ -295,7 +352,7 @@ def test_skips_a_printer_without_a_watcher_an_offline_one_and_unknown_liveness(
 def test_a_read_only_run_writes_nothing_and_a_fix_run_executes_nothing(
     tmp_path: Path,
 ) -> None:
-    lab = Lab(tmp_path, hosts=[LIVE], tools={"tmux": None, "omp": None})
+    lab = Lab(tmp_path, hosts=[LIVE], tools={"agent-sub": None})
     lab.agent_row(last_ts=T0)
     before = lab.state.path.read_text()
     rec, r = lab.run(Options(fix=True, yes=True))
@@ -308,30 +365,24 @@ def test_a_read_only_run_writes_nothing_and_a_fix_run_executes_nothing(
     assert (
         lab.state.path.read_text() == before
         and r.journal == []
-        and lab.tmux.calls == []
+        and lab.broker.calls == []
         and lab.tg.sends() == []
     )
 
 
-def test_manual_steps_name_the_exact_tmux_and_subscribe_commands(
-    tmp_path: Path,
-) -> None:
-    lab = Lab(tmp_path, hosts=[LIVE], tools={"tmux": "/usr/bin/tmux", "omp": None})
+def test_manual_steps_use_shared_status_and_safe_retirement(tmp_path: Path) -> None:
+    lab = Lab(tmp_path, tools={"agent-sub": None})
     rec, _ = lab.run()
     assert rec.fix is not None
     steps = rec.fix.manual_steps
-    sessions = [s for s in steps if s.startswith("$ tmux -L ")]
-    assert len(sessions) == 3 and any(" ls" in s for s in sessions)
-    assert any(
-        s.startswith("$ tmux -L ") and "attach -t 3d-printer-agent-p1" in s
-        for s in steps
+    assert "$ agent-sub status --source 3d-printer-p1" in steps
+    assert "$ 3d printer agent stop p1" in steps
+    assert any("held" in step for step in steps)
+    assert "then: 3d printer subscribe --session SESSION_ID --printer p1" in steps
+    assert not any(
+        "tmux " in step or "kill-session" in step or "attach -t" in step
+        for step in steps
     )
-    assert any("kill-session -t =3d-printer-agent-p1" in s for s in steps)
-    assert (
-        "$ 3d printer agent stop p1" in steps
-        and "then: 3d printer subscribe --session SESSION_ID --printer p1" in steps
-    )
-    assert any(s.startswith("Install omp") for s in steps)
     from printer_doctor.model import PrinterReport
 
     rep = PrinterReport("p1", "full", "moonraker", [rec])

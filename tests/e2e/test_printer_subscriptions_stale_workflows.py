@@ -6,17 +6,16 @@ watchers write. No printer is contacted (the fleet points at a closed loopback p
 from __future__ import annotations
 
 import json
-import os
-import sys
 from pathlib import Path
 from typing import Any
 
 from fleet_fixtures import u1_entry, write_fleet
 from printer_fakes import FakeMoonraker
 
+from .shared_subscription_fixture import install as install_shared_fixture
 from .workflow_helper import run_cli
 
-LIVE = {
+LIVE: dict[str, Any] = {
     "pid": 433553,
     "sessionId": "01a12cd6-7b39-7356",
     "cwd": "/tmp",
@@ -24,29 +23,16 @@ LIVE = {
 }
 
 
-def _fake_tgctl(tmp_path: Path, sessions: list[dict[str, Any]]) -> dict[str, str]:
-    bindir = tmp_path / "fakebin"
-    bindir.mkdir(exist_ok=True)
-    script = bindir / "tg-ctl"
-    script.write_text(
-        f"#!{sys.executable}\nimport json, sys\n"
-        "if sys.argv[1:3] == ['omp-live', 'status']:\n"
-        f"    print({json.dumps(sessions)!r})\n"
-        "else:\n    print('{\"ok\":true}')\n",
-        encoding="utf-8",
-    )
-    script.chmod(0o755)
-    return {
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        "XDG_STATE_HOME": str(tmp_path / "xdg-state"),
-    }
-
-
 def _env(tmp_path: Path) -> dict[str, str]:
     moon = FakeMoonraker()
     moon.port = 7125  # never contacted: `subscriptions` only reads the registry
     fleet = write_fleet(tmp_path / "fleet.yaml", u1_entry(moon))
-    return {**_fake_tgctl(tmp_path, [LIVE]), "THREED_FLEET": str(fleet)}
+    shared, _ = install_shared_fixture(tmp_path, [LIVE])
+    return {
+        **shared,
+        "XDG_STATE_HOME": str(tmp_path / "xdg-state"),
+        "THREED_FLEET": str(fleet),
+    }
 
 
 def _record_failures(tmp_path: Path, sid: str, failed: int) -> None:
@@ -61,12 +47,13 @@ def _record_failures(tmp_path: Path, sid: str, failed: int) -> None:
     )  # fmt: skip
 
 
-def test_a_dead_subscription_is_flagged_and_the_unwatched_printer_is_called_out_until_a_live_session_subscribes(
+def test_an_unobserved_subscription_retains_history_until_a_live_session_subscribes(
     tmp_path: Path,
 ) -> None:
-    """Three days after a session died, the owner runs `3d printer subscriptions`: the dead entry shows STALE with its
-    failure count, last success and the command that removes it, and the camera-equipped U1 gets a warning because
-    no live session receives its alerts. The exit code stays 0. Subscribing the live session clears the warning."""
+    """The owner sees an unavailable conversation's old failures without a false death claim.
+    Its entry remains until explicit removal; subscribing a currently live receiver makes
+    the observed delivery route available without discarding the historical entry.
+    """
     env = _env(tmp_path)
     dead = run_cli(
         tmp_path,
@@ -100,22 +87,19 @@ def test_a_dead_subscription_is_flagged_and_the_unwatched_printer_is_called_out_
     assert listed.returncode == 0, listed.stderr
     out = listed.stdout
     assert (
-        "STALE: session is not live and 89 deliveries failed in a row — 89 failed in total, last success 2026-10-17"
+        "STALE: 89 deliveries failed in a row — 89 failed in total, last success 2026-10-17"
         in out
     )
     assert f"3d printer unsubscribe --id {sid}" in out
-    assert "warning: u1 has a watcher but no live subscriber at warning level" in out
+    assert "ownership is unknown" in out and "warning: u1" not in out
     rows = json.loads(as_json.stdout)
     assert (
         rows[0]["stale"] is True
         and rows[0]["consecutive_failed"] == 89
-        and rows[0]["live"]["live"] is False
+        and rows[0]["live"]["live"] is None
     )
-    assert (
-        "warning: u1 has a watcher" in as_json.stderr
-        and "has a watcher" not in as_json.stdout
-    )
+    assert "warning: u1" not in as_json.stderr and "has a watcher" not in as_json.stdout
     assert live.returncode == 0 and after.returncode == 0
     assert (
         "warning: u1" not in after.stdout and "STALE" in after.stdout
-    )  # the dead entry is still listed until removed
+    )  # the historical entry is still listed until explicitly removed

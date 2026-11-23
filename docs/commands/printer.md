@@ -566,21 +566,22 @@ Sinks — several at once:
   `_KIND`, `_SEVERITY`, `_TEXT` in the environment. Repeatable.
 - `--steer TARGET` — one message per batch (the same evidence-aware text a
   [subscriber](printer-subscribe.md#what-the-agent-receives) gets, every frame path included) into a live omp session through
-  `tg-ctl omp-live send` (the bridge `omp-steer` uses: a busy session gets it as a steer, an
-  idle one as an aside that starts a turn). TARGET is a sessionId or its prefix (survives
-  `omp -r`), a pid, or a unique title substring; several matches are refused, `all` broadcasts.
-  `omp-steer list` shows the sessions. Repeatable.
+  shared explicit-recipient delivery. TARGET is a session ID, unambiguous prefix, PID,
+  unique title substring or `all`. Initial read-only resolution is fixed to exact session
+  IDs for that watcher; ambiguous/unknown selection remains pending. `omp-steer list` is a
+  discovery aid. Repeatable.
 - [Subscriptions](printer-subscribe.md) — no flag: every watcher also delivers to the agent
   sessions registered with `3d printer subscribe` (re-read when the registry changes).
 - [The temporary printer agent](printer-subscribe.md#the-temporary-printer-agent) — no flag:
-  warning+ events that no live agent (`--steer`, a subscriber) took go to a per-printer omp
-  agent in tmux, which judges them and decides itself whether to tell the user.
+  warning+ events without a selected receiver go through the common `agent-sub` authority.
+  It reuses an existing subscriber or reserves, launches idle and binds a verified worker
+  before delivering. `watch.agent_fallback: false` prevents replacement launch.
 - tg — **emergency**, on unless yaml `watch.tg_fallback: false` (no CLI flag): ONE short message
   per incident through the `tg` CLI (≤ 5 lines: `printer: <worst event>`, `+N related: kinds`, the
   pause outcome; the frame as `--photo`), carrying only the warning+ events nobody could judge — no
-  live subscriber, and the printer agent did not start (3 tries) or was not up within
-  `watch.agent_ack_seconds` (default 90) even after one silent restart. This is the only case
-  where the watcher messages the user itself ([When nobody can
+  receiver and a definitive unhandled result. Shared pending work or an uncertain response
+  never falls through to another worker or a human message. This is the only case where the
+  watcher sends an emergency alert itself ([When nobody can
   judge](printer-subscribe.md#when-nobody-can-judge)). After a message, further alerts of the
   same or lower severity within `watch.message_cooldown_minutes` (default 10) are folded into one
   `+N more: kinds` line sent when it ends; a higher severity passes once.
@@ -621,7 +622,7 @@ u1:
   watch:
     steer: 01a12cd6          # or a list; also `exec: CMD` / a list
     tg_fallback: true        # emergency (the default; false = nobody is told when no agent can judge)
-    agent_ack_seconds: 90    # the temporary agent must show up in omp-live within this (one silent restart), else tg (+ pause)
+    agent_ack_seconds: 90    # startup timeout for a newly created shared default profile; custom profiles are preserved
     message_cooldown_minutes: 10   # per printer: same-or-lower severity alerts after a tg message are folded into one line
     pause_without_agent: critical-only   # or off; default critical-only for own/full/camera printers
     min_severity: info
@@ -1419,4 +1420,8 @@ or printer unreachable; 2 usage error, unknown printer, bad config or fleet file
 
 ### Managed agent receivers
 
-`watch.agent_fallback: false` disables automatic temporary-agent creation when a registered subscriber is unavailable; registered subscribers and stdout remain active. The default is true for backwards compatibility. Combine with `watch.tg_fallback: false` when raw external messaging is not authorized (the default `tg_fallback: true` otherwise messages the user when no subscriber is live). Only actual booleans are accepted. A missing subscriber is still a delivery failure, not success.
+`watch.agent_fallback: false` disables replacement-worker launch while preserving filtered registered
+observers and stdout. The default remains true. Combine it with `watch.tg_fallback: false` when raw
+external messaging is not authorized. Only actual booleans are accepted. Shared pending delivery is
+retained work, not endpoint acceptance; missing/unreachable discovery alone never authorizes fallback.
+See [shared delivery and recovery](printer-subscribe.md#delivery-and-recovery).

@@ -27,7 +27,7 @@ WHY POLLING and not a websocket subscription or a push: Moonraker pushes `notify
 
 STATE BETWEEN CHECKS lives in ONE small file per printer in `$XDG_RUNTIME_DIR/3d-cli/ondemand/NAME.json`
   (tmpfs: RAM, never the disk, gone at reboot, when the workers are gone too): the resolved printer address and
-  the mtimes of the config files it came from (so the heavy yaml/fleet loader runs only when the config
+  the mtime/size stamps of the config files it came from (so the heavy yaml/fleet loader runs only when the config
   changed), the phase (idle | active | grace), the grace deadline, the backoff step and the last error. The file
   is rewritten ONLY when its content changed (a transition, a backoff step, a config change), so an idle printer
   writes nothing: no file, no journal line (the unit sets `LogLevelMax=notice`, which also silences systemd's own
@@ -463,20 +463,25 @@ def resolve_in_child(name: str) -> Target:
     return Target.from_json(json.loads(r.stdout))
 
 
-def _mtime(path: str) -> int | None:
+ConfigStamp = list[int] | int | None  # JSON lists; legacy integers invalidate once, -1 forces a reload.
+
+
+def _file_stamp(path: str) -> list[int] | None:
     try:
-        return os.stat(path).st_mtime_ns
+        info = os.stat(path)
+        return [info.st_mtime_ns, info.st_size]
     except OSError:
         return None
 
 
-def mtimes(files: Sequence[str]) -> dict[str, int | None]:
-    return {f: _mtime(f) for f in files}
+def mtimes(files: Sequence[str]) -> dict[str, ConfigStamp]:
+    """JSON-stable mtime/size stamps; a coarse clock tick can hide a size-changing edit."""
+    return {f: _file_stamp(f) for f in files}
 
 
-def config_changed(files: Sequence[str], seen: Mapping[str, int | None]) -> bool:
-    """Did any of the config `files` change (mtime, appearing or vanishing) since `seen`?"""
-    return any(_mtime(f) != seen.get(f) for f in files)
+def config_changed(files: Sequence[str], seen: Mapping[str, ConfigStamp]) -> bool:
+    """Compare mtime/size and appearance; same-size edits in the same clock tick remain indistinguishable."""
+    return any(_file_stamp(f) != seen.get(f) for f in files)
 
 
 # ---- the workers -------------------------------------------------------------------------------
@@ -854,15 +859,16 @@ def _unreadable(
     return None
 
 
-def _stamps(files: Sequence[str], before: Mapping[str, int | None], started_ns: int) -> dict[str, int | None]:
+def _stamps(files: Sequence[str], before: Mapping[str, ConfigStamp], started_ns: int) -> dict[str, ConfigStamp]:
     """The file stamps to keep after a resolution that began at `started_ns`: those taken BEFORE it, else (the
     first resolution knows no file names yet) the current ones, except a file modified since the loader began:
     the loader may have read its old content, so its stamp is one that never matches and the next check
     resolves again (that one stamps first)."""
-    out: dict[str, int | None] = {}
+    out: dict[str, ConfigStamp] = {}
     for f in files:
-        m = before[f] if f in before else _mtime(f)
-        out[f] = -1 if f not in before and m is not None and m >= started_ns else m
+        stamp = before[f] if f in before else _file_stamp(f)
+        modified = stamp[0] if isinstance(stamp, list) else stamp
+        out[f] = -1 if f not in before and modified is not None and modified >= started_ns else stamp
     return out
 
 
@@ -870,7 +876,7 @@ def _refused(
     name: str,
     doc: dict[str, Any],
     exc: NotSupervised,
-    before: Mapping[str, int | None],
+    before: Mapping[str, ConfigStamp],
     started_ns: int,
     context: str,
     log: Callable[[str], None],
@@ -896,7 +902,7 @@ def _stored(
     doc: dict[str, Any],
     target: Target,
     cached: Target | None,
-    before: Mapping[str, int | None],
+    before: Mapping[str, ConfigStamp],
     started_ns: int,
     context: str,
     log: Callable[[str], None],
@@ -959,7 +965,7 @@ def _target(
     context = _context()
     same_context = doc.get("context") == context
     watched = refused or (cached.files if cached is not None else None)
-    before: Mapping[str, int | None] = {}
+    before: Mapping[str, ConfigStamp] = {}
     if watched is not None and same_context:
         answered, target = _cache_answer(doc, watched, cached, bool(refused), now)
         if answered:

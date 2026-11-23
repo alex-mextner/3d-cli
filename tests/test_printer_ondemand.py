@@ -1389,3 +1389,44 @@ def test_config_changed_sees_an_edit_a_deletion_and_a_new_file(tmp_path: Path) -
     seen = od.mtimes(t.files)
     a.unlink()
     assert od.config_changed(t.files, seen)
+
+
+def test_config_changed_sees_a_size_edit_with_an_identical_mtime(tmp_path: Path) -> None:
+    config = tmp_path / "printers.yaml"
+    config.write_text("x")
+    original = config.stat().st_mtime_ns
+    files = [str(config)]
+    seen = od.mtimes(files)
+    config.write_text("longer")
+    # Model the observed filesystem's shared clock tick without depending on its timing.
+    os.utime(config, ns=(original, original))
+    assert config.stat().st_mtime_ns == original
+    assert od.config_changed(files, seen)
+
+
+def test_config_stamps_remain_equal_after_the_runtime_json_roundtrip(tmp_path: Path) -> None:
+    config = tmp_path / "printers.yaml"
+    config.write_text("same")
+    files = [str(config)]
+    seen = json.loads(json.dumps(od.mtimes(files)))
+    assert not od.config_changed(files, seen)
+
+
+def test_legacy_integer_stamp_refreshes_once_then_stays_cached(tmp_path: Path) -> None:
+    config = tmp_path / "printers.yaml"
+    config.write_text("same")
+    files = [str(config)]
+    legacy = {str(config): config.stat().st_mtime_ns}
+    assert od.config_changed(files, legacy)
+    seen = json.loads(json.dumps(od.mtimes(files)))
+    assert not od.config_changed(files, seen)
+
+
+def test_first_resolution_keeps_the_mtime_race_sentinel(tmp_path: Path) -> None:
+    config = tmp_path / "printers.yaml"
+    config.write_text("same")
+    path = str(config)
+    started = config.stat().st_mtime_ns - 1
+    assert od._stamps([path], {}, started) == {path: -1}
+    before = od.mtimes([path])
+    assert od._stamps([path], before, started) == before
