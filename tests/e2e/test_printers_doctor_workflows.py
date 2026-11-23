@@ -14,6 +14,7 @@ from printer_doctor_fakes import JPEG, FakeApi, printer_view
 from printer_fakes import FakeMoonraker, free_port
 
 from .workflow_helper import isolated_env, run_cli
+from .shared_subscription_fixture import install as install_shared_fixture
 
 SKIP_HOST_DEPENDENT = "watch-units-dry-run,camera-snapshot,camera-config,alert-subscribers,alert-fallback-agent,printer-supervision"  # systemd / cameras of the host running the test
 
@@ -265,31 +266,13 @@ def test_a_read_only_printer_is_diagnosed_but_never_restarted(tmp_path: Path) ->
     assert lab.journal("u1") == []
 
 
-def _tg_ctl(tmp_path: Path, sessions: list[dict[str, Any]]) -> dict[str, str]:
-    """A fake `tg-ctl` first on PATH that lists `sessions` as the live omp sessions."""
-    import os
-    import sys
-
-    bindir = tmp_path / "fakebin"
-    bindir.mkdir(exist_ok=True)
-    script = bindir / "tg-ctl"
-    script.write_text(
-        f"#!{sys.executable}\nimport json, sys\n"
-        "if sys.argv[1:3] == ['omp-live', 'status']:\n"
-        f"    print({json.dumps(sessions)!r})\n"
-        "else:\n    print('{\"ok\":true}')\n",
-        encoding="utf-8",
-    )
-    script.chmod(0o755)
-    return {"PATH": f"{bindir}:{os.environ['PATH']}"}
-
-
-def test_alert_subscribers_prunes_dead_subscriptions_then_passes_once_a_live_session_subscribes(
+def test_alert_subscribers_retains_unknown_subscriptions_then_observes_a_live_receiver(
     tmp_path: Path,
 ) -> None:
-    """Three subscriptions of a session that died days ago swallow every U1 alert. `3d printers doctor u1 --check
-    alert-subscribers` fails (exit 1) and names each dead entry; `--fix` removes the dead entries (journalled), says the
-    finding remains and prints the subscribe command; a rerun is a no-op; after a live session subscribes the check passes."""
+    """The owner sees two unavailable subscriptions with old failures. Read-only and
+    fix runs retain them because present ownership is unknown; the doctor passes
+    after a live conversation subscribes, without touching either printer.
+    """
     u1, k1, api = lab_servers()
     live = {
         "pid": 433553,
@@ -299,7 +282,8 @@ def test_alert_subscribers_prunes_dead_subscriptions_then_passes_once_a_live_ses
     }
     with u1.serve(), k1.serve(), api.serve():
         lab = Lab(tmp_path, u1, k1, api)
-        lab.env.update(_tg_ctl(tmp_path, [live]))
+        shared_env, _ = install_shared_fixture(tmp_path, [live])
+        lab.env.update(shared_env)
         ids = []
         for session in ("dead0001", "dead0002"):
             made = run_cli(
@@ -329,6 +313,9 @@ def test_alert_subscribers_prunes_dead_subscriptions_then_passes_once_a_live_ses
         read_only = lab.doctor("u1", "--check", "alert-subscribers", "--json")
         fixed = lab.doctor("u1", "--check", "alert-subscribers", "--fix", "--json")
         again = lab.doctor("u1", "--check", "alert-subscribers", "--fix", "--json")
+        retained = run_cli(
+            tmp_path, "printer", "subscriptions", "--json", env_extra=lab.env
+        )
         subscribed = run_cli(
             tmp_path,
             "printer",
@@ -341,41 +328,17 @@ def test_alert_subscribers_prunes_dead_subscriptions_then_passes_once_a_live_ses
         )
         healthy = lab.doctor("u1", "--check", "alert-subscribers", "--json")
 
-    assert read_only.returncode == 1, read_only.stderr
-    first = results(json.loads(read_only.stdout), "u1")["alert-subscribers"]
-    assert first["status"] == "fail" and first["severity"] == "error"
-    assert sorted(first["evidence"]["prunable"]) == sorted(ids)
-    assert {row["consecutive_failed"] for row in first["evidence"]["entries"]} == {
-        89,
-        41,
-    }
-    assert first["fix"]["risk"] == "safe" and first["fix"]["applied"] is False
-
-    assert fixed.returncode == 1  # the finding remains: nobody is subscribed
-    fix = results(json.loads(fixed.stdout), "u1")["alert-subscribers"]
-    assert (
-        fix["fix"]["applied"] is True
-        and fix["fix"]["verified"] is True
-        and fix["fix"]["journal"] == "imported"
-    )
-    assert fix["status"] == "fail" and "no subscription covers" in fix["summary"]
-    assert (
-        "then: 3d printer subscribe --session SESSION_ID --printer u1"
-        in fix["fix"]["manual_steps"]
-    )
-    (line,) = lab.journal("u1")
-    assert (line["kind"], line["key"], line["new"]) == (
-        "doctor_fix",
-        "alert-subscribers",
-        [],
-    )
-    assert len(line["old"]) == 2
-
-    noop = results(json.loads(again.stdout), "u1")["alert-subscribers"]["fix"]
-    assert noop["applied"] is False and noop["error"].startswith(
-        "refused: nothing to prune"
-    )
-    assert len(lab.journal("u1")) == 1
+    for report in (read_only, fixed, again):
+        assert report.returncode == 0, report.stderr
+        result = results(json.loads(report.stdout), "u1")["alert-subscribers"]
+        assert result["status"] == "skip" and "cannot tell whether" in result["summary"]
+        assert result.get("fix") is None
+    assert retained.returncode == 0, retained.stderr
+    entries = json.loads(retained.stdout)
+    assert sorted(entry["id"] for entry in entries) == sorted(ids)
+    assert {entry["consecutive_failed"] for entry in entries} == {89, 41}
+    assert all(entry["live"]["live"] is None for entry in entries)
+    assert lab.journal("u1") == []
 
     assert subscribed.returncode == 0, subscribed.stderr
     assert healthy.returncode == 0, healthy.stdout
@@ -386,27 +349,12 @@ def test_alert_subscribers_prunes_dead_subscriptions_then_passes_once_a_live_ses
     assert u1.writes() == [] and k1.writes() == []  # the printers were never written to
 
 
-def _fake_agent_tools(tmp_path: Path) -> dict[str, str]:
-    """Fake `tmux` and `omp` first on PATH (the check only looks that they are installed)."""
-    import sys
-
-    bindir = tmp_path / "fakebin"
-    bindir.mkdir(exist_ok=True)
-    for tool in ("tmux", "omp"):
-        script = bindir / tool
-        script.write_text(
-            f"#!{sys.executable}\nimport sys\nsys.exit(1)\n", encoding="utf-8"
-        )
-        script.chmod(0o755)
-    return {}
-
-
 def test_alert_fallback_agent_names_a_dry_run_watcher_as_the_reason_alerts_went_nowhere(
     tmp_path: Path,
 ) -> None:
     """The U1's watcher unit ran with `--dry-run` and its PAUSED alert never reached the temporary agent: with no live subscriber
     `3d printers doctor u1 --check alert-fallback-agent` fails (exit 1), says the dry-run watcher swallowed alerts after the
-    agent's last real one, and prints the tmux and unit commands; once a live session subscribes the check passes."""
+    agent's last real one, and prints the shared status and unit commands; once a live session subscribes the check passes."""
     u1, k1, api = lab_servers()
     live = {
         "pid": 433553,
@@ -416,9 +364,8 @@ def test_alert_fallback_agent_names_a_dry_run_watcher_as_the_reason_alerts_went_
     }
     with u1.serve(), k1.serve(), api.serve():
         lab = Lab(tmp_path, u1, k1, api)
-        lab.env.update(_tg_ctl(tmp_path, [live]))
-        _fake_agent_tools(tmp_path)
-        lab.env["PATH"] = f"{tmp_path / 'fakebin'}:{lab.env['PATH']}"
+        shared_env, _ = install_shared_fixture(tmp_path, [live])
+        lab.env.update(shared_env)
         state_home = Path(isolated_env(tmp_path)["XDG_STATE_HOME"]) / "3d-cli"
         (state_home / "vision").mkdir(parents=True, exist_ok=True)
         (state_home / "printer-subscriptions.json").write_text(json.dumps({"subscriptions": {}, "agents": {"u1": {

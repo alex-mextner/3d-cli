@@ -3,14 +3,14 @@ omp, tmux, systemctl or Home Assistant:
 
     the printer is switched off for hours -> it is switched on -> a job is started from its TOUCHSCREEN (nobody
     called `3d printer start`) -> the watcher detects the start edge (`print_started`) -> the vision loop
-    supervises the job -> a critical finding appears while NO agent exists (no live subscriber, tmux/omp
-    unusable) -> the print is paused once and the user gets a short tg line that says so -> the failure goes on
+    supervises the job -> a critical finding has a confirmed shared "recorded" receipt with no receiver
+    -> the print is paused once and the user gets a short tg line that says so -> the failure goes on
     after a resume: nothing is paused again -> `supervise status` / the doctor read the liveness of both units
     from the heartbeat files.
 
 The watch half is `MoonrakerStream.run()` against the scripted websocket of test_printer_watch_power_cycle.py;
 the vision half is `VisionCycle` (test_printer_vision_cycle.py's fakes) feeding the REAL Dispatcher chain of
-test_printer_alert_delivery.py (subscriptions -> temporary agent -> tg -> AutoPauser)."""
+test_printer_alert_delivery.py (subscriptions -> shared agent broker -> tg -> AutoPauser)."""
 
 from __future__ import annotations
 
@@ -20,8 +20,7 @@ from pathlib import Path
 
 import pytest
 from printer_supervise_fakes import Runner, healthy
-from test_printer_alert_delivery import Chain
-from test_printer_subscribe import Fake
+from test_printer_alert_delivery import Broker, Chain
 from test_printer_vision_cycle import FILE, Clock, Rig, Scores
 from test_printer_watch_power_cycle import HOUR, T0, World, run_world
 
@@ -75,6 +74,17 @@ def critical_finding(clock: Clock, n: int) -> Event:
     )  # fmt: skip
 
 
+def start_touchscreen_print(day: Day, elapsed: float) -> None:
+    printer = day.rig.printer
+    if elapsed >= ON_AT:
+        printer.down = False
+    if elapsed >= PRINT_AT and printer.state == "standby":
+        printer.state, printer.filename, printer.progress = "printing", FILE, 0.02
+        printer.record = JobRecord(
+            FILE, "in_progress", day.clock.now, 0.0, 0.0, "00006D"
+        )
+
+
 def the_day(
     xdg: Path, monkeypatch: pytest.MonkeyPatch, scores: list[float], *, synthetic: bool
 ) -> Day:
@@ -87,8 +97,8 @@ def the_day(
     state_dir = xdg / "state" / "3d-cli"
     clock = Clock(T0)
     chain = Chain(
-        Fake(tmux_ok=False), clock=None
-    )  # no live subscriber; the temporary agent cannot start
+        Broker(repair="recorded")
+    )  # definitive shared non-delivery, not an ambiguous lost ACK
     rig = Rig(
         state_dir, score=Scores(scores, verified=True), dispatcher=chain.d, clock=clock
     )
@@ -111,14 +121,7 @@ def the_day(
         clock.now < T0 + END_AT - 90
     ):  # the vision loop watches until just before the power is cut
         t = clock.now - T0
-        if t >= ON_AT:
-            printer.down = False
-        if t >= PRINT_AT and printer.state == "standby":
-            # started on the touchscreen: only the printer knows
-            printer.state, printer.filename, printer.progress = "printing", FILE, 0.02
-            printer.record = JobRecord(
-                FILE, "in_progress", clock.now, 0.0, 0.0, "00006D"
-            )
+        start_touchscreen_print(day, t)
         report = rig.cycle.cycle()
         day.delays.append(report.next_delay_s)
         day.unreachable_cycles += report.error is not None
@@ -223,9 +226,13 @@ def test_supervise_status_shows_the_liveness_of_both_units_while_the_job_runs(
     )
     hb_path = state_dir / "watch" / "u1.json"
     hb = Heartbeat(hb_path)
-    hb.update("u1", state="printing", last_poll_ok=now - 1, **before_cut)  # as the watcher wrote it then
+    hb.update(
+        "u1", state="printing", last_poll_ok=now - 1, **before_cut
+    )  # as the watcher wrote it then
     hb.write({}, {})
-    watch_doc = json.loads(hb_path.read_text())  # `updated` carries the real time: align it with the fake clock
+    watch_doc = json.loads(
+        hb_path.read_text()
+    )  # `updated` carries the real time: align it with the fake clock
     watch_doc["updated"] = now - 3
     hb_path.write_text(json.dumps(watch_doc))
     plan = su.PrinterPlan("u1", "moonraker", True)

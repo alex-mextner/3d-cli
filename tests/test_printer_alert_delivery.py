@@ -1,12 +1,9 @@
-"""The alert delivery chain must work by itself (#529).
+"""Domain alert-chain regressions over shared durable delivery (#784).
 
-2026-10-22 20:22:59 the U1 went PAUSED and nobody heard: the unit ran `watch --dry-run` ("delivery
-held"), two dead subscriptions only logged a failure, the dry-run agent sink reported the alert as
-taken, and `watch.tg_fallback` was off. These tests pin every link with fakes (tmux, omp, tg-ctl, tg,
-clock): a verified-live subscriber gets it exactly once; a dead one is never sent to; no subscriber
--> the temporary agent starts (outside the unit's cgroup) and gets the alert and the frame; a failed
-or unacknowledged start goes to the user through `tg` with the frame (and, for a critical finding,
-after the automatic pause); every failure is counted where `agent list` / `subscriptions` show it.
+Native spawning, fencing and transport acknowledgement tests now belong to the
+shared/native brokers. These tests retain printer filtering, uncertain-admission
+holding, positive-death fallback, physical pause ordering, dry-run refusal and
+Telegram cooldown behavior, using explicit fake broker responses only.
 """
 
 from __future__ import annotations
@@ -15,19 +12,21 @@ import json
 import os
 import subprocess
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from errors import UsageError
 from printer_ops import auto_pause, printer_agent, subscriptions, watch_run, watch_sinks
-from printer_ops.printer_agent import (
-    AgentUnavailable,
-    PrinterAgents,
-    PrinterAgentSink,
-    agent_dir,
-    session_name,
+from printer_ops.agent_subscriptions import (
+    AgentSubscriptions,
+    BrokerReceiptError,
+    Receipt,
+    envelope,
+    source_for,
 )
+from printer_ops.printer_agent import PrinterAgents, PrinterAgentSink, agent_dir
 from printer_ops.subscriptions import DeliveryState, Registry, SubscriptionSink, make
 from printer_ops.watch import CRITICAL, WARNING, Event
 from printer_ops.watch_sinks import (
@@ -38,7 +37,14 @@ from printer_ops.watch_sinks import (
     refuse_dry_run_service,
     stderr_is_journal,
 )
-from test_printer_subscribe import OTHER, Fake, agents, noodle
+from test_printer_subscribe import noodle
+
+OTHER = {
+    "pid": 14610,
+    "sessionId": "observer-other",
+    "cwd": "/fixture",
+    "title": "Other task",
+}
 
 
 @pytest.fixture()
@@ -79,31 +85,121 @@ class Tg:
         return subprocess.CompletedProcess(cmd, 0, "OK tg#1", "")
 
 
+class Broker:
+    """The shared service response, with no fake worker or private launch state."""
+
+    def __init__(
+        self, *, repair: str = "delivered", observer: str = "delivered"
+    ) -> None:
+        self.repair, self.observer = repair, observer
+        self.calls: list[tuple[str, dict[str, Any], list[str] | None]] = []
+        self.dead = {"deadbeef", "cafef00d"}
+
+    def _reply(
+        self,
+        printer: str,
+        events: list[Event],
+        message: str,
+        *,
+        recipients: list[str] | None,
+        purpose: str,
+        status: str,
+    ) -> Receipt:
+        packet = envelope(
+            printer,
+            events,
+            message,
+            recipients=recipients,
+            launch=recipients is None,
+            purpose=purpose,
+        )
+        self.calls.append(
+            ("publish" if recipients is None else "deliver", packet, recipients)
+        )
+        if status == "uncertain":
+            raise BrokerReceiptError(
+                "The shared admission response was lost.", retained=True
+            )
+        reason = (
+            "explicit_recipients_dead"
+            if recipients and all(r in self.dead for r in recipients)
+            else ""
+        )
+        if reason:
+            status = "recorded"
+        data = {
+            "protocol_version": 1,
+            "durable": True,
+            "source": source_for(printer),
+            "event_id": packet["event_id"],
+            "digest": "a" * 64,
+            "status": status,
+            "reason": reason,
+        }
+        return AgentSubscriptions._receipt(data, packet)
+
+    def deliver(
+        self,
+        printer: str,
+        events: list[Event],
+        message: str,
+        *,
+        recipients: Sequence[str],
+        purpose: str = "observer",
+    ) -> Receipt:
+        return self._reply(
+            printer,
+            events,
+            message,
+            recipients=list(recipients),
+            purpose=purpose,
+            status=self.observer,
+        )
+
+    def publish(
+        self, printer: str, events: list[Event], message: str, **kwargs: Any
+    ) -> Receipt:
+        return self._reply(
+            printer,
+            events,
+            message,
+            recipients=None,
+            purpose="repair",
+            status=self.repair,
+        )
+
+    def status(self, printer: str, event_id: str | None = None) -> dict[str, Any]:
+        return {
+            "protocol_version": 1,
+            "source": source_for(printer),
+            "owned": {"state": "absent", "owned": False},
+        }
+
+    def retire(self, printer: str) -> dict[str, Any]:
+        return {"protocol_version": 1, "source": source_for(printer), "status": "held"}
+
+
 class Chain:
-    """u1 routed like `Dispatcher.add_settings` does it: subscriptions, the temporary agent, the
-    emergency tg (with the DeliveryState ledger)."""
+    """Real domain routing with a fake shared authority and fake Telegram sink."""
 
     def __init__(
         self,
-        run: Fake,
+        run: Broker,
         *,
         tg: Tg | None = None,
         clock: list[float] | None = None,
         pauser: Any = None,
     ) -> None:
-        self.run = run
-        self.tg = tg or Tg()
-        self.state = DeliveryState()
-        self.agents = agents(run, clock)
-        self.agents.state = self.state
-        self.now = [1000.0]  # the outgoing limiter's clock
+        self.run, self.tg, self.state = run, tg or Tg(), DeliveryState()
+        self.agents = PrinterAgents(broker=run, state=self.state)
+        self.now = [1000.0]
         self.tg_sink = TgSink(runner=self.tg, clock=lambda: self.now[0])
         self.tg_sink.ledger = self.state
         self.d = Dispatcher(dedup_s=0)
         self.d.add(
             "u1",
             [
-                SubscriptionSink(runner=run, state=self.state),
+                SubscriptionSink(broker=run, state=self.state),
                 PrinterAgentSink(agents=self.agents),
                 self.tg_sink,
             ],
@@ -111,173 +207,119 @@ class Chain:
         self.tg_sink.attach("u1", pauser=pauser)
 
     def process(self, *events: Event) -> list[Event]:
-        got = self.d.process(list(events))
-        self.agents.join(30)
-        return got
+        return self.d.process(list(events))
 
     def counters(self) -> dict[str, int]:
-        return dict(DeliveryState().read()["counters"].get("u1", {}))
+        return dict(self.state.read()["counters"].get("u1", {}))
 
 
-# ---- live subscriber ------------------------------------------------------------------------
-
-
-def test_a_live_subscriber_gets_exactly_one_send_and_nothing_else_fires(
-    xdg: Path,
-) -> None:
+def test_live_subscriber_gets_one_shared_delivery_without_fallback(xdg: Path) -> None:
     subscribe()
-    c = Chain(Fake())
-    assert c.process(noodle(frame_file(xdg))) != []
-    (send,) = c.run.sends()
-    assert send[3] == "433553" and "01a12cd6-7b39" in send
-    assert c.run.news() == [] and c.tg.calls == [] and c.counters() == {}
+    chain = Chain(Broker())
+    assert chain.process(noodle(frame_file(xdg)))
+    assert [(kind, recipients) for kind, _, recipients in chain.run.calls] == [
+        ("deliver", ["01a12cd6"])
+    ]
+    assert chain.tg.calls == [] and chain.counters() == {}
 
 
-def test_dead_and_live_subscribers_together_only_the_live_one_is_sent_to(
-    xdg: Path,
-) -> None:
-    dead = subscribe("deadbeef")
-    live = subscribe("01a12cd6")
-    c = Chain(Fake())
-    c.process(noodle())
-    (send,) = c.run.sends()
-    assert send[3] == "433553"
-    assert all("deadbeef" not in " ".join(call) for call in c.run.sends())
-    assert c.run.news() == []  # a live subscriber took it: no agent
-    assert c.counters() == {"subscriber_dead": 1}
-    state = DeliveryState().read()["subscriptions"]
-    assert "dead_since_ts" in state[dead.id] and "dead_since_ts" not in state[live.id]
+def test_dead_and_live_selection_keeps_each_domains_recipient_scope(xdg: Path) -> None:
+    dead, live = subscribe("deadbeef"), subscribe()
+    chain = Chain(Broker())
+    assert chain.process(noodle())
+    assert all(kind == "deliver" for kind, _, _ in chain.run.calls)
+    rows = chain.state.read()["subscriptions"]
+    assert rows[dead.id]["native_death_confirmed"] is True
+    assert rows[live.id]["delivered"] == 1
+    assert chain.tg.calls == []
 
 
-# ---- dead subscriber -> temporary agent ------------------------------------------------------
-
-
-def test_a_dead_subscriber_is_never_sent_to_and_the_agent_gets_the_alert_and_frame(
-    xdg: Path,
-) -> None:
-    sub = subscribe("01a12cd6")
-    frame = frame_file(xdg)
-    run = Fake(hosts=[OTHER])  # the subscribed session is gone
-    c = Chain(run)
-    got = c.process(noodle(frame))
-    assert got != []  # the agent took it
-    assert (
-        run.sends() == []
-    )  # NOT ONE send to anyone: no session matched, the agent got it as its opening prompt
-    (new,) = run.news()
-    omp = new[new.index("--") + 1 :]
-    assert omp[0] == "omp" and f"@{frame}" in omp
-    assert "[3d printer alert -> temporary u1 agent]" in omp[3] and frame in omp[3]
-    assert c.tg.calls == []
-    assert c.counters() == {"subscriber_dead": 1}
-    row = DeliveryState().read()["subscriptions"][sub.id]
-    assert (
-        row["dead_since"]
-        and row["failed"] == 1
-        and "no live omp session matches" in row["last_error"]
-    )
-
-
-def test_a_send_without_the_acceptance_receipt_counts_as_failed_and_falls_through(
-    xdg: Path,
-) -> None:
-    sub = subscribe()
-    run = Fake(
-        receipt=False
-    )  # exit 0, ok:true, but no `accepted` receipt for the request
-    c = Chain(run)
-    c.process(noodle())
-    assert len(run.sends()) == 1  # it was tried once ...
-    assert len(run.news()) == 1  # ... and did not count: the agent got the alert
-    row = DeliveryState().read()["subscriptions"][sub.id]
-    assert "was not acknowledged" in row["last_error"] and row.get("delivered", 0) == 0
-    assert c.counters() == {"subscriber_send_failed": 1}
-
-
-def test_a_send_that_times_out_is_not_delivered(xdg: Path) -> None:
-    subscribe()
-    run = Fake()
-
-    def hanging(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
-        if cmd[:3] == ["tg-ctl", "omp-live", "send"]:
-            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
-        return run(cmd, **kw)
-
-    sink = SubscriptionSink(runner=hanging)
-    assert sink.deliver([noodle()]) == []
-    assert "no acknowledgement within 30 s" in str(sink.stats.last_error)
-
-
-def test_a_broken_bridge_sends_nothing_counts_it_and_the_user_is_told(
-    xdg: Path,
-) -> None:
-    """tg-ctl cannot tell who is live: nothing is sent blind, the agent (which also needs omp-live
-    to be found) cannot take it either, so the emergency tg fires."""
-    sub = subscribe()
-
-    class Broken(Fake):
-        def __call__(
-            self, cmd: list[str], **kw: Any
-        ) -> subprocess.CompletedProcess[str]:
-            if cmd[:3] == ["tg-ctl", "omp-live", "status"]:
-                return subprocess.CompletedProcess(cmd, 1, "", "bridge down")
-            return super().__call__(cmd, **kw)
-
-    broken = Broken()
-    c = Chain(broken)
-    c.process(noodle())
-    assert broken.sends() == [] and broken.news() == []
-    assert c.counters() == {
-        "subscriber_unreachable": 1,
-        "agent_start_failed": 1,
-        "fallback_tg_sent": 1,
-    }
-    assert (
-        "bridge down" in DeliveryState().read()["subscriptions"][sub.id]["last_error"]
-    )
-    (call,) = c.tg.calls
-    assert call[-1].startswith("u1: possible spaghetti") and "агент" not in call[-1]
-
-
-# ---- agent cannot start / does not answer -> tg ----------------------------------------------
-
-
-def test_a_failed_spawn_is_retried_silently_then_one_short_tg_message_with_the_frame(
+def test_positive_death_routes_one_separate_repair_event_with_evidence(
     xdg: Path,
 ) -> None:
     subscribe("deadbeef")
+    chain = Chain(Broker())
     frame = frame_file(xdg)
-    c = Chain(Fake(tmux_ok=False))
-    c.process(noodle(frame, sev=CRITICAL))
-    (call,) = c.tg.calls
-    assert call[:3] == ["tg", "--tag", "problem"] and call[3:5] == ["--photo", frame]
-    text = call[-1]
-    assert text == "u1: possible spaghetti on camera (score 0.83)"
-    assert (
-        "недоступен" not in text
-        and "temporary agent" not in text
-        and "tmux" not in text
+    assert chain.process(noodle(frame))
+    assert [kind for kind, _, _ in chain.run.calls] == ["deliver", "publish"]
+    observer, repair = [packet for _, packet, _ in chain.run.calls]
+    assert observer["event_id"] != repair["event_id"]
+    assert repair["observations"][0]["frames"] == [frame]
+    assert repair["launch_if_vacant"] is True
+    assert chain.tg.calls == []
+
+
+@pytest.mark.parametrize("status", ["pending", "uncertain"])
+def test_unconfirmed_observer_holds_work_without_second_worker_or_human(
+    xdg: Path, status: str
+) -> None:
+    subscribe()
+    chain = Chain(Broker(observer=status))
+    assert chain.process(noodle())
+    assert len(chain.run.calls) == 1 and chain.run.calls[0][0] == "deliver"
+    assert chain.tg.calls == []
+    assert all(
+        not row.get("last_ts") for row in chain.state.read()["subscriptions"].values()
     )
-    assert c.counters() == {
-        "subscriber_dead": 1,
-        "agent_start_failed": 3,
-        "fallback_tg_sent": 1,
-    }
-    assert DeliveryState().agent("u1")["start_failures"] == 3
 
 
-def test_an_agent_that_never_comes_up_even_after_a_silent_restart_hands_the_alert_to_tg(
+@pytest.mark.parametrize("status", ["pending", "launched", "uncertain"])
+def test_shared_startup_or_reconciliation_remains_owned_and_silent(
+    xdg: Path, status: str
+) -> None:
+    chain = Chain(Broker(repair=status))
+    assert chain.process(noodle())
+    assert [kind for kind, _, _ in chain.run.calls] == ["publish"]
+    assert chain.tg.calls == []
+
+
+def test_confirmed_unhandled_event_preserves_existing_telegram_policy(
     xdg: Path,
 ) -> None:
-    frame = frame_file(xdg)
-    run = Fake(agent_comes_up=False)
-    c = Chain(run)
-    c.process(noodle(frame))
-    (call,) = c.tg.calls  # after two acknowledgement windows, from the agent's thread
-    assert call[-1].startswith("u1: possible spaghetti") and "--photo" in call
-    assert len(run.news()) == 2  # the first start and the one silent restart
-    assert session_name("u1") not in run.tmux  # the half-started session was stopped
-    assert c.counters() == {"agent_not_acked": 2, "fallback_tg_sent": 1}
+    chain = Chain(Broker(repair="recorded"))
+    chain.process(noodle(frame_file(xdg), sev=CRITICAL))
+    assert len(chain.tg.calls) == 1
+    assert chain.tg.calls[0][:3] == ["tg", "--tag", "problem"]
+    assert "--photo" in chain.tg.calls[0]
+    assert chain.counters()["fallback_tg_sent"] == 1
+
+
+def test_ordinary_deliveries_do_not_run_private_liveness_census(
+    xdg: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subscribe()
+
+    def refused(self: Any) -> list[Any]:
+        raise AssertionError("Healthy delivery must not census sessions.")
+
+    monkeypatch.setattr(OmpLive, "sessions", refused)
+    broker = Broker()
+    sink = SubscriptionSink(broker=broker)
+    assert sink.deliver([noodle()])
+    assert sink.deliver([noodle(sev=CRITICAL)])
+    assert len(broker.calls) == 2
+
+
+def test_shared_receipt_identity_is_required_for_domain_acceptance() -> None:
+    packet = {"source": source_for("u1"), "event_id": "original-event"}
+    good = {
+        "protocol_version": 1,
+        "durable": True,
+        "status": "delivered",
+        **packet,
+        "digest": "a" * 64,
+    }
+    assert AgentSubscriptions._receipt(good, packet).delivered
+    patches: list[dict[str, Any]] = [
+        {"source": "foreign"},
+        {"event_id": "other"},
+        {"durable": False},
+        {"digest": ""},
+        {"protocol_version": True},
+    ]
+    for patch in patches:
+        with pytest.raises(BrokerReceiptError):
+            AgentSubscriptions._receipt({**good, **patch}, packet)
 
 
 def test_tg_text_survives_a_refused_photo_or_tag(xdg: Path) -> None:
@@ -317,128 +359,6 @@ def test_tg_sends_at_most_three_frames_that_exist(xdg: Path) -> None:
     assert watch_sinks.tg_frames([e]) == frames[:3]
 
 
-# ---- start limits: backoff, crash-loop guard ---------------------------------------------------
-
-
-def test_failed_starts_back_off_30_60_120_up_to_the_ten_minute_cap_and_a_good_start_resets(
-    xdg: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        printer_agent, "START_RETRY_DELAYS_S", ()
-    )  # one failure per delivery
-    run = Fake(tmux_ok=False)
-    clock = [1000.0]
-    a = agents(run, clock)
-    windows = []
-    for _ in range(7):
-        windows.append(a.start_window_s("u1"))
-        with pytest.raises(AgentUnavailable, match="tmux new-session failed"):
-            a.deliver("u1", [noodle()])
-        clock[0] += 700
-    assert windows == [600, 30, 60, 120, 240, 480, 600]
-    run.tmux_ok = True
-    a.deliver("u1", [noodle()])
-    a.join(10)
-    assert (
-        a.start_window_s("u1") == 600
-        and DeliveryState().agent("u1")["start_failures"] == 0
-    )
-
-
-def test_a_good_start_that_died_is_not_restarted_for_ten_minutes(xdg: Path) -> None:
-    run = Fake()
-    clock = [1000.0]
-    a = agents(run, clock)
-    a.deliver("u1", [noodle()])
-    a.join(10)
-    run.tmux.clear()  # the agent died on its own (no stop: the restart slot is kept)
-    run.hosts = [h for h in run.hosts if h.get("cwd") != str(agent_dir("u1"))]
-    clock[0] += 300
-    with pytest.raises(AgentUnavailable, match="restart limit") as exc:
-        a.deliver("u1", [noodle()])
-    assert exc.value.counter == "agent_restart_limit"
-    assert DeliveryState().read()["counters"]["u1"] == {"agent_restart_limit": 1}
-    clock[0] += 301
-    assert "starting the u1 agent" in a.deliver("u1", [noodle()])
-
-
-def test_the_spawn_runs_in_its_own_systemd_scope_so_a_unit_stop_cannot_kill_it(
-    xdg: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """tmux 3.6 puts only the PANE PROCESS in its own scope: the tmux SERVER stays in the unit's
-    cgroup and takes omp with it when the unit stops (proved in docs/research). The server must
-    therefore be started through `systemd-run --user --scope`."""
-    monkeypatch.setattr(
-        printer_agent,
-        "find_tool",
-        lambda name: "/usr/bin/systemd-run" if name == "systemd-run" else None,
-    )
-    run = Fake()
-    a = PrinterAgents(
-        runner=run,
-        tmux="tmux",
-        omp="omp",
-        ready_timeout_s=10.0,
-        clock=lambda: 1.0,
-        sleep=lambda s: None,
-    )
-    a.deliver("u1", [noodle()])
-    a.join(10)
-    new = next(c for c in run.raw if "new-session" in c)
-    assert new[:6] == [
-        "/usr/bin/systemd-run",
-        "--user",
-        "--scope",
-        "--quiet",
-        "--collect",
-        "tmux",
-    ]
-    assert new[6:8] == ["-L", printer_agent.tmux_socket()]
-    pipe = next(c for c in run.raw if "pipe-pane" in c)
-    assert "systemd-run" not in pipe[0]  # only the server-creating call is scoped
-    bare = PrinterAgents(
-        runner=Fake(), tmux="tmux", omp="omp", scope=False, ready_timeout_s=10.0
-    )
-    assert bare.scope is False
-
-
-# ---- OmpLive: fresh liveness, receipts, bounded ----------------------------------------------
-
-
-def test_omplive_requires_the_receipt_for_this_request_and_session() -> None:
-    host = {"pid": 7, "sessionId": "s-1"}
-
-    def reply(**over: Any) -> OmpLive:
-        def run(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
-            rid = cmd[cmd.index("--request-id") + 1]
-            body = {
-                "ok": True,
-                "accepted": True,
-                "status": "accepted",
-                "requestId": rid,
-                "sessionId": "s-1",
-            }
-            body.update(over)
-            return subprocess.CompletedProcess(cmd, 0, json.dumps(body), "")
-
-        return OmpLive(runner=run)
-
-    reply().send(host, "hello")
-    for bad in (
-        {"accepted": False},
-        {"requestId": "someone-else"},
-        {"sessionId": "s-2"},
-        {"ok": False},
-    ):
-        with pytest.raises(RuntimeError):
-            reply(**bad).send(host, "hello")
-    silent = OmpLive(
-        runner=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", "")
-    )
-    with pytest.raises(RuntimeError, match="not acknowledged"):
-        silent.send(host, "hello")
-
-
 def test_omplive_status_is_bounded_and_drops_non_hosts() -> None:
     seen: dict[str, Any] = {}
 
@@ -462,35 +382,26 @@ def test_omplive_status_is_bounded_and_drops_non_hosts() -> None:
         ).sessions()
 
 
-def test_liveness_is_asked_afresh_for_every_delivery(xdg: Path) -> None:
-    subscribe()
-    run = Fake()
-    sink = SubscriptionSink(runner=run)
-    assert sink.deliver([noodle()]) != []
-    run.hosts = [OTHER]  # the session died between two alerts
-    assert sink.deliver([noodle(sev=CRITICAL)]) == []
-    statuses = [c for c in run.calls if c[:3] == ["tg-ctl", "omp-live", "status"]]
-    assert len(statuses) == 2 and len(run.sends()) == 1
-
-
 # ---- stale subscriptions: dead_since, prune, listing ------------------------------------------
 
 
-def test_a_session_dead_longer_than_prune_after_days_is_removed_with_a_log_line(
+def test_old_death_receipt_never_removes_a_potentially_resumed_subscription(
     xdg: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     old, fresh = subscribe("deadbeef"), subscribe("cafef00d")
     state = DeliveryState()
     now = 10_000_000.0
     state.mark_dead(old.id, now - 4 * 86400)
+    state.update(
+        lambda data: data["subscriptions"][old.id].update(native_death_confirmed=True)
+    )
     state.mark_dead(fresh.id, now - 1 * 86400)
-    sink = SubscriptionSink(runner=Fake(), clock=lambda: now)
+    sink = SubscriptionSink(broker=Broker(), clock=lambda: now)
     sink.maintain()
-    assert [s.id for s in Registry().load()] == [fresh.id]
-    err = capsys.readouterr().err
-    assert f"pruned {old.id}" in err and "dead for 4.0 d (limit 3 d" in err
+    assert [s.id for s in Registry().load()] == [old.id, fresh.id]
+    assert "pruned" not in capsys.readouterr().err
     data = state.read()
-    assert data["pruned"][-1]["id"] == old.id and old.id not in data["subscriptions"]
+    assert data["pruned"] == [] and old.id in data["subscriptions"]
 
 
 def test_prune_after_days_is_configurable_off_and_survives_registry_edits(
@@ -506,7 +417,7 @@ def test_prune_after_days_is_configurable_off_and_survives_registry_edits(
     )
     now = 10_000_000.0
     DeliveryState().mark_dead(sub.id, now - 30 * 86400)
-    SubscriptionSink(runner=Fake(), clock=lambda: now).maintain()
+    SubscriptionSink(broker=Broker(), clock=lambda: now).maintain()
     assert sub.id in [s.id for s in Registry().load()]  # 0 = never
     reg.path.write_text(
         reg.path.read_text().replace("prune_after_days: 0", "prune_after_days: -1")
@@ -519,7 +430,7 @@ def test_a_session_that_comes_back_is_no_longer_dead(xdg: Path) -> None:
     sub = subscribe()
     state = DeliveryState()
     state.mark_dead(sub.id, 5.0)
-    SubscriptionSink(runner=Fake(), state=state).deliver(
+    SubscriptionSink(broker=Broker(), state=state).deliver(
         [noodle()]
     )  # MAIN is live again
     assert "dead_since_ts" not in state.read()["subscriptions"][sub.id]
@@ -545,20 +456,27 @@ def test_subscriptions_list_flags_dead_entries_and_shows_the_chain_counters(
     sub = subscribe("deadbeef")
     state = DeliveryState()
     state.mark_dead(sub.id, 1.0)
+    state.update(
+        lambda data: data["subscriptions"][sub.id].update(native_death_confirmed=True)
+    )
     state.bump("u1", "subscriber_dead", 3)
     state.bump("u1", "agent_start_failed")
 
     class DeadHere(OmpLive):  # the real class, so OmpLive.resolve still exists
         def __init__(self) -> None:
-            super().__init__(runner=Fake(hosts=[OTHER]))
+            super().__init__(
+                runner=lambda cmd, **kw: subprocess.CompletedProcess(
+                    cmd, 0, json.dumps([OTHER]), ""
+                )
+            )
 
     monkeypatch.setattr(subscriptions, "OmpLive", DeadHere)
     assert subscriptions.run("subscriptions", []) == 0
     out = capsys.readouterr().out
     assert (
-        "live: NO" in out
-        and "STALE: dead since" in out
-        and "removed automatically after 3 d" in out
+        "ownership is unknown" in out
+        and "Historical recipient loss:" in out
+        and "retained until explicit removal" in out
     )
     assert "delivery failures u1: agent_start_failed 1, subscriber_dead 3" in out
 
@@ -703,17 +621,17 @@ def test_the_pause_only_happens_after_every_channel_failed_and_before_the_tg_mes
     pauser = Pauser(order)
     # 1. a live subscriber takes it: no pause, no tg
     subscribe()
-    c = Chain(Fake(), tg=OrderedTg(order), pauser=pauser)
+    c = Chain(Broker(), tg=OrderedTg(order), pauser=pauser)
     c.process(noodle(sev=CRITICAL))
     assert pauser.calls == 0 and order == []
     # 2. the subscriber is dead but the agent starts: still no pause, no tg
     Registry().remove(lambda s: True)
     subscribe("deadbeef")
-    c = Chain(Fake(), tg=OrderedTg(order), pauser=pauser)
+    c = Chain(Broker(), tg=OrderedTg(order), pauser=pauser)
     c.process(noodle(sev=CRITICAL))
     assert pauser.calls == 0 and order == []
     # 3. nobody can judge: pause FIRST, then the message that says so
-    c = Chain(Fake(tmux_ok=False), tg=OrderedTg(order), pauser=pauser)
+    c = Chain(Broker(repair="recorded"), tg=OrderedTg(order), pauser=pauser)
     c.process(noodle(sev=CRITICAL))
     assert order == ["pause", "tg"] and pauser.calls == 1
     text = c.tg.calls[0][-1]
@@ -732,7 +650,7 @@ def test_a_crashing_pauser_never_stops_the_words_from_reaching_the_user(
         def pause(self, events: list[Event]) -> None:
             raise OSError("moonraker exploded")
 
-    c = Chain(Fake(tmux_ok=False), pauser=Boom())
+    c = Chain(Broker(repair="recorded"), pauser=Boom())
     c.process(noodle(sev=CRITICAL))
     (call,) = c.tg.calls
     assert "automatic pause crashed" in call[-1] and "NOT paused" in call[-1]
@@ -748,7 +666,7 @@ def test_no_pause_for_a_batch_without_a_qualifying_event_but_the_message_still_g
         def pause(self, events: list[Event]) -> None:
             return None
 
-    c = Chain(Fake(tmux_ok=False), pauser=Quiet())
+    c = Chain(Broker(repair="recorded"), pauser=Quiet())
     c.process(noodle(sev=WARNING))
     (call,) = c.tg.calls
     assert "PAUSED" not in call[-1] and call[-1].startswith("u1: possible spaghetti")
@@ -782,7 +700,7 @@ def test_the_dispatcher_records_the_pause_as_an_event_and_wires_the_policy(
     assert (
         isinstance(agent, PrinterAgentSink)
         and agent.agents is not None
-        and agent.agents.ready_timeout_s == 33.0
+        and agent.agents.broker is on.broker
     )
     # no tg route (tg_fallback false) -> no pauser can exist
     quiet = Dispatcher()
@@ -858,74 +776,6 @@ def test_the_tg_route_is_the_only_fallback_stage_sink() -> None:
     assert TgSink(runner=Tg()).stage == FALLBACK and TgSink(runner=Tg()).agent is False
 
 
-# ---- silent restart: the user hears nothing about an agent that is merely restarting ------------
-
-
-class FlakyTmux(Fake):
-    """`fail` new-session calls fail; then `dead` starts succeed without an omp ever showing up."""
-
-    def __init__(self, fail: int = 0, dead: int = 0) -> None:
-        super().__init__()
-        self.fail, self.dead, self.started = fail, dead, 0
-
-    def _tmux(self, args: list[str]) -> tuple[str, int]:
-        if args[0] == "new-session":
-            self.started += 1
-            if self.started <= self.fail:
-                return "boom", 1
-            self.agent_comes_up = self.started > self.fail + self.dead
-        return super()._tmux(args)
-
-
-def test_a_start_that_fails_twice_then_works_runs_one_agent_and_never_messages_the_user(
-    xdg: Path,
-) -> None:
-    c = Chain(FlakyTmux(fail=2))
-    assert c.process(noodle(sev=CRITICAL)) != []  # the agent took it
-    assert c.tg.calls == []
-    assert list(c.run.tmux) == [session_name("u1")] and len(c.run.news()) == 3
-    assert c.counters() == {"agent_start_failed": 2}
-    assert (
-        DeliveryState().agent("u1")["start_failures"] == 0
-    )  # the good start reset the backoff
-
-
-def test_the_retries_wait_two_then_five_seconds_through_the_injected_sleep(
-    xdg: Path,
-) -> None:
-    slept: list[float] = []
-    a = agents(FlakyTmux(fail=2))
-    a.sleep = slept.append
-    a.deliver("u1", [noodle()])
-    a.join(10)
-    assert slept[:2] == [2.0, 5.0]
-
-
-def test_three_failed_starts_send_exactly_one_short_tg_line(xdg: Path) -> None:
-    c = Chain(FlakyTmux(fail=3))
-    c.process(noodle(sev=CRITICAL))
-    (call,) = c.tg.calls
-    assert call[-1] == "u1: possible spaghetti on camera (score 0.83)"
-    assert (
-        c.counters()["agent_start_failed"] == 3
-        and c.counters()["fallback_tg_sent"] == 1
-    )
-
-
-def test_an_agent_not_up_in_the_window_is_restarted_silently_and_nobody_is_told(
-    xdg: Path,
-) -> None:
-    c = Chain(FlakyTmux(dead=1))
-    assert c.process(noodle(sev=CRITICAL)) != []
-    assert c.tg.calls == []
-    assert len(c.run.news()) == 2 and list(c.run.tmux) == [session_name("u1")]
-    assert (
-        c.run.sends() == []
-    )  # the new agent got the alert as its opening prompt, once
-    assert c.counters() == {"agent_not_acked": 1}
-    assert DeliveryState().agent("u1")["start_failures"] == 0
-
-
 # ---- one short message per incident ------------------------------------------------------------
 
 
@@ -964,7 +814,7 @@ def incident(frame: str | None = None) -> list[Event]:
 def test_the_three_events_of_one_incident_become_one_short_message(xdg: Path) -> None:
     order: list[str] = []
     frame = frame_file(xdg)
-    c = Chain(Fake(tmux_ok=False), tg=OrderedTg(order), pauser=Pauser(order))
+    c = Chain(Broker(repair="recorded"), tg=OrderedTg(order), pauser=Pauser(order))
     c.process(*incident(frame))
     (call,) = c.tg.calls
     assert call[1:5] == ["--tag", "problem", "--photo", frame]
@@ -989,7 +839,7 @@ def test_a_failed_pause_is_one_line_and_the_headline_is_cut_to_the_first_200_cha
     long_first = Event(
         "u1", "exception", CRITICAL, "u1: " + "x" * 400 + "\nsecond line", {}, key="l"
     )
-    c = Chain(Fake(tmux_ok=False), pauser=Pauser([], outcome="failed"))
+    c = Chain(Broker(repair="recorded"), pauser=Pauser([], outcome="failed"))
     c.process(long_first)
     lines = c.tg.calls[0][-1].splitlines()
     assert len(lines) == 2 and len(lines[0]) == 200 and lines[0].endswith("…")
@@ -1126,7 +976,7 @@ def test_a_failed_send_hands_its_slot_back(xdg: Path) -> None:
 def test_the_pause_is_never_limited_only_the_message_is(xdg: Path) -> None:
     order: list[str] = []
     pauser = Pauser(order)
-    c = Chain(Fake(tmux_ok=False), pauser=pauser)
+    c = Chain(Broker(repair="recorded"), pauser=pauser)
     c.process(noodle(sev=CRITICAL))
     c.now[0] += 30
     c.process(

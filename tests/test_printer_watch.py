@@ -6,6 +6,7 @@ homing lost while paused, the bed target dropped to 0); stream tests run against
 fakes only (tests/printer_fakes.py) and assert the watcher only asks read-only questions.
 Issue https://github.com/alex-mextner/3d-cli/issues/145.
 """
+
 from __future__ import annotations
 
 import io
@@ -20,8 +21,16 @@ from typing import Any
 import pytest
 
 from errors import InvalidArgument, UsageError
-from printer_fakes import FakeCreality, FakeMoonrakerWS, k1_state, u1_ws_status, write_devices
+from printer_fakes import (
+    FakeCreality,
+    FakeMoonrakerWS,
+    k1_state,
+    u1_ws_status,
+    write_devices,
+)
 from printer_ops import devices, watch_run
+from printer_ops.agent_subscriptions import AgentSubscriptions
+from printer_subscription_fakes import SharedCLI
 from printer_ops.base import IDLE, PRINTING
 from printer_ops.watch import (
     CRITICAL,
@@ -49,8 +58,12 @@ def kinds(events: list[Event]) -> list[tuple[str, str]]:
     return [(e.kind, e.severity) for e in events]
 
 
-def started(state: str = "printing", **over: Any) -> tuple[MoonrakerDetector, list[Event]]:
-    d = MoonrakerDetector("u1", WatchLimits(stall_s=600, heat_timeout_s=300, drift_hold_s=30))
+def started(
+    state: str = "printing", **over: Any
+) -> tuple[MoonrakerDetector, list[Event]]:
+    d = MoonrakerDetector(
+        "u1", WatchLimits(stall_s=600, heat_timeout_s=300, drift_hold_s=30)
+    )
     return d, d.on_status(u1_ws_status(state, **over), 1000.0)
 
 
@@ -62,6 +75,7 @@ def _own_state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 # ---- Moonraker detector -----------------------------------------------------------------------
 
+
 def test_snapshot_of_a_healthy_print_is_followed_by_one_adopted_print_started() -> None:
     _, ev = started()
     assert kinds(ev) == [("snapshot", INFO), ("print_started", INFO)]
@@ -72,7 +86,13 @@ def test_snapshot_of_a_healthy_print_is_followed_by_one_adopted_print_started() 
 def test_noodle_pause_reports_exception_code_2_and_the_pause_with_its_reason() -> None:
     d, _ = started()
     exc = {"id": 532, "index": 0, "code": 2, "message": "detected noodle", "level": 2}
-    ev = d.on_status({"print_stats": {"state": "paused", "exception": exc}, "pause_resume": {"is_paused": True}}, 1010.0)
+    ev = d.on_status(
+        {
+            "print_stats": {"state": "paused", "exception": exc},
+            "pause_resume": {"is_paused": True},
+        },
+        1010.0,
+    )
     assert kinds(ev) == [("exception", CRITICAL), ("state", WARNING)]
     assert "detected noodle (code 2, id 532)" in ev[0].text
     assert ev[0].data["exception"]["code"] == 2
@@ -85,15 +105,21 @@ def test_noodle_pause_reports_exception_code_2_and_the_pause_with_its_reason() -
 def test_exception_already_present_at_watch_start_is_reported() -> None:
     exc = {"code": 2, "message": "detected noodle"}
     _, ev = started("paused", print_stats={"exception": exc})
-    assert kinds(ev) == [("exception", CRITICAL), ("snapshot", INFO), ("state", WARNING)]
+    assert kinds(ev) == [
+        ("exception", CRITICAL),
+        ("snapshot", INFO),
+        ("state", WARNING),
+    ]
     paused = [e for e in ev if e.kind == "state"][0]
     assert "is PAUSED" in paused.text and "detected noodle" in paused.text
 
 
 def test_cancel_after_macro_error_names_the_macro() -> None:
     d, _ = started()
-    line = ("!! Error evaluating 'gcode_macro INNER_PREEXTRUDE_FILAMENT:gcode': "
-            "gcode.CommandError: Extrude below minimum temp")
+    line = (
+        "!! Error evaluating 'gcode_macro INNER_PREEXTRUDE_FILAMENT:gcode': "
+        "gcode.CommandError: Extrude below minimum temp"
+    )
     ev = d.on_gcode(line, 1020.0)
     assert kinds(ev) == [("gcode_error", CRITICAL)]
     assert "INNER_PREEXTRUDE_FILAMENT" in ev[0].text
@@ -106,7 +132,7 @@ def test_cancel_after_macro_error_names_the_macro() -> None:
 def test_homing_lost_while_paused_is_critical_once_after_confirmation() -> None:
     d, _ = started()
     d.on_status({"print_stats": {"state": "paused"}}, 1010.0)
-    assert d.on_status({"toolhead": {"homed_axes": ""}}, 1020.0) == []    # held
+    assert d.on_status({"toolhead": {"homed_axes": ""}}, 1020.0) == []  # held
     assert d.tick(1025.0) == []
     ev = d.tick(1030.0)
     assert kinds(ev) == [("homing_lost", CRITICAL)]
@@ -148,8 +174,12 @@ def test_bed_off_cleared_within_the_delay_is_dropped() -> None:
 
 
 @pytest.mark.parametrize("end", ["complete", "cancelled", "standby"])
-def test_moonraker_end_macro_bed_off_and_motors_off_then_job_end_is_silent(end: str) -> None:
-    d, _ = started()  # printing at 62%: PRINT_END/CANCEL_PRINT runs before the state changes
+def test_moonraker_end_macro_bed_off_and_motors_off_then_job_end_is_silent(
+    end: str,
+) -> None:
+    d, _ = (
+        started()
+    )  # printing at 62%: PRINT_END/CANCEL_PRINT runs before the state changes
     out = d.on_status({"heater_bed": {"target": 0.0}}, 1010.0)
     out += d.on_status({"toolhead": {"homed_axes": ""}}, 1011.0)
     out += d.on_status({"print_stats": {"state": end}}, 1013.0)
@@ -160,14 +190,21 @@ def test_moonraker_end_macro_bed_off_and_motors_off_then_job_end_is_silent(end: 
 def test_moonraker_end_of_print_at_full_progress_is_silent_even_if_state_lags() -> None:
     d, _ = started()
     d.on_status({"virtual_sdcard": {"progress": 1.0, "file_position": 9281802}}, 1010.0)
-    out = d.on_status({"heater_bed": {"target": 0.0}, "toolhead": {"homed_axes": ""}}, 1011.0)
+    out = d.on_status(
+        {"heater_bed": {"target": 0.0}, "toolhead": {"homed_axes": ""}}, 1011.0
+    )
     out += d.tick(1030.0)
     assert out == []
 
 
 # k1se_combo_black_pla-20682d5df58b5076.gcode on the K1 SE (Moonraker metadata, 2026-10-15):
 # 336882 bytes, body 14042..318620, END_PRINT at byte 318598, Orca config footer after it.
-K1_META = {"size": 336882, "gcode_start_byte": 14042, "gcode_end_byte": 318620, "slicer": "Snapmaker Orca"}
+K1_META = {
+    "size": 336882,
+    "gcode_start_byte": 14042,
+    "gcode_end_byte": 318620,
+    "slicer": "Snapmaker Orca",
+}
 K1_FILE = "k1se_combo_black_pla-20682d5df58b5076.gcode"
 
 
@@ -175,8 +212,15 @@ def k1_moonraker(pos: int, meta: dict[str, Any] | None = K1_META) -> MoonrakerDe
     """A K1 on Moonraker printing K1_FILE at byte `pos`, metadata applied as the stream does it:
     after the first status (a new job forgets older bounds), then a re-evaluation."""
     d = MoonrakerDetector("k1se")
-    d.on_status(u1_ws_status("printing", print_stats={"filename": K1_FILE, "info": {}},
-                             virtual_sdcard={"file_position": pos, "progress": pos / 336882}), 1000.0, full=True)
+    d.on_status(
+        u1_ws_status(
+            "printing",
+            print_stats={"filename": K1_FILE, "info": {}},
+            virtual_sdcard={"file_position": pos, "progress": pos / 336882},
+        ),
+        1000.0,
+        full=True,
+    )
     if meta is not None:
         d.set_file_body(K1_FILE, meta)
         d.on_status({}, 1000.5)
@@ -186,8 +230,14 @@ def k1_moonraker(pos: int, meta: dict[str, Any] | None = K1_META) -> MoonrakerDe
 def test_k1_moonraker_end_print_before_a_long_config_footer_is_silent() -> None:
     """#255: END_PRINT ran at 94.6 % by bytes; the watcher reported bed_off 12 s before complete."""
     d = k1_moonraker(300000)
-    out = d.on_status({"virtual_sdcard": {"file_position": 318598, "progress": 0.9457}}, 1500.0)
-    assert d.frame is not None and d.frame.progress is not None and d.frame.progress > 0.999
+    out = d.on_status(
+        {"virtual_sdcard": {"file_position": 318598, "progress": 0.9457}}, 1500.0
+    )
+    assert (
+        d.frame is not None
+        and d.frame.progress is not None
+        and d.frame.progress > 0.999
+    )
     out += d.on_status({"heater_bed": {"target": 0.0}}, 1503.0)
     out += d.on_status({"toolhead": {"homed_axes": ""}}, 1505.0)
     out += d.tick(1515.0)
@@ -200,7 +250,9 @@ def test_body_progress_starts_at_zero_after_a_thumbnail_header() -> None:
     assert d.frame is not None and d.frame.progress == 0.0
 
 
-def test_without_metadata_whole_file_progress_is_kept_and_mid_print_bed_off_fires() -> None:
+def test_without_metadata_whole_file_progress_is_kept_and_mid_print_bed_off_fires() -> (
+    None
+):
     d = k1_moonraker(150000, meta=None)
     assert d.frame is not None and d.frame.progress == pytest.approx(150000 / 336882)
     assert d.wants_file_body() == K1_FILE
@@ -214,10 +266,15 @@ def test_metadata_without_body_bounds_is_remembered_as_unknown() -> None:
     assert d.frame is not None and d.frame.progress == pytest.approx(150000 / 336882)
 
 
-@pytest.mark.parametrize("bad", [{"gcode_start_byte": 0, "gcode_end_byte": True},
-                                 {"gcode_start_byte": False, "gcode_end_byte": 318620},
-                                 {"gcode_start_byte": 318620, "gcode_end_byte": 14042},
-                                 {"gcode_start_byte": -1, "gcode_end_byte": 318620}])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"gcode_start_byte": 0, "gcode_end_byte": True},
+        {"gcode_start_byte": False, "gcode_end_byte": 318620},
+        {"gcode_start_byte": 318620, "gcode_end_byte": 14042},
+        {"gcode_start_byte": -1, "gcode_end_byte": 318620},
+    ],
+)
 def test_malformed_body_bounds_are_not_used(bad: dict[str, Any]) -> None:
     d = k1_moonraker(150000, meta=bad)
     assert d.frame is not None and d.frame.progress == pytest.approx(150000 / 336882)
@@ -232,7 +289,9 @@ def test_mid_print_bed_off_with_body_progress_still_fires() -> None:
 def test_last_layer_alone_is_not_the_end() -> None:
     """A one-layer print or a long top layer: a bed switched off there is still a fault."""
     d, _ = started()
-    d.on_status({"print_stats": {"info": {"total_layer": 1193, "current_layer": 1193}}}, 1001.0)
+    d.on_status(
+        {"print_stats": {"info": {"total_layer": 1193, "current_layer": 1193}}}, 1001.0
+    )
     d.on_status({"heater_bed": {"target": 0.0}}, 1002.0)
     assert kinds(d.tick(1013.0)) == [("bed_off", WARNING)]
 
@@ -249,21 +308,32 @@ def test_body_bounds_are_fetched_again_for_a_new_job_with_the_same_file_name() -
     d = k1_moonraker(300000)
     assert d.wants_file_body() is None
     d.on_status({"print_stats": {"state": "complete"}}, 1100.0)
-    d.on_status({"print_stats": {"state": "printing"}, "virtual_sdcard": {"file_position": 100}}, 1200.0)
-    assert d.wants_file_body() == K1_FILE                         # a re-slice may share the name
+    d.on_status(
+        {
+            "print_stats": {"state": "printing"},
+            "virtual_sdcard": {"file_position": 100},
+        },
+        1200.0,
+    )
+    assert d.wants_file_body() == K1_FILE  # a re-slice may share the name
 
 
 def test_late_metadata_drops_an_end_macro_event_held_on_whole_file_progress() -> None:
-    d = k1_moonraker(318598, meta=None)                           # 94.6 % by bytes
-    assert d.on_status({"heater_bed": {"target": 0.0}}, 1001.0) == []  # held: not "at the end" yet
+    d = k1_moonraker(318598, meta=None)  # 94.6 % by bytes
+    assert (
+        d.on_status({"heater_bed": {"target": 0.0}}, 1001.0) == []
+    )  # held: not "at the end" yet
     d.set_file_body(K1_FILE, K1_META)
-    d.on_status({}, 1002.0)                                       # what the stream does after metadata
+    d.on_status({}, 1002.0)  # what the stream does after metadata
     assert d.tick(1030.0) == []
 
 
 def test_non_integer_layer_fields_are_ignored_not_fatal() -> None:
     d, _ = started()
-    d.on_status({"print_stats": {"info": {"total_layer": "1193", "current_layer": "1193"}}}, 1001.0)
+    d.on_status(
+        {"print_stats": {"info": {"total_layer": "1193", "current_layer": "1193"}}},
+        1001.0,
+    )
     assert d.frame is not None and d.frame.layer is None and d.frame.total_layer is None
     d.on_status({"heater_bed": {"target": 0.0}}, 1002.0)
     assert kinds(d.tick(1013.0)) == [("bed_off", WARNING)]
@@ -276,13 +346,17 @@ def test_cold_bed_found_at_watch_start_while_paused() -> None:
 
 def test_bed_target_zero_after_complete_is_normal() -> None:
     d, _ = started()
-    assert kinds(d.on_status({"print_stats": {"state": "complete"}}, 1010.0)) == [("state", INFO)]
+    assert kinds(d.on_status({"print_stats": {"state": "complete"}}, 1010.0)) == [
+        ("state", INFO)
+    ]
     assert d.on_status({"heater_bed": {"target": 0.0}}, 1011.0) == []
 
 
 def test_filament_motion_stop_while_printing() -> None:
     d, _ = started()
-    ev = d.on_status({"filament_motion_sensor e0_filament": {"filament_detected": False}}, 1010.0)
+    ev = d.on_status(
+        {"filament_motion_sensor e0_filament": {"filament_detected": False}}, 1010.0
+    )
     assert kinds(ev) == [("filament", CRITICAL)]
     assert "motion stopped on e0_filament" in ev[0].text
 
@@ -293,7 +367,9 @@ def test_progress_stall_fires_once_and_clears() -> None:
     ev = d.tick(1601.0)
     assert kinds(ev) == [("stall", WARNING)]
     assert d.tick(1700.0) == []
-    ev = d.on_status({"virtual_sdcard": {"file_position": 600000, "progress": 0.63}}, 1710.0)
+    ev = d.on_status(
+        {"virtual_sdcard": {"file_position": 600000, "progress": 0.63}}, 1710.0
+    )
     assert kinds(ev) == [("stall", INFO)]
 
 
@@ -324,11 +400,11 @@ def test_heater_drift_after_reaching_is_critical_while_printing() -> None:
 def test_drift_rearms_after_recovery_and_after_a_not_reaching_alert() -> None:
     d = MoonrakerDetector("u1", WatchLimits(heat_timeout_s=60, drift_hold_s=30))
     d.on_status(u1_ws_status("printing", extruder={"temperature": 150.0}), 1000.0)
-    assert kinds(d.tick(1061.0)) == [("temperature", WARNING)]          # slow heater
-    d.on_status({"extruder": {"temperature": 219.0}}, 1100.0)              # finally reached
+    assert kinds(d.tick(1061.0)) == [("temperature", WARNING)]  # slow heater
+    d.on_status({"extruder": {"temperature": 219.0}}, 1100.0)  # finally reached
     d.on_status({"extruder": {"temperature": 190.0}}, 1110.0)
-    assert kinds(d.tick(1141.0)) == [("temperature", CRITICAL)]          # drift still reported
-    d.on_status({"extruder": {"temperature": 220.0}}, 1150.0)              # recovered: re-arms
+    assert kinds(d.tick(1141.0)) == [("temperature", CRITICAL)]  # drift still reported
+    d.on_status({"extruder": {"temperature": 220.0}}, 1150.0)  # recovered: re-arms
     d.on_status({"extruder": {"temperature": 190.0}}, 1160.0)
     second = d.tick(1191.0)
     assert kinds(second) == [("temperature", CRITICAL)]
@@ -337,8 +413,15 @@ def test_drift_rearms_after_recovery_and_after_a_not_reaching_alert() -> None:
 
 def test_klippy_shutdown_and_recovery() -> None:
     d, _ = started()
-    ev = d.on_status({"webhooks": {"state": "shutdown", "state_message": "MCU 'e2' shutdown: Timer too close\nmore"}},
-                     1010.0)
+    ev = d.on_status(
+        {
+            "webhooks": {
+                "state": "shutdown",
+                "state_message": "MCU 'e2' shutdown: Timer too close\nmore",
+            }
+        },
+        1010.0,
+    )
     assert kinds(ev) == [("klippy", CRITICAL)]
     assert "Timer too close" in ev[0].text
     assert d.on_klippy("shutdown", 1011.0) == []
@@ -348,7 +431,9 @@ def test_klippy_shutdown_and_recovery() -> None:
 
 def test_gcode_warning_and_plain_responses() -> None:
     d, _ = started()
-    assert kinds(d.on_gcode("// Warning: filament low on T2", 1010.0)) == [("gcode_warning", WARNING)]
+    assert kinds(d.on_gcode("// Warning: filament low on T2", 1010.0)) == [
+        ("gcode_warning", WARNING)
+    ]
     assert d.on_gcode("// Klipper state: Ready", 1011.0) == []
     assert d.on_gcode("ok", 1012.0) == []
 
@@ -356,9 +441,17 @@ def test_gcode_warning_and_plain_responses() -> None:
 def test_state_transitions_resume_complete_and_restart() -> None:
     d, _ = started()
     assert "PAUSED" in d.on_status({"print_stats": {"state": "paused"}}, 1010.0)[0].text
-    assert d.on_status({"print_stats": {"state": "printing"}}, 1020.0)[0].text.startswith("u1: resumed")
-    assert "COMPLETE" in d.on_status({"print_stats": {"state": "complete"}}, 1030.0)[0].text
-    assert "started printing" in d.on_status({"print_stats": {"state": "printing"}}, 1040.0)[0].text
+    assert d.on_status({"print_stats": {"state": "printing"}}, 1020.0)[
+        0
+    ].text.startswith("u1: resumed")
+    assert (
+        "COMPLETE"
+        in d.on_status({"print_stats": {"state": "complete"}}, 1030.0)[0].text
+    )
+    assert (
+        "started printing"
+        in d.on_status({"print_stats": {"state": "printing"}}, 1040.0)[0].text
+    )
 
 
 def test_second_pause_in_the_same_job_has_a_new_key() -> None:
@@ -386,8 +479,14 @@ def test_connection_events() -> None:
 
 def test_first_connect_after_unreachable_start_is_not_called_reconnected() -> None:
     d = MoonrakerDetector("u1")
-    assert "waiting for the printer: refused" in d.on_connection(False, "refused", 1000.0)[0].text
-    assert "connected (was unreachable at start)" in d.on_connection(True, "", 1010.0)[0].text
+    assert (
+        "waiting for the printer: refused"
+        in d.on_connection(False, "refused", 1000.0)[0].text
+    )
+    assert (
+        "connected (was unreachable at start)"
+        in d.on_connection(True, "", 1010.0)[0].text
+    )
 
 
 def test_full_status_replaces_objects_gone_after_restart() -> None:
@@ -399,8 +498,17 @@ def test_full_status_replaces_objects_gone_after_restart() -> None:
 
 
 def test_subscription_covers_sensors_heaters_and_skips_macros() -> None:
-    sub = moonraker_subscription(["extruder", "extruder3", "extruder_offset_calibration", "heater_bed",
-                                  "filament_motion_sensor e2_filament", "toolhead", "gcode_macro PAUSE"])
+    sub = moonraker_subscription(
+        [
+            "extruder",
+            "extruder3",
+            "extruder_offset_calibration",
+            "heater_bed",
+            "filament_motion_sensor e2_filament",
+            "toolhead",
+            "gcode_macro PAUSE",
+        ]
+    )
     assert sub["extruder3"] == ["temperature", "target"]
     assert "extruder_offset_calibration" not in sub
     assert sub["filament_motion_sensor e2_filament"] == ["filament_detected", "enabled"]
@@ -411,7 +519,10 @@ def test_subscription_covers_sensors_heaters_and_skips_macros() -> None:
 
 # ---- print_started: every start route is one state edge (#641) ---------------------------------
 
-def test_print_started_on_the_idle_to_printing_edge_with_the_file_known_at_once() -> None:
+
+def test_print_started_on_the_idle_to_printing_edge_with_the_file_known_at_once() -> (
+    None
+):
     """Touchscreen, Fluidd/Mainsail, a macro: the detector only sees standby -> printing."""
     d, _ = started("standby")
     ev = d.on_status({"print_stats": {"state": "printing"}}, 1100.0)
@@ -421,7 +532,11 @@ def test_print_started_on_the_idle_to_printing_edge_with_the_file_known_at_once(
     assert e.data["from"] == IDLE and e.data["to"] == PRINTING
     assert e.data["job_started"] == 1100.0 and e.data["adopted"] is False
     assert e.data["file"] == "part-0123456789abcdef.gcode"
-    assert d.job_info() == {"file": "part-0123456789abcdef.gcode", "started": 1100.0, "adopted": False}
+    assert d.job_info() == {
+        "file": "part-0123456789abcdef.gcode",
+        "started": 1100.0,
+        "adopted": False,
+    }
 
 
 @pytest.mark.parametrize("end", ["complete", "cancelled", "error"])
@@ -431,10 +546,23 @@ def test_reprint_of_the_same_file_is_a_new_job_with_its_own_key(end: str) -> Non
     d.on_status({"print_stats": {"state": end}}, 1200.0)
     second = d.on_status({"print_stats": {"state": "printing"}}, 1300.0)
     assert kinds(first) == kinds(second) == [("print_started", INFO)]
-    assert first[0].data["file"] == second[0].data["file"] == "part-0123456789abcdef.gcode"
-    assert (first[0].data["job_started"], second[0].data["job_started"]) == (1100.0, 1300.0)
-    assert first[0].key != second[0].key and "part-0123456789abcdef.gcode" in second[0].key and "1300" in second[0].key
-    assert d.job_info() == {"file": "part-0123456789abcdef.gcode", "started": 1300.0, "adopted": False}
+    assert (
+        first[0].data["file"] == second[0].data["file"] == "part-0123456789abcdef.gcode"
+    )
+    assert (first[0].data["job_started"], second[0].data["job_started"]) == (
+        1100.0,
+        1300.0,
+    )
+    assert (
+        first[0].key != second[0].key
+        and "part-0123456789abcdef.gcode" in second[0].key
+        and "1300" in second[0].key
+    )
+    assert d.job_info() == {
+        "file": "part-0123456789abcdef.gcode",
+        "started": 1300.0,
+        "adopted": False,
+    }
 
 
 def test_resume_after_a_pause_is_not_a_print_start() -> None:
@@ -444,31 +572,55 @@ def test_resume_after_a_pause_is_not_a_print_start() -> None:
     assert kinds(ev) == [("state", INFO)] and ev[0].text.startswith("u1: resumed")
 
 
-def test_print_started_is_emitted_once_when_the_file_name_arrives_a_push_later() -> None:
+def test_print_started_is_emitted_once_when_the_file_name_arrives_a_push_later() -> (
+    None
+):
     """Orca / Creality Print upload: print_stats.filename is still empty on the push that says printing."""
     d = MoonrakerDetector("u1")
     d.on_status(u1_ws_status("standby", print_stats={"filename": ""}), 1000.0)
     ev = d.on_status({"print_stats": {"state": "printing"}}, 1100.0)
     assert kinds(ev) == [("print_started", INFO)] and ev[0].data["file"] is None
     assert d.job_info() == {"file": None, "started": 1100.0, "adopted": False}
-    assert d.on_status({"print_stats": {"filename": "orca-upload.gcode"}}, 1101.0) == []   # no second event
-    assert d.on_status({"virtual_sdcard": {"progress": 0.01, "file_position": 10}}, 1102.0) == []
-    assert d.job_info() == {"file": "orca-upload.gcode", "started": 1100.0, "adopted": False}
+    assert (
+        d.on_status({"print_stats": {"filename": "orca-upload.gcode"}}, 1101.0) == []
+    )  # no second event
+    assert (
+        d.on_status({"virtual_sdcard": {"progress": 0.01, "file_position": 10}}, 1102.0)
+        == []
+    )
+    assert d.job_info() == {
+        "file": "orca-upload.gcode",
+        "started": 1100.0,
+        "adopted": False,
+    }
 
 
-def test_adopted_print_started_for_a_job_already_running_keeps_the_start_phase_rules() -> None:
+def test_adopted_print_started_for_a_job_already_running_keeps_the_start_phase_rules() -> (
+    None
+):
     """The watcher starts mid-job: one `print_started` (adopted), `_job_started` stays None, and the
     start-phase hold still applies to a job at <= 1 % progress (K1 START_PRINT zeroing the bed)."""
     d = MoonrakerDetector("u1", WatchLimits(confirm_s=10, start_confirm_s=90))
-    ev = d.on_status(u1_ws_status("printing", virtual_sdcard={"progress": 0.005, "file_position": 5}), 1000.0)
+    ev = d.on_status(
+        u1_ws_status(
+            "printing", virtual_sdcard={"progress": 0.005, "file_position": 5}
+        ),
+        1000.0,
+    )
     assert kinds(ev) == [("snapshot", INFO), ("print_started", INFO)]
     started_ev = ev[1]
     assert started_ev.data["adopted"] is True and started_ev.data["job_started"] is None
-    assert started_ev.text.startswith("u1: printing (adopted: the watcher was not running at its start)")
+    assert started_ev.text.startswith(
+        "u1: printing (adopted: the watcher was not running at its start)"
+    )
     assert d._job_started is None
-    assert d.job_info() == {"file": "part-0123456789abcdef.gcode", "started": None, "adopted": True}
+    assert d.job_info() == {
+        "file": "part-0123456789abcdef.gcode",
+        "started": None,
+        "adopted": True,
+    }
     assert d.on_status({"heater_bed": {"target": 0.0}}, 1010.0) == []
-    assert d.tick(1030.0) == []                                  # still inside the 90 s start hold
+    assert d.tick(1030.0) == []  # still inside the 90 s start hold
     assert kinds(d.tick(1101.0)) == [("bed_off", WARNING)]
 
 
@@ -492,26 +644,50 @@ def test_creality_print_started_from_the_touchscreen_push_sequence() -> None:
     """K1 stock: idle, a busy push (deviceState 1, state still 0), then state 1 with the file."""
     d = CrealityDetector("k1se")
     assert kinds(d.on_push(k1_state(0, 0), 1000.0)) == [("snapshot", INFO)]
-    assert d.on_push({"deviceState": 1}, 1010.0) == []             # busy: neither start nor alarm
-    ev = d.on_push({"state": 1, "printFileName": "/usr/data/printer_data/gcodes/k1_ovl1_v4.gcode",
-                    "printProgress": 0}, 1020.0)
-    assert kinds(ev) == [("print_started", INFO)] and ev[0].text.startswith("k1se: started printing")
-    assert ev[0].data["file"] == "k1_ovl1_v4.gcode" and ev[0].data["job_started"] == 1020.0
+    assert d.on_push({"deviceState": 1}, 1010.0) == []  # busy: neither start nor alarm
+    ev = d.on_push(
+        {
+            "state": 1,
+            "printFileName": "/usr/data/printer_data/gcodes/k1_ovl1_v4.gcode",
+            "printProgress": 0,
+        },
+        1020.0,
+    )
+    assert kinds(ev) == [("print_started", INFO)] and ev[0].text.startswith(
+        "k1se: started printing"
+    )
+    assert (
+        ev[0].data["file"] == "k1_ovl1_v4.gcode" and ev[0].data["job_started"] == 1020.0
+    )
     assert ev[0].data["adopted"] is False
     assert d.on_push({"printProgress": 1, "layer": 1}, 1030.0) == []
-    assert d.job_info() == {"file": "k1_ovl1_v4.gcode", "started": 1020.0, "adopted": False}
+    assert d.job_info() == {
+        "file": "k1_ovl1_v4.gcode",
+        "started": 1020.0,
+        "adopted": False,
+    }
 
 
 def test_creality_reprint_and_late_file_name() -> None:
     d = CrealityDetector("k1se")
-    d.on_push(k1_state(2, 0, "part.gcode"), 1000.0)               # the last print is COMPLETE
-    ev = d.on_push({"state": 1, "deviceState": 1, "printFileName": "", "printProgress": 0}, 1100.0)
+    d.on_push(k1_state(2, 0, "part.gcode"), 1000.0)  # the last print is COMPLETE
+    ev = d.on_push(
+        {"state": 1, "deviceState": 1, "printFileName": "", "printProgress": 0}, 1100.0
+    )
     assert kinds(ev) == [("print_started", INFO)] and ev[0].data["file"] is None
-    assert d.on_push({"printFileName": "/usr/data/printer_data/gcodes/part.gcode"}, 1101.0) == []
+    assert (
+        d.on_push({"printFileName": "/usr/data/printer_data/gcodes/part.gcode"}, 1101.0)
+        == []
+    )
     assert d.job_info() == {"file": "part.gcode", "started": 1100.0, "adopted": False}
     d.on_push({"state": 2, "deviceState": 0}, 1200.0)
-    again = d.on_push({"state": 1, "deviceState": 1, "printProgress": 0}, 1300.0)   # same file, second print
-    assert kinds(again) == [("print_started", INFO)] and again[0].data["file"] == "part.gcode"
+    again = d.on_push(
+        {"state": 1, "deviceState": 1, "printProgress": 0}, 1300.0
+    )  # same file, second print
+    assert (
+        kinds(again) == [("print_started", INFO)]
+        and again[0].data["file"] == "part.gcode"
+    )
     assert again[0].key != ev[0].key
 
 
@@ -524,17 +700,29 @@ def test_creality_adopted_print_started_at_watcher_start() -> None:
 
 # ---- Creality detector -------------------------------------------------------------------------
 
+
 def k1(**over: Any) -> dict[str, Any]:
     s = k1_state(1, 1, "part.gcode")
-    s.update({"layer": 40, "TotalLayer": 120, "autohome": "X:1 Y:1 Z:1", "materialDetect": 1, "materialStatus": 0,
-              "usedMaterialLength": 100})
+    s.update(
+        {
+            "layer": 40,
+            "TotalLayer": 120,
+            "autohome": "X:1 Y:1 Z:1",
+            "materialDetect": 1,
+            "materialStatus": 0,
+            "usedMaterialLength": 100,
+        }
+    )
     s.update(over)
     return s
 
 
 def test_k1_pause_error_and_homing() -> None:
     d = CrealityDetector("k1se")
-    assert kinds(d.on_push(k1(), 1000.0)) == [("snapshot", INFO), ("print_started", INFO)]
+    assert kinds(d.on_push(k1(), 1000.0)) == [
+        ("snapshot", INFO),
+        ("print_started", INFO),
+    ]
     ev = d.on_push({"state": 5, "deviceState": 0}, 1010.0)
     assert kinds(ev) == [("state", WARNING)] and "layer 40/120" in ev[0].text
     assert d.on_push({"autohome": "X:0 Y:0 Z:0"}, 1020.0) == []
@@ -576,8 +764,15 @@ def k1_starting() -> CrealityDetector:
     """A K1 that this watcher saw go idle -> printing (START_PRINT running, 0 %)."""
     d = CrealityDetector("k1se")
     d.on_push(k1_state(0, 0), 1000.0)
-    ev = d.on_push({"state": 1, "deviceState": 1, "printFileName": "/usr/data/printer_data/gcodes/k1_ovl1_v4.gcode",
-                    "printProgress": 0}, 1010.0)
+    ev = d.on_push(
+        {
+            "state": 1,
+            "deviceState": 1,
+            "printFileName": "/usr/data/printer_data/gcodes/k1_ovl1_v4.gcode",
+            "printProgress": 0,
+        },
+        1010.0,
+    )
     assert "started printing" in ev[0].text
     return d
 
@@ -595,23 +790,26 @@ def test_k1_start_print_zeroing_targets_for_30s_is_silent() -> None:
 def test_k1_bed_off_held_through_the_start_phase_still_fires() -> None:
     d = k1_starting()
     assert d.on_push({"targetBedTemp0": 0}, 1020.0) == []
-    assert d.tick(1080.0) == []                       # 60 s: still inside the start hold
+    assert d.tick(1080.0) == []  # 60 s: still inside the start hold
     assert kinds(d.tick(1111.0)) == [("bed_off", WARNING)]
 
 
 def test_start_phase_by_time_since_started_even_above_start_progress() -> None:
     d = MoonrakerDetector("u1")
     d.on_status(u1_ws_status("standby"), 1000.0)
-    d.on_status({"print_stats": {"state": "printing"}, "virtual_sdcard": {"progress": 0.05}}, 1010.0)
+    d.on_status(
+        {"print_stats": {"state": "printing"}, "virtual_sdcard": {"progress": 0.05}},
+        1010.0,
+    )
     assert d.on_status({"heater_bed": {"target": 0.0}}, 1100.0) == []
-    assert d.tick(1120.0) == []                       # a mid-print hold (10 s) would have fired
+    assert d.tick(1120.0) == []  # a mid-print hold (10 s) would have fired
     assert kinds(d.tick(1191.0)) == [("bed_off", WARNING)]
 
 
 def test_held_bed_off_dropped_when_progress_reaches_the_end_before_release() -> None:
     d, _ = started()
     d.on_status({"virtual_sdcard": {"progress": 0.98, "file_position": 1}}, 1000.5)
-    assert d.on_status({"heater_bed": {"target": 0.0}}, 1001.0) == []      # held at 98 %
+    assert d.on_status({"heater_bed": {"target": 0.0}}, 1001.0) == []  # held at 98 %
     d.on_status({"virtual_sdcard": {"progress": 1.0, "file_position": 2}}, 1003.0)
     assert d.tick(1020.0) == []
 
@@ -627,15 +825,26 @@ def test_unknown_progress_mid_job_uses_the_short_hold() -> None:
 
 def test_paused_at_end_progress_end_macro_is_silent() -> None:
     d, _ = started()
-    d.on_status({"print_stats": {"state": "paused"}, "virtual_sdcard": {"progress": 0.995, "file_position": 3}},
-                1001.0)
-    out = d.on_status({"heater_bed": {"target": 0.0}, "toolhead": {"homed_axes": ""}}, 1002.0)
+    d.on_status(
+        {
+            "print_stats": {"state": "paused"},
+            "virtual_sdcard": {"progress": 0.995, "file_position": 3},
+        },
+        1001.0,
+    )
+    out = d.on_status(
+        {"heater_bed": {"target": 0.0}, "toolhead": {"homed_axes": ""}}, 1002.0
+    )
     out += d.tick(1030.0)
     assert out == []
 
 
 def test_watch_started_during_the_end_macro_reports_no_anomaly() -> None:
-    _, ev = started(virtual_sdcard={"progress": 1.0}, toolhead={"homed_axes": ""}, heater_bed={"target": 0.0})
+    _, ev = started(
+        virtual_sdcard={"progress": 1.0},
+        toolhead={"homed_axes": ""},
+        heater_bed={"target": 0.0},
+    )
     assert kinds(ev) == [("snapshot", INFO), ("print_started", INFO)]
 
 
@@ -668,7 +877,7 @@ def test_k1_runout_mid_print_is_critical_after_confirmation() -> None:
     assert d.on_push({"materialStatus": 1}, 1010.0) == []
     ev = d.on_push({"layer": 41}, 1021.0)
     assert kinds(ev) == [("filament", CRITICAL)] and "no filament" in ev[0].text
-    assert d.on_push({"layer": 42}, 1040.0) == []             # reported once
+    assert d.on_push({"layer": 42}, 1040.0) == []  # reported once
 
 
 def test_k1_runout_flicker_mid_print_is_dropped() -> None:
@@ -693,16 +902,19 @@ def test_k1_sensor_flip_during_start_macro_is_silent() -> None:
 def test_k1_runout_that_outlasts_the_start_phase_fires() -> None:
     d = k1_starting()
     d.on_push({"materialDetect": 1, "materialStatus": 1}, 1020.0)
-    assert d.tick(1500.0) == []                                  # deferred while starting
-    assert d.on_push({"printProgress": 5, "layer": 3}, 1700.0) == []   # start over: held
+    assert d.tick(1500.0) == []  # deferred while starting
+    assert d.on_push({"printProgress": 5, "layer": 3}, 1700.0) == []  # start over: held
     assert kinds(d.on_push({"layer": 4}, 1711.0)) == [("filament", CRITICAL)]
 
 
 def test_k1_deferred_runout_is_rechecked_by_ticks_without_pushes() -> None:
     d = k1_starting()
-    d.on_push({"materialDetect": 1, "materialStatus": 1, "printProgress": 5, "layer": 3}, 1500.0)
-    assert d.tick(1600.0) == []                                  # still within 10 min of the start
-    assert d.tick(1615.0) == []                                  # start phase over: held now
+    d.on_push(
+        {"materialDetect": 1, "materialStatus": 1, "printProgress": 5, "layer": 3},
+        1500.0,
+    )
+    assert d.tick(1600.0) == []  # still within 10 min of the start
+    assert d.tick(1615.0) == []  # start phase over: held now
     assert kinds(d.tick(1626.0)) == [("filament", CRITICAL)]
 
 
@@ -733,9 +945,9 @@ def test_k1_runout_persisting_into_the_next_job_is_reported_again() -> None:
     d.on_push(k1(), 1000.0)
     d.on_push({"materialStatus": 1}, 1010.0)
     assert kinds(d.tick(1021.0)) == [("filament", CRITICAL)]
-    d.on_push({"state": 4, "deviceState": 0}, 1030.0)          # cancelled, sensor still 1
+    d.on_push({"state": 4, "deviceState": 0}, 1030.0)  # cancelled, sensor still 1
     d.on_push({"state": 1, "deviceState": 1, "printProgress": 37}, 1100.0)  # job B
-    d.tick(1800.0)                                               # job B's start phase over: held
+    d.tick(1800.0)  # job B's start phase over: held
     assert kinds(d.tick(1811.0)) == [("filament", CRITICAL)]
 
 
@@ -751,7 +963,9 @@ def test_k1_recovered_start_flicker_does_not_explain_a_later_pause() -> None:
 def test_k1_runout_on_the_push_that_starts_the_job_waits_for_the_start_phase() -> None:
     d = CrealityDetector("k1se")
     d.on_push(k1_state(0, 0) | {"materialDetect": 1, "materialStatus": 0}, 1000.0)
-    d.on_push({"state": 1, "deviceState": 1, "materialStatus": 1}, 1010.0)  # no printProgress in this delta
+    d.on_push(
+        {"state": 1, "deviceState": 1, "materialStatus": 1}, 1010.0
+    )  # no printProgress in this delta
     assert d.tick(1030.0) == []
     assert d.on_push({"materialStatus": 0}, 1040.0) == []
     assert d.tick(1700.0) == []
@@ -760,17 +974,19 @@ def test_k1_runout_on_the_push_that_starts_the_job_waits_for_the_start_phase() -
 def test_k1_runout_with_progress_stuck_at_zero_fires_after_the_start_phase() -> None:
     d = k1_starting()
     d.on_push({"materialDetect": 1, "materialStatus": 1}, 1020.0)
-    assert d.tick(1600.0) == []                                  # 590 s after the start
-    assert d.tick(1611.0) == []                                  # start phase over: held now
+    assert d.tick(1600.0) == []  # 590 s after the start
+    assert d.tick(1611.0) == []  # start phase over: held now
     assert kinds(d.tick(1622.0)) == [("filament", CRITICAL)]
 
 
-def test_k1_runout_with_unknown_start_and_stuck_progress_is_not_hidden_forever() -> None:
+def test_k1_runout_with_unknown_start_and_stuck_progress_is_not_hidden_forever() -> (
+    None
+):
     d = CrealityDetector("k1se")
     d.on_push(k1(printProgress=0), 1000.0)  # attached to a running job at 0 %
     d.on_push({"materialStatus": 1}, 1010.0)
     assert d.tick(1500.0) == []
-    d.tick(1611.0)                                               # waited start_phase_s: held
+    d.tick(1611.0)  # waited start_phase_s: held
     assert kinds(d.tick(1622.0)) == [("filament", CRITICAL)]
 
 
@@ -785,13 +1001,16 @@ def test_k1_runout_while_paused_mid_job_is_a_warning() -> None:
 def test_k1_cancel_and_complete() -> None:
     d = CrealityDetector("k1se")
     d.on_push(k1(), 1000.0)
-    assert kinds(d.on_push({"state": 4, "deviceState": 0}, 1010.0)) == [("state", WARNING)]
+    assert kinds(d.on_push({"state": 4, "deviceState": 0}, 1010.0)) == [
+        ("state", WARNING)
+    ]
     d.on_push({"state": 1, "deviceState": 1}, 1020.0)
     ev = d.on_push({"state": 2, "deviceState": 0}, 1030.0)
     assert "COMPLETE" in ev[0].text
 
 
 # ---- sinks and dispatcher ----------------------------------------------------------------------
+
 
 class Recorder(Sink):
     name = "rec"
@@ -805,7 +1024,9 @@ class Recorder(Sink):
         self.batches.append((events, suppressed))
 
 
-def ev(sev: str = WARNING, key: str = "", printer: str = "u1", kind: str = "state") -> Event:
+def ev(
+    sev: str = WARNING, key: str = "", printer: str = "u1", kind: str = "state"
+) -> Event:
     return Event(printer, kind, sev, f"{printer}: {kind} {sev}", {}, key)
 
 
@@ -844,7 +1065,9 @@ def test_rate_limit_holds_back_but_never_critical() -> None:
         d.process([ev(WARNING, f"w{i}")])
     assert len(rec.batches) == 2 and rec.stats.suppressed == 2
     d.process([ev(CRITICAL, "c")])
-    assert len(rec.batches) == 3 and rec.batches[-1][1] == 2  # reports what was held back
+    assert (
+        len(rec.batches) == 3 and rec.batches[-1][1] == 2
+    )  # reports what was held back
     clock[0] = 700.0
     d.process([ev(WARNING, "w9")])
     assert len(rec.batches) == 4 and rec.batches[-1][1] == 0
@@ -877,7 +1100,9 @@ def test_failing_sink_is_logged_not_fatal(capsys: pytest.CaptureFixture[str]) ->
 
 
 def test_batch_text_puts_the_worst_first() -> None:
-    text = batch_text([ev(INFO, "a"), ev(CRITICAL, "b", kind="exception")], suppressed=3)
+    text = batch_text(
+        [ev(INFO, "a"), ev(CRITICAL, "b", kind="exception")], suppressed=3
+    )
     lines = text.splitlines()
     assert lines[0].startswith("[CRITICAL] u1: exception")
     assert "+3" in lines[-1]
@@ -887,7 +1112,12 @@ def test_stdout_sink_writes_jsonl() -> None:
     buf = io.StringIO()
     StdoutSink(buf).deliver([ev(key="k")])
     row = json.loads(buf.getvalue())
-    assert row["printer"] == "u1" and row["severity"] == WARNING and row["key"] == "k" and "ts" in row
+    assert (
+        row["printer"] == "u1"
+        and row["severity"] == WARNING
+        and row["key"] == "k"
+        and "ts" in row
+    )
 
 
 class FakeRun:
@@ -898,78 +1128,160 @@ class FakeRun:
     def __call__(self, cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append((cmd, kw))
         code, out = self.replies.get(" ".join(cmd[:3]), (0, '{"ok":true}'))
-        if " ".join(cmd[:3]) == "tg-ctl omp-live send" and (code, out) == (0, '{"ok":true}'):
-            out = json.dumps({"ok": True, "accepted": True, "status": "accepted",
-                              "requestId": cmd[cmd.index("--request-id") + 1],
-                              "sessionId": cmd[cmd.index("--session") + 1]})   # the host's receipt
+        if " ".join(cmd[:3]) == "tg-ctl omp-live send" and (code, out) == (
+            0,
+            '{"ok":true}',
+        ):
+            out = json.dumps(
+                {
+                    "ok": True,
+                    "accepted": True,
+                    "status": "accepted",
+                    "requestId": cmd[cmd.index("--request-id") + 1],
+                    "sessionId": cmd[cmd.index("--session") + 1],
+                }
+            )  # the host's receipt
         return subprocess.CompletedProcess(cmd, code, out, "")
 
 
-SESSIONS = json.dumps([
-    {"pid": 433553, "sessionId": "01a12cd6-7b39", "cwd": "/tmp", "title": "MODEL: Finish 3D model", "busy": False},
-    {"pid": 14610, "sessionId": "01a11af0-c495", "cwd": "/tmp", "title": "FREEZE: Diagnose", "busy": True},
-])
+SESSIONS = json.dumps(
+    [
+        {
+            "pid": 433553,
+            "sessionId": "01a12cd6-7b39",
+            "cwd": "/tmp",
+            "title": "MODEL: Finish 3D model",
+            "busy": False,
+        },
+        {
+            "pid": 14610,
+            "sessionId": "01a11af0-c495",
+            "cwd": "/tmp",
+            "title": "FREEZE: Diagnose",
+            "busy": True,
+        },
+    ]
+)
 
 
 @pytest.mark.parametrize("target", ["01a12cd6", "433553", "finish 3d", "01a12cd6-7b39"])
-def test_steer_resolves_one_session(target: str) -> None:
+def test_steer_resolves_one_session(target: str, tmp_path: Path) -> None:
     run = FakeRun({"tg-ctl omp-live status": (0, SESSIONS)})
-    SteerSink(target, runner=run).deliver([ev(CRITICAL, "x", kind="exception")])
-    send = [c for c, _ in run.calls if c[2] == "send"]
-    assert len(send) == 1
-    assert send[0][3:7] == ["433553", "--request-id", send[0][5], "--session"] and send[0][7] == "01a12cd6-7b39"
-    assert send[0][-1].startswith(f"[3d printer watch -> steer {target}] u1 ")
-    assert "3d printer status u1" in send[0][-1]
+    cli = SharedCLI()
+    broker = AgentSubscriptions(root=tmp_path, runner=cli, prepare=lambda _: None)
+    sink = SteerSink(target, runner=run, broker=broker)
+    sink.deliver([ev(CRITICAL, "x", kind="exception")])
+    assert len(cli.events) == 1 and cli.calls[0][1] == "deliver"
+    assert cli.calls[0][cli.calls[0].index("--recipient") + 1] == "01a12cd6-7b39"
+    assert cli.events[0]["message"].startswith(
+        f"[3d printer watch -> steer {target}] u1 "
+    )
+    assert "3d printer status u1" in cli.events[0]["message"]
+    run.replies["tg-ctl omp-live status"] = (0, "[]")
+    sink.deliver([ev(CRITICAL, "later", kind="exception")])
+    assert (
+        len(run.calls) == 1
+    )  # exact selection is frozen, not looked up on healthy deliveries
 
 
-def test_steer_refuses_ambiguous_and_missing_targets() -> None:
+def test_steer_holds_ambiguous_and_missing_targets_without_fallback(
+    tmp_path: Path,
+) -> None:
     run = FakeRun({"tg-ctl omp-live status": (0, SESSIONS)})
-    with pytest.raises(RuntimeError, match="matches 2 sessions"):
-        SteerSink("01a1", runner=run).deliver([ev()])
-    with pytest.raises(RuntimeError, match="no live omp session"):
-        SteerSink("nope", runner=run).deliver([ev()])
-    assert not [c for c, _ in run.calls if c[2] == "send"]
+    cli = SharedCLI()
+    broker = AgentSubscriptions(root=tmp_path, runner=cli, prepare=lambda _: None)
+    for target in ["01a1", "nope"]:
+        sink = SteerSink(target, runner=run, broker=broker)
+        event = ev()
+        assert sink.deliver([event]) == [event]
+        assert id(event) in sink.deferred_events
+    assert cli.calls == []
 
 
-def test_steer_reports_bridge_failure() -> None:
-    run = FakeRun({"tg-ctl omp-live status": (0, SESSIONS), "tg-ctl omp-live send": (1, '{"ok":false,"error":"x"}')})
-    with pytest.raises(RuntimeError, match="omp-live send"):
-        SteerSink("01a12cd6", runner=run).deliver([ev()])
+def test_steer_retains_an_unconfirmed_shared_response(tmp_path: Path) -> None:
+    run = FakeRun({"tg-ctl omp-live status": (0, SESSIONS)})
+    cli = SharedCLI()
+    cli.fail = True
+    broker = AgentSubscriptions(root=tmp_path, runner=cli, prepare=lambda _: None)
+    sink = SteerSink("01a12cd6", runner=run, broker=broker)
+    event = ev()
+    assert sink.deliver([event]) == [event]
+    assert (
+        id(event) in sink.deferred_events and len(cli.calls) == 2
+    )  # send + exact receipt reconciliation
 
 
 def test_tg_and_exec_sinks() -> None:
     run = FakeRun()
     TgSink(runner=run).deliver([ev(key="k")])
-    assert run.calls[0][0][:3] == ["tg", "--tag", "problem"] and "u1: state warning" in run.calls[0][0][-1]
+    assert (
+        run.calls[0][0][:3] == ["tg", "--tag", "problem"]
+        and "u1: state warning" in run.calls[0][0][-1]
+    )
     run = FakeRun()
     ExecSink("cat > /dev/null", runner=run).deliver([ev(key="k"), ev(key="j")])
     assert len(run.calls) == 2
     cmd, kw = run.calls[0]
     assert cmd == ["sh", "-c", "cat > /dev/null"]
     assert json.loads(kw["input"])["key"] == "k"
-    assert kw["env"]["PRINTER_EVENT_SEVERITY"] == WARNING and kw["env"]["PRINTER_EVENT_PRINTER"] == "u1"
+    assert (
+        kw["env"]["PRINTER_EVENT_SEVERITY"] == WARNING
+        and kw["env"]["PRINTER_EVENT_PRINTER"] == "u1"
+    )
 
 
 def test_exec_sink_really_runs_a_shell(tmp_path: Path) -> None:
     out = tmp_path / "ev.json"
-    ExecSink(f'cat > "{out}"; echo "$PRINTER_EVENT_KIND" >> "{out}.kind"').deliver([ev(key="k")])
+    ExecSink(f'cat > "{out}"; echo "$PRINTER_EVENT_KIND" >> "{out}.kind"').deliver(
+        [ev(key="k")]
+    )
     assert json.loads(out.read_text())["kind"] == "state"
     assert (tmp_path / "ev.json.kind").read_text().strip() == "state"
 
 
 def test_sinks_from_settings_and_for_devices_validates(env: Path) -> None:
     tmp_path = env
-    spec = {"stdout": True, "exec": ["logger"], "tg_fallback": True, "steer": ["01a12cd6"]}
-    assert [s.ident for s in sinks_for(spec)] == ["stdout", "exec:logger", "tg", "steer:01a12cd6"]
+    spec = {
+        "stdout": True,
+        "exec": ["logger"],
+        "tg_fallback": True,
+        "steer": ["01a12cd6"],
+    }
+    assert [s.ident for s in sinks_for(spec)] == [
+        "stdout",
+        "exec:logger",
+        "tg",
+        "steer:01a12cd6",
+    ]
     dry = sinks_for({**spec, "stdout": False}, dry_run=True)
     assert [s.ident for s in dry] == ["exec:logger", "tg", "steer:01a12cd6"]
     assert all(type(s).__name__ == "DryRunSink" for s in dry)
-    dev = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path,
-                         watch={"tg_fallback": True, "steer": "01a12cd6", "min_severity": "warning", "dedup_minutes": 1})
+    dev = devices.Device(
+        "u1",
+        "moonraker",
+        "h",
+        7125,
+        None,
+        tmp_path,
+        watch={
+            "tg_fallback": True,
+            "steer": "01a12cd6",
+            "min_severity": "warning",
+            "dedup_minutes": 1,
+        },
+    )
     d = Dispatcher.for_devices([dev], dry_run=True)
-    assert sorted(d.routes) == ["printer-agent", "stdout", "steer:01a12cd6", "subscriptions", "tg"]
+    assert sorted(d.routes) == [
+        "printer-agent",
+        "stdout",
+        "steer:01a12cd6",
+        "subscriptions",
+        "tg",
+    ]
     assert d.min_severity["u1"] == WARNING and d.dedup_s["u1"] == 60
-    bad = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path, watch={"min_severity": "warnig"})
+    bad = devices.Device(
+        "u1", "moonraker", "h", 7125, None, tmp_path, watch={"min_severity": "warnig"}
+    )
     with pytest.raises(InvalidArgument):
         Dispatcher.for_devices([bad])
 
@@ -983,10 +1295,14 @@ def test_dedup_window_is_per_printer() -> None:
     d.process([ev(key="u"), ev(key="k", printer="k1se")])
     clock[0] = 10.0
     d.process([ev(key="u"), ev(key="k", printer="k1se")])
-    assert [[e.printer for e in b] for b, _ in rec.batches] == [["u1", "k1se"], ["k1se"]]
+    assert [[e.printer for e in b] for b, _ in rec.batches] == [
+        ["u1", "k1se"],
+        ["k1se"],
+    ]
 
 
 # ---- config and CLI ----------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -995,7 +1311,9 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.chdir(tmp_path)
 
-    def no_agent(self: object, printer: str, events: list[Event], on_unreached: object = None) -> str:
+    def no_agent(
+        self: object, printer: str, events: list[Event], on_unreached: object = None
+    ) -> str:
         raise RuntimeError("tests never start a real omp printer agent")
 
     from printer_ops import printer_agent
@@ -1007,25 +1325,46 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_device_watch_key_is_parsed_and_validated(env: Path) -> None:
     p = env / "3d-cli" / "printer-devices.yaml"
     p.parent.mkdir(parents=True)
-    p.write_text("u1: {adapter: moonraker, host: h, watch: {tg_fallback: true, min_severity: warning}}\n")
-    assert devices.load_devices()["u1"].watch == {"tg_fallback": True, "min_severity": "warning"}
+    p.write_text(
+        "u1: {adapter: moonraker, host: h, watch: {tg_fallback: true, min_severity: warning}}\n"
+    )
+    assert devices.load_devices()["u1"].watch == {
+        "tg_fallback": True,
+        "min_severity": "warning",
+    }
     p.write_text("u1: {adapter: moonraker, host: h, watch: yes}\n")
     with pytest.raises(InvalidArgument):
         devices.load_devices()
 
 
 def test_settings_merge_yaml_and_flags(tmp_path: Path) -> None:
-    dev = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path,
-                         watch={"tg_fallback": True, "stall_minutes": 20, "milestones": [50, 90]})
-    _, opts = watch_run.parse_args(["u1", "--steer", "abc", "--min-severity", "warning", "--no-stdout"])
+    dev = devices.Device(
+        "u1",
+        "moonraker",
+        "h",
+        7125,
+        None,
+        tmp_path,
+        watch={"tg_fallback": True, "stall_minutes": 20, "milestones": [50, 90]},
+    )
+    _, opts = watch_run.parse_args(
+        ["u1", "--steer", "abc", "--min-severity", "warning", "--no-stdout"]
+    )
     s = watch_run.settings_for(dev, opts)
-    assert s["sinks"] == {"exec": [], "steer": ["abc"], "tg_fallback": True, "stdout": False}
+    assert s["sinks"] == {
+        "exec": [],
+        "steer": ["abc"],
+        "tg_fallback": True,
+        "stdout": False,
+    }
     assert s["min_severity"] == WARNING
     assert s["limits"].stall_s == 1200 and s["limits"].milestones == (0.5, 0.9)
 
 
 def test_settings_reject_bad_values(tmp_path: Path) -> None:
-    dev = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path, watch={"bogus": 1})
+    dev = devices.Device(
+        "u1", "moonraker", "h", 7125, None, tmp_path, watch={"bogus": 1}
+    )
     with pytest.raises(InvalidArgument):
         watch_run.settings_for(dev, watch_run.parse_args(["u1"])[1])
     for watch in ({"tg_fallback": "yes"},):
@@ -1034,11 +1373,23 @@ def test_settings_reject_bad_values(tmp_path: Path) -> None:
             watch_run.settings_for(dev, {})
     dev = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path)
     with pytest.raises(InvalidArgument):
-        watch_run.settings_for(dev, watch_run.parse_args(["u1", "--min-severity", "loud"])[1])
+        watch_run.settings_for(
+            dev, watch_run.parse_args(["u1", "--min-severity", "loud"])[1]
+        )
     for bad in ("inf", "-inf", "nan"):
         with pytest.raises(InvalidArgument):
-            watch_run.settings_for(dev, watch_run.parse_args(["u1", "--dedup-min", bad])[1])
-    dev = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path, watch={"stall_minutes": float("inf")})
+            watch_run.settings_for(
+                dev, watch_run.parse_args(["u1", "--dedup-min", bad])[1]
+            )
+    dev = devices.Device(
+        "u1",
+        "moonraker",
+        "h",
+        7125,
+        None,
+        tmp_path,
+        watch={"stall_minutes": float("inf")},
+    )
     with pytest.raises(InvalidArgument):
         watch_run.settings_for(dev, {})
 
@@ -1059,7 +1410,9 @@ def test_help() -> None:
 
 
 @pytest.mark.parametrize("extra", [[], ["--steer", "01a12cd6"], ["--dry-run"]])
-def test_install_service_is_gone_and_points_at_supervise_install(env: Path, extra: list[str]) -> None:
+def test_install_service_is_gone_and_points_at_supervise_install(
+    env: Path, extra: list[str]
+) -> None:
     """One writer of the units only (#639): `3d printer supervise install`. The old `--install-service` wrote the
     same `3d-printer-watch@.service` with a different definition and would undo the shipped one."""
     p = env / "3d-cli" / "printer-devices.yaml"
@@ -1072,22 +1425,42 @@ def test_install_service_is_gone_and_points_at_supervise_install(env: Path, extr
 
 
 def test_default_heartbeat_names_are_unambiguous(env: Path) -> None:
-    assert watch_run.default_heartbeat(["a", "b"]) != watch_run.default_heartbeat(["a-b"])
+    assert watch_run.default_heartbeat(["a", "b"]) != watch_run.default_heartbeat(
+        ["a-b"]
+    )
 
 
 # ---- streams against loopback fakes ------------------------------------------------------------
 
+
 @pytest.fixture()
 def fake_ws() -> Iterator[FakeMoonrakerWS]:
     exc = {"id": 532, "index": 0, "code": 2, "message": "detected noodle", "level": 2}
-    fake = FakeMoonrakerWS(pushes=[
-        {"jsonrpc": "2.0", "method": "notify_proc_stat_update", "params": [{}]},
-        {"jsonrpc": "2.0", "method": "notify_status_update",
-         "params": [{"print_stats": {"state": "paused", "exception": exc}}, 2.0]},
-        {"jsonrpc": "2.0", "method": "notify_gcode_response", "params": ["!! Error evaluating 'gcode_macro X:gcode'"]},
-        {"jsonrpc": "2.0", "method": "notify_status_update", "params": [{"toolhead": {"homed_axes": ""}}, 3.0]},
-        {"jsonrpc": "2.0", "method": "notify_status_update", "params": [{"heater_bed": {"target": 0.0}}, 4.0]},
-    ])
+    fake = FakeMoonrakerWS(
+        pushes=[
+            {"jsonrpc": "2.0", "method": "notify_proc_stat_update", "params": [{}]},
+            {
+                "jsonrpc": "2.0",
+                "method": "notify_status_update",
+                "params": [{"print_stats": {"state": "paused", "exception": exc}}, 2.0],
+            },
+            {
+                "jsonrpc": "2.0",
+                "method": "notify_gcode_response",
+                "params": ["!! Error evaluating 'gcode_macro X:gcode'"],
+            },
+            {
+                "jsonrpc": "2.0",
+                "method": "notify_status_update",
+                "params": [{"toolhead": {"homed_axes": ""}}, 3.0],
+            },
+            {
+                "jsonrpc": "2.0",
+                "method": "notify_status_update",
+                "params": [{"heater_bed": {"target": 0.0}}, 4.0],
+            },
+        ]
+    )
     with fake.serve():
         yield fake
 
@@ -1098,7 +1471,9 @@ def _wait_for(pred: Any, timeout: float = 5.0) -> None:
         time.sleep(0.02)
 
 
-def test_moonraker_stream_end_to_end_is_read_only(fake_ws: FakeMoonrakerWS, tmp_path: Path) -> None:
+def test_moonraker_stream_end_to_end_is_read_only(
+    fake_ws: FakeMoonrakerWS, tmp_path: Path
+) -> None:
     dev = devices.Device("u1", "moonraker", "127.0.0.1", fake_ws.port, None, tmp_path)
     got: list[Event] = []
     stop = threading.Event()
@@ -1108,21 +1483,37 @@ def test_moonraker_stream_end_to_end_is_read_only(fake_ws: FakeMoonrakerWS, tmp_
     _wait_for(lambda: any(e.kind == "bed_off" for e in got))
     stop.set()
     st.join(5)
-    assert [e.kind for e in got] == ["snapshot", "print_started", "exception", "state", "gcode_error", "homing_lost",
-                                     "bed_off"]
-    assert fake_ws.methods == ["server.info", "printer.objects.list", "printer.objects.subscribe",
-                               "server.files.metadata"]
+    assert [e.kind for e in got] == [
+        "snapshot",
+        "print_started",
+        "exception",
+        "state",
+        "gcode_error",
+        "homing_lost",
+        "bed_off",
+    ]
+    assert fake_ws.methods == [
+        "server.info",
+        "printer.objects.list",
+        "printer.objects.subscribe",
+        "server.files.metadata",
+    ]
     assert "filament_motion_sensor e0_filament" in fake_ws.subscribed[0]
     hb.write({}, {})
     beat = json.loads((tmp_path / "hb.json").read_text())
-    assert beat["printers"]["u1"]["connected"] is True and beat["printers"]["u1"]["state"] == "paused"
+    assert (
+        beat["printers"]["u1"]["connected"] is True
+        and beat["printers"]["u1"]["state"] == "paused"
+    )
 
 
 def _run_stream(fake: FakeMoonrakerWS, tmp_path: Path, until: Any) -> list[Event]:
     dev = devices.Device("u1", "moonraker", "127.0.0.1", fake.port, None, tmp_path)
     stop = threading.Event()
     got: list[Event] = []
-    st = watch_run.stream_for(dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits())
+    st = watch_run.stream_for(
+        dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits()
+    )
     st.start()
     _wait_for(until)
     time.sleep(0.2)
@@ -1139,52 +1530,94 @@ def test_moonraker_stream_waits_for_klippy_ready(tmp_path: Path) -> None:
 
 
 def test_moonraker_stream_subscribes_once_klippy_is_ready(tmp_path: Path) -> None:
-    fake = FakeMoonrakerWS(klippy_state="startup", pushes=[{"jsonrpc": "2.0", "method": "notify_klippy_ready"}])
+    fake = FakeMoonrakerWS(
+        klippy_state="startup",
+        pushes=[{"jsonrpc": "2.0", "method": "notify_klippy_ready"}],
+    )
     with fake.serve():
-        got = _run_stream(fake, tmp_path, lambda: "printer.objects.subscribe" in fake.methods)
-    assert fake.methods == ["server.info", "printer.objects.list", "printer.objects.subscribe",
-                            "server.files.metadata"]
+        got = _run_stream(
+            fake, tmp_path, lambda: "printer.objects.subscribe" in fake.methods
+        )
+    assert fake.methods == [
+        "server.info",
+        "printer.objects.list",
+        "printer.objects.subscribe",
+        "server.files.metadata",
+    ]
     assert "snapshot" in [e.kind for e in got]
 
 
 def test_moonraker_stream_resubscribes_after_firmware_restart(tmp_path: Path) -> None:
     fake = FakeMoonrakerWS(pushes=[{"jsonrpc": "2.0", "method": "notify_klippy_ready"}])
     with fake.serve():
-        _run_stream(fake, tmp_path, lambda: fake.methods.count("printer.objects.subscribe") == 2)
-    assert fake.methods == ["server.info", "printer.objects.list", "printer.objects.subscribe",
-                            "server.files.metadata", "printer.objects.list", "printer.objects.subscribe"]
+        _run_stream(
+            fake, tmp_path, lambda: fake.methods.count("printer.objects.subscribe") == 2
+        )
+    assert fake.methods == [
+        "server.info",
+        "printer.objects.list",
+        "printer.objects.subscribe",
+        "server.files.metadata",
+        "printer.objects.list",
+        "printer.objects.subscribe",
+    ]
 
 
 def test_moonraker_stream_reads_body_bounds_once_per_file(tmp_path: Path) -> None:
-    status = u1_ws_status("printing", print_stats={"filename": K1_FILE},
-                          virtual_sdcard={"file_position": 318598, "progress": 0.9457})
-    fake = FakeMoonrakerWS(status=status, metadata={K1_FILE: K1_META}, pushes=[
-        {"jsonrpc": "2.0", "method": "notify_status_update", "params": [{"heater_bed": {"target": 0.0}}, 2.0]},
-        {"jsonrpc": "2.0", "method": "notify_proc_stat_update", "params": [{}]},
-    ])
+    status = u1_ws_status(
+        "printing",
+        print_stats={"filename": K1_FILE},
+        virtual_sdcard={"file_position": 318598, "progress": 0.9457},
+    )
+    fake = FakeMoonrakerWS(
+        status=status,
+        metadata={K1_FILE: K1_META},
+        pushes=[
+            {
+                "jsonrpc": "2.0",
+                "method": "notify_status_update",
+                "params": [{"heater_bed": {"target": 0.0}}, 2.0],
+            },
+            {"jsonrpc": "2.0", "method": "notify_proc_stat_update", "params": [{}]},
+        ],
+    )
     with fake.serve():
-        dev = devices.Device("k1se", "moonraker", "127.0.0.1", fake.port, None, tmp_path)
+        dev = devices.Device(
+            "k1se", "moonraker", "127.0.0.1", fake.port, None, tmp_path
+        )
         stop = threading.Event()
         got: list[Event] = []
-        st = watch_run.stream_for(dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits())
+        st = watch_run.stream_for(
+            dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits()
+        )
         st.start()
         _wait_for(lambda: len(fake.methods) >= 4)
         time.sleep(0.4)  # both pushes delivered
         stop.set()
         st.join(5)
-    assert fake.methods == ["server.info", "printer.objects.list", "printer.objects.subscribe",
-                            "server.files.metadata"]
+    assert fake.methods == [
+        "server.info",
+        "printer.objects.list",
+        "printer.objects.subscribe",
+        "server.files.metadata",
+    ]
     mr = st.mr  # type: ignore[attr-defined]
-    assert mr.frame.progress > 0.999                              # body progress, not 94.6 %
-    assert mr._held == {}                                         # END_PRINT bed-off dropped
+    assert mr.frame.progress > 0.999  # body progress, not 94.6 %
+    assert mr._held == {}  # END_PRINT bed-off dropped
     assert [e.kind for e in got] == ["snapshot", "print_started"]
 
 
-def test_metadata_reply_for_a_job_that_ended_meanwhile_is_discarded(tmp_path: Path) -> None:
+def test_metadata_reply_for_a_job_that_ended_meanwhile_is_discarded(
+    tmp_path: Path,
+) -> None:
     dev = devices.Device("k1se", "moonraker", "127.0.0.1", 1, None, tmp_path)
-    st = watch_run.stream_for(dev, lambda e: None, threading.Event(), watch_run.Heartbeat(None), WatchLimits())
+    st = watch_run.stream_for(
+        dev, lambda e: None, threading.Event(), watch_run.Heartbeat(None), WatchLimits()
+    )
     mr = st.mr  # type: ignore[attr-defined]
-    mr.on_status(u1_ws_status("printing", print_stats={"filename": K1_FILE}), 1000.0, full=True)
+    mr.on_status(
+        u1_ws_status("printing", print_stats={"filename": K1_FILE}), 1000.0, full=True
+    )
 
     def call(ws: Any, method: str, params: dict[str, Any] | None = None) -> Any:
         # while job A's metadata is in flight, A completes and a re-slice B starts, same name
@@ -1194,20 +1627,35 @@ def test_metadata_reply_for_a_job_that_ended_meanwhile_is_discarded(tmp_path: Pa
 
     st._call = call  # type: ignore[attr-defined]
     st._fetch_file_body(None, K1_FILE)  # type: ignore[attr-defined]
-    assert mr.file_body is None and mr.wants_file_body() == K1_FILE   # B asks for its own bounds
+    assert (
+        mr.file_body is None and mr.wants_file_body() == K1_FILE
+    )  # B asks for its own bounds
 
 
-def test_moonraker_stream_survives_a_hung_metadata_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_moonraker_stream_survives_a_hung_metadata_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(watch_run.MoonrakerStream, "rpc_timeout_s", 0.5)
-    fake = FakeMoonrakerWS(metadata_silent=True, pushes=[
-        {"jsonrpc": "2.0", "method": "notify_status_update", "params": [{"print_stats": {"state": "paused"}}, 2.0]},
-    ])
+    fake = FakeMoonrakerWS(
+        metadata_silent=True,
+        pushes=[
+            {
+                "jsonrpc": "2.0",
+                "method": "notify_status_update",
+                "params": [{"print_stats": {"state": "paused"}}, 2.0],
+            },
+        ],
+    )
     with fake.serve():
-        got = _run_stream(fake, tmp_path, lambda: False)  # runs ~5 s (the _wait_for timeout)
+        got = _run_stream(
+            fake, tmp_path, lambda: False
+        )  # runs ~5 s (the _wait_for timeout)
     kinds_seen = [e.kind for e in got]
-    assert "connection" not in kinds_seen                         # no reconnect for optional data
+    assert "connection" not in kinds_seen  # no reconnect for optional data
     assert kinds_seen == ["snapshot", "print_started", "state"]
-    assert fake.methods.count("server.files.metadata") == 1       # retried no sooner than in 60 s
+    assert (
+        fake.methods.count("server.files.metadata") == 1
+    )  # retried no sooner than in 60 s
     assert fake.methods.count("server.info") == 1
 
 
@@ -1221,21 +1669,37 @@ def test_stream_reports_unreachable_printer(tmp_path: Path) -> None:
     dev = devices.Device("u1", "moonraker", "127.0.0.1", port, None, tmp_path)
     got: list[Event] = []
     stop = threading.Event()
-    st = watch_run.stream_for(dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits())
+    st = watch_run.stream_for(
+        dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits()
+    )
     st.start()
     _wait_for(lambda: bool(got))
     stop.set()
     st.join(5)
-    assert got[0].kind == "connection" and got[0].severity == INFO and "waiting for the printer" in got[0].text
+    assert (
+        got[0].kind == "connection"
+        and got[0].severity == INFO
+        and "waiting for the printer" in got[0].text
+    )
 
 
 def test_creality_stream_answers_heartbeat_only(tmp_path: Path) -> None:
     fake = FakeCreality(state=k1_state(1, 1, "part.gcode"))
     with fake.serve():
-        dev = devices.Device("k1se", "creality-stock", "127.0.0.1", fake.http_port, None, tmp_path, fake.ws_port)
+        dev = devices.Device(
+            "k1se",
+            "creality-stock",
+            "127.0.0.1",
+            fake.http_port,
+            None,
+            tmp_path,
+            fake.ws_port,
+        )
         got: list[Event] = []
         stop = threading.Event()
-        st = watch_run.stream_for(dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits())
+        st = watch_run.stream_for(
+            dev, got.append, stop, watch_run.Heartbeat(None), WatchLimits()
+        )
         st.start()
         _wait_for(lambda: bool(got) and bool(fake.ws_received))
         stop.set()
@@ -1245,8 +1709,9 @@ def test_creality_stream_answers_heartbeat_only(tmp_path: Path) -> None:
     assert fake.writes() == []
 
 
-def test_cli_watch_duration_prints_jsonl(fake_ws: FakeMoonrakerWS, env: Path,
-                                         capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_watch_duration_prints_jsonl(
+    fake_ws: FakeMoonrakerWS, env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     p = env / "3d-cli" / "printer-devices.yaml"
     p.parent.mkdir(parents=True)
     p.write_text(f"u1: {{adapter: moonraker, host: 127.0.0.1, port: {fake_ws.port}}}\n")
@@ -1254,7 +1719,9 @@ def test_cli_watch_duration_prints_jsonl(fake_ws: FakeMoonrakerWS, env: Path,
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     # homing_lost / bed_off are held 10 s (end-macro confirmation, #190): a 1.5 s run does not reach them
     assert [r["kind"] for r in rows] == ["exception", "state", "gcode_error"]
-    beat = json.loads((env.parent / "state" / "3d-cli" / "watch" / "u1.json").read_text())
+    beat = json.loads(
+        (env.parent / "state" / "3d-cli" / "watch" / "u1.json").read_text()
+    )
     assert beat["sinks"]["stdout"]["delivered"] == 3
 
 

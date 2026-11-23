@@ -79,33 +79,24 @@ class Lab:
 # ---- failing / passing ----------------------------------------------------------------------
 
 
-def test_fails_when_the_only_subscriptions_are_dead_and_reports_each_entry(
+def test_missing_subscribers_preserve_failure_history_without_claiming_death(
     tmp_path: Path,
 ) -> None:
     lab = Lab(tmp_path, [LIVE])
-    a = lab.add("dead0001", "p1", failed=89, success="2026-10-17T09:00:00+00:00")
-    b = lab.add("dead0002", "p1", failed=41)
-    c = lab.add("dead0003", "p1", failed=36)
-    rec, _ = lab.run()
-    res = rec.result
-    assert (res.status, res.severity) == (
-        "fail",
-        "error",
-    ) and "no live subscriber" in res.summary
-    rows = {row["id"]: row for row in ev(res)["entries"]}
-    assert set(rows) == {a, b, c}
-    assert (
-        rows[a]["consecutive_failed"],
-        rows[a]["failed"],
-        rows[a]["last_success"],
-    ) == (89, 89, "2026-10-17T09:00:00+00:00")
-    assert (
-        rows[b]["last_error"] == DEAD_ERR
-        and rows[b]["live"] is False
-        and rows[b]["session"] == "dead0002"
-    )
-    assert all(row["prunable"] and row["stale"] for row in rows.values())
-    assert sorted(ev(res)["prunable"]) == sorted([a, b, c])
+    ids = [
+        lab.add("dead0001", "p1", failed=89, success="2026-10-17T09:00:00+00:00"),
+        lab.add("dead0002", "p1", failed=41),
+        lab.add("dead0003", "p1", failed=36),
+    ]
+    before = lab.snapshot()
+    record, _ = lab.run()
+    assert record.result.status == "skip" and record.fix is None
+    assert "cannot tell whether" in record.result.summary
+    assert lab.ids() == sorted(ids) and lab.snapshot() == before
+    assert lab.registry is not None and lab.state is not None
+    health = subs.healths(lab.registry.load(), {}, lab.state.read()["subscriptions"])
+    assert all(row.live is None and not row.prunable for row in health)
+    assert [row.consecutive_failed for row in health] == [89, 41, 36]
 
 
 def test_passes_with_one_live_subscriber_even_next_to_dead_ones(tmp_path: Path) -> None:
@@ -184,130 +175,101 @@ def test_a_watch_block_without_a_camera_is_a_watch_unit(tmp_path: Path) -> None:
 # ---- the fix --------------------------------------------------------------------------------
 
 
-def test_prune_removes_only_dead_failing_entries_of_this_printer(
+def test_fix_retains_unobserved_subscriptions_with_every_failure_count(
     tmp_path: Path,
 ) -> None:
     lab = Lab(tmp_path, [LIVE])
-    doomed = lab.add("dead0001", "p1", failed=89)
-    keep_few_failures = lab.add(
-        "dead0002", "p1", failed=2
-    )  # away, may come back with `omp -r`
-    keep_never_delivered = lab.add("dead0003", "p1")
-    keep_live_failing = lab.add(
-        "0aaa1111", "p1", severity="critical", failed=60
-    )  # alive: never touched
-    keep_other_printer = lab.add("dead0004", "other-printer", failed=90)
-    rec, r = lab.run(Options(fix=True))
-    assert lab.ids() == sorted(
-        [keep_few_failures, keep_never_delivered, keep_live_failing, keep_other_printer]
-    )
-    assert doomed not in lab.ids()
-    assert (
-        rec.fix is not None
-        and rec.fix.applied
-        and rec.fix.verified is True
-        and rec.fix.error is None
-    )
-    (entry,) = r.journal
-    assert (
-        entry.check == "alert-subscribers"
-        and entry.risk == "safe"
-        and entry.after == []
-    )
-    assert entry.before == [f"{doomed} session dead0001 (89 failed in a row)"]
-    assert lab.tg.sends() == []  # pruning never sends anything to a session
+    ids = [
+        lab.add("dead0001", "p1", failed=89),
+        lab.add("dead0002", "p1", failed=2),
+        lab.add("dead0003", "p1"),
+        lab.add("0aaa1111", "p1", severity="critical", failed=60),
+        lab.add("dead0004", "other-printer", failed=90),
+    ]
+    before = lab.snapshot()
+    record, fixture = lab.run(Options(fix=True))
+    assert record.result.status == "skip" and record.fix is None
+    assert lab.ids() == sorted(ids) and lab.snapshot() == before
+    assert fixture.journal == [] and lab.tg.sends() == []
 
 
-def test_after_the_prune_the_finding_remains_and_the_report_says_so(
-    tmp_path: Path,
-) -> None:
-    lab = Lab(tmp_path, [LIVE])
-    lab.add("dead0001", "p1", failed=89)
-    rec, _ = lab.run(Options(fix=True))
-    assert (
-        rec.result.status == "fail" and "no subscription covers" in rec.result.summary
-    )
-    assert rec.fix is not None and rec.fix.verified is True
-    assert any(
-        "3d printer subscribe --session SESSION_ID --printer p1" in s
-        for s in rec.fix.manual_steps
-    )
+def test_unknown_receiver_report_does_not_claim_a_completed_fix(tmp_path: Path) -> None:
     from printer_doctor.model import PrinterReport
 
-    rep = PrinterReport("p1", "full", "moonraker", [rec])
-    summary = summarize([rep], "error")
-    assert (summary.fixed, summary.remaining) == (1, 1)
-    text = render.to_text([rep], summary)
-    assert "applied and verified, but the finding remains" in text
-    assert (
-        "        - Subscribe a LIVE omp session" in text
-        and "        $ omp-steer list" in text
-    )
+    lab = Lab(tmp_path, [LIVE])
+    sid = lab.add("dead0001", "p1", failed=89)
+    record, _ = lab.run(Options(fix=True))
+    report = PrinterReport("p1", "full", "moonraker", [record])
+    summary = summarize([report], "error")
+    text = render.to_text([report], summary)
+    assert summary.fixed == 0 and record.fix is None
+    assert "cannot tell whether" in text and "applied and verified" not in text
+    assert lab.ids() == [sid]
 
 
-def test_second_fix_run_is_a_noop(tmp_path: Path) -> None:
+def test_repeated_fix_cannot_turn_old_failures_into_permission_to_remove(
+    tmp_path: Path,
+) -> None:
     lab = Lab(tmp_path, [LIVE])
     lab.add("dead0001", "p1", failed=89)
     lab.run(Options(fix=True))
     before = lab.snapshot()
-    rec, r = lab.run(Options(fix=True))
-    assert rec.fix is not None and not rec.fix.applied
-    assert rec.fix.error and rec.fix.error.startswith("refused: nothing to prune")
-    assert lab.snapshot() == before and r.journal == []
+    record, fixture = lab.run(Options(fix=True))
+    assert record.result.status == "skip" and record.fix is None
+    assert lab.snapshot() == before and fixture.journal == []
 
 
-def test_the_fix_rereads_liveness_so_a_session_that_came_back_is_never_pruned(
+def test_fresh_resumed_session_is_preserved_before_its_next_delivery(
     tmp_path: Path,
 ) -> None:
     from printer_doctor.model import FixRefused
 
     lab = Lab(tmp_path, [])
     sid = lab.add("0aaa1111", "p1", failed=70)
-    r = rig(target(watch=CAMERA), subscriptions=lab.sources)
-    result = run_printer(r.ctx, [CHECK], Options()).records[0].result
-    assert result.status == "fail" and ev(result)["prunable"] == [
-        sid
-    ]  # dead when the check looked
-    lab.tg.hosts.append(LIVE)  # ... and the omp session resumed before the fix ran
+    assert lab.state is not None
+    lab.state.update(
+        lambda data: data["subscriptions"][sid].update(native_death_confirmed=True)
+    )
+    fixture = rig(target(watch=CAMERA), subscriptions=lab.sources)
+    result = run_printer(fixture.ctx, [CHECK], Options()).records[0].result
+    assert result.status == "skip"
+    lab.tg.hosts.append(LIVE)
     assert CHECK.fix is not None and CHECK.fix.apply is not None
     with pytest.raises(FixRefused, match="nothing to prune"):
-        CHECK.fix.apply(r.ctx, result)
-    assert lab.ids() == [sid]
+        CHECK.fix.apply(fixture.ctx, result)
+    assert lab.run()[0].result.status == "pass" and lab.ids() == [sid]
 
 
-def test_pruning_works_on_a_read_only_printer_because_it_touches_no_printer(
+def test_unknown_receiver_fix_on_read_only_printer_changes_no_state(
     tmp_path: Path,
 ) -> None:
     lab = Lab(tmp_path, [LIVE])
     lab.add("dead0001", "p1", failed=89)
-    rec, _ = lab.run(Options(fix=True), access="read-only")
-    assert (
-        rec.fix is not None
-        and rec.fix.applied
-        and rec.fix.verified is True
-        and lab.ids() == []
-    )
+    before = lab.snapshot()
+    record, fixture = lab.run(Options(fix=True), access="read-only")
+    assert record.result.status == "skip" and record.fix is None
+    assert lab.snapshot() == before and fixture.journal == []
 
 
 def test_a_read_only_run_writes_nothing_and_sends_nothing(tmp_path: Path) -> None:
     lab = Lab(tmp_path, [LIVE])
     lab.add("dead0001", "p1", failed=89)
     before = lab.snapshot()
-    rec, r = lab.run()
-    assert rec.result.status == "fail" and rec.fix is not None and not rec.fix.applied
-    assert lab.snapshot() == before and r.journal == [] and lab.tg.sends() == []
-    assert [c for c in lab.tg.calls if c[:3] != ["tg-ctl", "omp-live", "status"]] == []
+    record, fixture = lab.run()
+    assert record.result.status == "skip" and record.fix is None
+    assert lab.snapshot() == before and fixture.journal == [] and lab.tg.sends() == []
+    assert all(call[:3] == ["tg-ctl", "omp-live", "status"] for call in lab.tg.calls)
 
 
-def test_manual_steps_name_the_exact_commands(tmp_path: Path) -> None:
+def test_explicit_unsubscribe_still_removes_only_the_selected_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     lab = Lab(tmp_path, [LIVE])
     sid = lab.add("dead0001", "p1", failed=89)
-    fix = lab.run()[0].fix
-    assert fix is not None
-    steps = fix.manual_steps
-    assert f"$ 3d printer unsubscribe --id {sid}" in steps
-    assert "then: 3d printer subscribe --session SESSION_ID --printer p1" in steps
-    assert "$ omp-steer list" in steps
+    kept = lab.add("dead0002", "p1", failed=41)
+    monkeypatch.setattr(subs, "Registry", lambda: lab.registry)
+    assert subs.run("unsubscribe", ["--id", sid]) == 0
+    assert lab.ids() == [kept] and lab.tg.calls == []
 
 
 # ---- bookkeeping shared with `3d printer subscriptions` -----------------------------------------
@@ -396,7 +358,6 @@ def test_health_judgement(
 
 
 def test_unwatched_lists_printers_without_a_live_warning_level_subscriber() -> None:
-
     def mk(sub: subs.Subscription, live: bool | None) -> subs.Health:
         return subs.healths([sub], {sub.id: {"live": live, "detail": ""}}, {})[0]
 

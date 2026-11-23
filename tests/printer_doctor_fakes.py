@@ -102,21 +102,66 @@ class FakeTmux:
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
 
-TOOLS = {"tmux": "/usr/bin/tmux", "omp": "/usr/bin/omp"}
+class FakeSharedAgent:
+    """Read-only agent-sub status fixture; never starts or owns a real process."""
+
+    def __init__(self, *, running: bool = False) -> None:
+        self.calls: list[list[str]] = []
+        self.missing = False
+        self.invalid = False
+        self.owned: dict[str, Any] | None = (
+            {
+                "state": "present",
+                "owned": True,
+                "endpoint": {
+                    "session_id": "shared-p1",
+                    "instance_id": "incarnation-1",
+                    "pid": 777,
+                },
+            }
+            if running
+            else None
+        )
+        self.native: dict[str, Any] = {"state": "bound" if running else "vacant"}
+        self.pending_deadline: str | None = None
+
+    def __call__(self, cmd: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        self.calls.append(cmd)
+        if self.missing:
+            raise FileNotFoundError(cmd[0])
+        assert cmd[1] == "status", "doctor must not dispatch, retire or launch"
+        source = cmd[cmd.index("--source") + 1]
+        reply = {
+            "protocol_version": 1,
+            "source": source,
+            "native": self.native,
+            "owned": self.owned,
+            "pending_deadline": self.pending_deadline,
+        }
+        return subprocess.CompletedProcess(
+            cmd, 0, "{}" if self.invalid else json.dumps(reply), ""
+        )
+
+
+TOOLS = {
+    "agent-sub": "/usr/bin/agent-sub",
+    "tmux": "/usr/bin/tmux",
+    "omp": "/usr/bin/omp",
+}
 
 
 def agent_sources(
     base: Path | None = None,
-    tmux: FakeTmux | None = None,
+    tmux: FakeTmux | FakeSharedAgent | None = None,
     tools: dict[str, str | None] | None = None,
 ) -> AgentSources:
-    """Agent state under `base` (default: the empty scratch dir), a fake tmux and fake tool paths."""
+    """Agent state and an injected shared status runner; legacy argument name stays compatible."""
     base = base or Path(_SCRATCH)
     return AgentSources(
         state_dir=base,
         state=DeliveryState(base / "printer-subscriptions.json"),
         tools=TOOLS if tools is None else tools,
-        runner=tmux or FakeTmux(),
+        runner=tmux or FakeSharedAgent(),
     )
 
 

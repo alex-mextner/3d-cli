@@ -30,6 +30,7 @@ HEARTBEAT: a JSON file (default ~/.local/state/3d-cli/watch/<names>.json) rewrit
 SERVICE: the user units are shipped and installed by `3d printer supervise install` (supervise_units.py): one
   `3d-printer-watch@NAME` per owned printer running `3d printer watch NAME`, Restart=always, no --dry-run.
 """
+
 from __future__ import annotations
 
 import json
@@ -60,19 +61,36 @@ from printer_ops.ws import WebSocket, WebSocketError
 if TYPE_CHECKING:
     from printer_ops.bed import BedChild
     from printer_ops.devices import Device
+    from printer_ops.watch_sinks import Dispatcher
 
 # printer-devices.yaml `<name>.watch:` keys and their CLI flags.
 # `vision` belongs to `3d printer vision` (issue #150), which shares the same sinks; watch ignores it.
 # `bed` starts the bed monitor child (printer_ops/bed.py, issue #303).
-WATCH_KEYS = ("agent_fallback", "agent_ack_seconds", "tg_fallback", "message_cooldown_minutes", "pause_without_agent",
-              "steer", "exec", "stdout", "min_severity", "stall_minutes", "heat_timeout_minutes", "milestones",
-              "dedup_minutes", "vision", "bed")
+WATCH_KEYS = (
+    "agent_fallback",
+    "agent_ack_seconds",
+    "tg_fallback",
+    "message_cooldown_minutes",
+    "pause_without_agent",
+    "steer",
+    "exec",
+    "stdout",
+    "min_severity",
+    "stall_minutes",
+    "heat_timeout_minutes",
+    "milestones",
+    "dedup_minutes",
+    "vision",
+    "bed",
+)
 DEFAULT_AGENT_ACK_S = 90.0
 DEFAULT_MESSAGE_COOLDOWN_MIN = 10.0
-MAINTAIN_EVERY_S = 300.0   # how often the watcher prunes dead subscriptions (Dispatcher.maintain)
-RETRY_FIRST_S = 2.0        # first wait before reconnecting; doubles up to RETRY_MAX_S
-RETRY_MAX_S = 30.0         # a powered-off printer is polled at most this far apart
-GOOD_SESSION_S = 120.0     # a session that ran this long resets the wait to RETRY_FIRST_S
+MAINTAIN_EVERY_S = (
+    300.0  # how often the watcher prunes dead subscriptions (Dispatcher.maintain)
+)
+RETRY_FIRST_S = 2.0  # first wait before reconnecting; doubles up to RETRY_MAX_S
+RETRY_MAX_S = 30.0  # a powered-off printer is polled at most this far apart
+GOOD_SESSION_S = 120.0  # a session that ran this long resets the wait to RETRY_FIRST_S
 
 USAGE = """3d printer watch NAME... | --all [options]
   Subscribe to the printers' live state (read-only) and report anomalies as events:
@@ -95,17 +113,17 @@ Sinks (several at once; per printer also from printer-devices.yaml `<name>.watch
   stdout JSONL (default)  {"ts","printer","kind","severity","text","key","data"} per line
   --exec CMD              run `sh -c CMD` per event: event JSON on stdin, env
                           PRINTER_EVENT_PRINTER/KIND/SEVERITY/TEXT (repeatable)
-  --steer TARGET          message into a live omp session (tg-ctl omp-live, like omp-steer):
-                          TARGET = sessionId (prefix), pid, or a unique title substring;
-                          `all` = every session. Resolved at each delivery (repeatable)
+  --steer TARGET          shared durable delivery to an explicit sessionId/prefix, pid, or
+                          unique title substring; `all` selects every current session.
+                          Resolve at the first available selection, then freeze exact IDs
+                          for this watcher. Unknown selection stays pending (repeatable).
   --no-stdout             no JSONL on stdout
   subscribers             every agent session registered with `3d printer subscribe`
                           (no flag; see `3d printer subscribe --help`)
-  printer agent           warning+ events no live agent took go to a temporary omp agent
-                          for that printer (`3d printer agent --help`); no flag
-  tg (emergency)          warning+ events NO agent could take (no live subscriber, and the printer
-                          agent did not start or did not come up within `watch.agent_ack_seconds`,
-                          default 90, after one silent restart of the agent) go to the phone as ONE
+  printer agent           warning+ unhandled events use the shared agent-sub authority;
+                          reserve, idle launch, bind, then deliver. Existing subscribers
+                          are reused. `watch.agent_fallback: false` disables new workers.
+  tg (emergency)          warning+ events positively unhandled by agent routing use ONE
                           short message per incident (<= 5 lines: headline, `+N related: kinds`, the
                           pause outcome) with the frame: the only case where the watcher messages the
                           user itself. Same-or-lower severity alerts within
@@ -135,7 +153,11 @@ Options:
                            refused in a service (stderr is the journal): a service never holds alerts
   --install-service        gone: `3d printer supervise install` ships and installs the units
 
-Delivery: events arriving within 2 s are batched into one message; steer sends at most 6
+Delivery: the shared broker owns pending retry and exact recipient lifecycle. Uncertain or
+pending admission never starts another agent or triggers emergency Telegram. A positive
+subscriber-loss event rechecks the actual printer once before routing still-open work.
+`watch.agent_ack_seconds` seeds a newly created shared profile's startup timeout; existing
+operator profiles remain unchanged. Events within 2 s are batched; steer sends at most 6
 messages per 10 min (critical events always go through), tg at most one per incident. Severity:
 critical = needs a decision now (error, exception, homing lost, filament runout while
 printing, Klipper shutdown); warning = paused/cancelled/bed off/temperature/stall;
@@ -155,8 +177,17 @@ Examples:
   3d printer supervise install --all --yes   # the always-on units (watch + vision) for every owned printer
   systemctl --user enable --now 3d-printer-watch@u1"""
 
-_VALUE = {"--exec", "--steer", "--min-severity", "--stall-min", "--heat-timeout-min", "--milestones",
-          "--dedup-min", "--heartbeat", "--duration"}
+_VALUE = {
+    "--exec",
+    "--steer",
+    "--min-severity",
+    "--stall-min",
+    "--heat-timeout-min",
+    "--milestones",
+    "--dedup-min",
+    "--heartbeat",
+    "--duration",
+}
 _FLAGS = {"--all", "--no-stdout", "--dry-run", "--install-service"}
 _REPEAT = {"--exec", "--steer"}
 # Removed when tg became emergency-only. Units installed before still pass them in WATCH_ARGS
@@ -178,34 +209,50 @@ def parse_args(argv: list[str]) -> tuple[list[str], dict[str, Any]]:
     while i < len(argv):
         a = argv[i]
         if a in _VALUE:
-            if i + 1 >= len(argv):
-                raise UsageError(f"{a} needs a value", command="printer")
-            if a in _REPEAT:
-                opts[a].append(argv[i + 1])
-            else:
-                opts[a] = argv[i + 1]
-            opts["tokens"] += [a, argv[i + 1]]
+            _value_option(argv, i, opts)
             i += 2
             continue
         if a in _DEPRECATED_TG:
-            _log(f"{a} is deprecated: tg is now emergency-only (`watch.tg_fallback: true` in "
-                 "printer-devices.yaml); treating it as that. Remove it from the unit's WATCH_ARGS.")
+            _log(
+                f"{a} is deprecated: tg is now emergency-only (`watch.tg_fallback: true` in "
+                "printer-devices.yaml); treating it as that. Remove it from the unit's WATCH_ARGS."
+            )
             opts["--tg"] = True
-            opts["tokens"].append("--tg")   # --install-service keeps the fallback in WATCH_ARGS
+            opts["tokens"].append(
+                "--tg"
+            )  # --install-service keeps the fallback in WATCH_ARGS
         elif a in _FLAGS:
             opts[a] = True
             if a not in ("--install-service", "--all"):
                 opts["tokens"].append(a)
         elif a.startswith("--"):
-            raise UsageError(f"unknown option {a} for `printer watch`", command="printer",
-                             remediation=["See `3d printer watch --help`."])
+            raise UsageError(
+                f"unknown option {a} for `printer watch`",
+                command="printer",
+                remediation=["See `3d printer watch --help`."],
+            )
         else:
             names.append(a)
         i += 1
     if bool(names) == bool(opts.get("--all")):
-        raise UsageError("`printer watch` needs printer NAME(s) or --all (not both)", command="printer",
-                         remediation=["See `3d printer watch --help`."])
+        raise UsageError(
+            "`printer watch` needs printer NAME(s) or --all (not both)",
+            command="printer",
+            remediation=["See `3d printer watch --help`."],
+        )
     return names, opts
+
+
+def _value_option(argv: list[str], index: int, opts: dict[str, Any]) -> None:
+    option = argv[index]
+    if index + 1 >= len(argv):
+        raise UsageError(f"{option} needs a value", command="printer")
+    value = argv[index + 1]
+    if option in _REPEAT:
+        opts[option].append(value)
+    else:
+        opts[option] = value
+    opts["tokens"] += [option, value]
 
 
 def _number(value: Any, what: str, *, minimum: float = 0.0) -> float:
@@ -214,7 +261,9 @@ def _number(value: Any, what: str, *, minimum: float = 0.0) -> float:
     except (TypeError, ValueError):
         n = float("nan")
     if not (math.isfinite(n) and n >= minimum):
-        raise InvalidArgument(what, str(value), [f"a finite number >= {minimum:g}"], command="printer")
+        raise InvalidArgument(
+            what, str(value), [f"a finite number >= {minimum:g}"], command="printer"
+        )
     return n
 
 
@@ -225,12 +274,18 @@ def _severity(value: Any, what: str) -> str:
 
 
 def _milestones(value: Any, what: str) -> tuple[float, ...]:
-    items = value if isinstance(value, list) else [v for v in str(value).split(",") if v.strip()]
+    items = (
+        value
+        if isinstance(value, list)
+        else [v for v in str(value).split(",") if v.strip()]
+    )
     out = []
     for v in items:
         p = _number(v, what)
         if not 0 < p <= 100:
-            raise InvalidArgument(what, str(value), ["percentages 1-100, e.g. 50,90"], command="printer")
+            raise InvalidArgument(
+                what, str(value), ["percentages 1-100, e.g. 50,90"], command="printer"
+            )
         out.append(p / 100.0)
     return tuple(sorted(out))
 
@@ -240,16 +295,27 @@ def settings_for(device: Device, opts: dict[str, Any]) -> dict[str, Any]:
     cfg = dict(device.watch or {})
     legacy_tg = cfg.pop("tg", None)
     if legacy_tg not in (None, False):
-        _log(f"{device.source}: {device.name}.watch.tg is deprecated (tg is emergency-only now); "
-             "treating it as `tg_fallback: true` — rename the key.")
+        _log(
+            f"{device.source}: {device.name}.watch.tg is deprecated (tg is emergency-only now); "
+            "treating it as `tg_fallback: true` — rename the key."
+        )
     unknown = sorted(set(cfg) - set(WATCH_KEYS))
     if unknown:
-        raise InvalidArgument(f"{device.name}.watch", ", ".join(unknown), WATCH_KEYS, command="printer",
-                              extra=f"Fix {device.source}.")
+        raise InvalidArgument(
+            f"{device.name}.watch",
+            ", ".join(unknown),
+            WATCH_KEYS,
+            command="printer",
+            extra=f"Fix {device.source}.",
+        )
     where = f"{device.name}.watch"
-    flag_map = {"--min-severity": "min_severity", "--stall-min": "stall_minutes",
-                "--heat-timeout-min": "heat_timeout_minutes", "--milestones": "milestones",
-                "--dedup-min": "dedup_minutes"}
+    flag_map = {
+        "--min-severity": "min_severity",
+        "--stall-min": "stall_minutes",
+        "--heat-timeout-min": "heat_timeout_minutes",
+        "--milestones": "milestones",
+        "--dedup-min": "dedup_minutes",
+    }
     for flag, key in flag_map.items():
         if flag in opts:
             cfg[key] = opts[flag]
@@ -258,8 +324,11 @@ def settings_for(device: Device, opts: dict[str, Any]) -> dict[str, Any]:
         "steer": [*_strs(cfg.get("steer"), f"{where}.steer"), *opts.get("--steer", [])],
         # On unless explicitly false: a printer without the key (a user override replaces the whole
         # fleet entry, `watch:` included) once left the user uninformed when no agent could start.
-        "tg_fallback": _bool(cfg.get("tg_fallback", legacy_tg is not False), f"{where}.tg_fallback")
-        or legacy_tg not in (None, False) or bool(opts.get("--tg")),
+        "tg_fallback": _bool(
+            cfg.get("tg_fallback", legacy_tg is not False), f"{where}.tg_fallback"
+        )
+        or legacy_tg not in (None, False)
+        or bool(opts.get("--tg")),
         "stdout": bool(cfg.get("stdout", True)) and not opts.get("--no-stdout"),
     }
     from printer_ops.auto_pause import resolve_policy
@@ -267,22 +336,43 @@ def settings_for(device: Device, opts: dict[str, Any]) -> dict[str, Any]:
     pause_policy = resolve_policy(device, cfg.get("pause_without_agent"))
     if pause_policy != "off" and not sinks["tg_fallback"]:
         if cfg.get("pause_without_agent") is not None:
-            raise InvalidArgument(f"{where}.pause_without_agent", str(cfg["pause_without_agent"]),
-                                  ["off", f"or tg_fallback: true ({device.name}: a pause nobody is told about)"],
-                                  command="printer", extra=f"Fix {device.source}.")
-        pause_policy = "off"   # the default never pauses silently
+            raise InvalidArgument(
+                f"{where}.pause_without_agent",
+                str(cfg["pause_without_agent"]),
+                [
+                    "off",
+                    f"or tg_fallback: true ({device.name}: a pause nobody is told about)",
+                ],
+                command="printer",
+                extra=f"Fix {device.source}.",
+            )
+        pause_policy = "off"  # the default never pauses silently
     return {
         "sinks": sinks,
         "pause_policy": pause_policy,
-        "agent_ack_s": _number(cfg.get("agent_ack_seconds", DEFAULT_AGENT_ACK_S), f"{where}.agent_ack_seconds",
-                               minimum=5.0),
-        "agent_fallback": _bool(cfg.get("agent_fallback", True), f"{where}.agent_fallback"),
-        "message_cooldown_s": _number(cfg.get("message_cooldown_minutes", DEFAULT_MESSAGE_COOLDOWN_MIN),
-                                      f"{where}.message_cooldown_minutes") * 60,
-        "min_severity": _severity(cfg.get("min_severity", INFO), f"{where}.min_severity / --min-severity"),
+        "agent_ack_s": _number(
+            cfg.get("agent_ack_seconds", DEFAULT_AGENT_ACK_S),
+            f"{where}.agent_ack_seconds",
+            minimum=5.0,
+        ),
+        "agent_fallback": _bool(
+            cfg.get("agent_fallback", True), f"{where}.agent_fallback"
+        ),
+        "message_cooldown_s": _number(
+            cfg.get("message_cooldown_minutes", DEFAULT_MESSAGE_COOLDOWN_MIN),
+            f"{where}.message_cooldown_minutes",
+        )
+        * 60,
+        "min_severity": _severity(
+            cfg.get("min_severity", INFO), f"{where}.min_severity / --min-severity"
+        ),
         "limits": WatchLimits(
-            stall_s=_number(cfg.get("stall_minutes", 15), "--stall-min", minimum=1) * 60,
-            heat_timeout_s=_number(cfg.get("heat_timeout_minutes", 10), "--heat-timeout-min", minimum=1) * 60,
+            stall_s=_number(cfg.get("stall_minutes", 15), "--stall-min", minimum=1)
+            * 60,
+            heat_timeout_s=_number(
+                cfg.get("heat_timeout_minutes", 10), "--heat-timeout-min", minimum=1
+            )
+            * 60,
             milestones=_milestones(cfg.get("milestones", []), "--milestones"),
         ),
         "dedup_s": _number(cfg.get("dedup_minutes", 10), "--dedup-min") * 60,
@@ -296,7 +386,9 @@ def _strs(value: Any, what: str) -> list[str]:
         return [value]
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return list(value)
-    raise InvalidArgument(what, str(value), ["a string or a list of strings"], command="printer")
+    raise InvalidArgument(
+        what, str(value), ["a string or a list of strings"], command="printer"
+    )
 
 
 def _bool(value: Any, what: str) -> bool:
@@ -306,6 +398,7 @@ def _bool(value: Any, what: str) -> bool:
 
 
 # ---- heartbeat ------------------------------------------------------------------------------
+
 
 class Heartbeat:
     def __init__(self, path: Path | None) -> None:
@@ -318,7 +411,9 @@ class Heartbeat:
         with self.lock:
             self.printers.setdefault(printer, {}).update(kw)
 
-    def snapshot(self, sinks: dict[str, Any], last_events: dict[str, Any]) -> dict[str, Any]:
+    def snapshot(
+        self, sinks: dict[str, Any], last_events: dict[str, Any]
+    ) -> dict[str, Any]:
         now = time.time()
         with self.lock:
             printers = {}
@@ -328,7 +423,13 @@ class Heartbeat:
                 d["last_message_age_s"] = round(now - rx, 1) if rx else None
                 d["last_event"] = last_events.get(name)
                 printers[name] = d
-        return {"pid": os.getpid(), "started": self.started, "updated": now, "printers": printers, "sinks": sinks}
+        return {
+            "pid": os.getpid(),
+            "started": self.started,
+            "updated": now,
+            "printers": printers,
+            "sinks": sinks,
+        }
 
     def write(self, sinks: dict[str, Any], last_events: dict[str, Any]) -> None:
         if self.path is None:
@@ -336,7 +437,9 @@ class Heartbeat:
         data = self.snapshot(sinks, last_events)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")  # never shared with another watcher
+            tmp = self.path.with_name(
+                f"{self.path.name}.{os.getpid()}.tmp"
+            )  # never shared with another watcher
             tmp.write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
             tmp.replace(self.path)
         except OSError as exc:
@@ -344,6 +447,7 @@ class Heartbeat:
 
 
 # ---- streams --------------------------------------------------------------------------------
+
 
 @dataclass(frozen=True)
 class IntentionalOffMarker:
@@ -362,12 +466,21 @@ class _Stream:
     silence_s = 60.0
     tick_s = 5.0
 
-    def __init__(self, device: Device, submit: Callable[[Event], None], stop: threading.Event,
-                 heartbeat: Heartbeat, limits: WatchLimits, *, marker: IntentionalOffMarker | None = None,
-                 wall: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        device: Device,
+        submit: Callable[[Event], None],
+        stop: threading.Event,
+        heartbeat: Heartbeat,
+        limits: WatchLimits,
+        *,
+        marker: IntentionalOffMarker | None = None,
+        wall: Callable[[], float] = time.time,
+        mono: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.device = device
         self.submit = submit
-        self.stop = stop   # the wait between reconnect attempts is `stop.wait(...)`: tests inject a fake clock
+        self.stop = stop  # the wait between reconnect attempts is `stop.wait(...)`: tests inject a fake clock
         self.heartbeat = heartbeat
         self.marker = marker or IntentionalOffMarker()
         self._wall = wall
@@ -376,8 +489,16 @@ class _Stream:
         self._last_tick = 0.0
         self._last_rx = 0.0
         self._unreachable_since: float | None = None
-        heartbeat.update(device.name, last_poll_ok=None, unreachable_since=None, job=None, quiet=False)
-        self.thread = threading.Thread(target=self.run, name=f"watch-{device.name}", daemon=True)
+        heartbeat.update(
+            device.name,
+            last_poll_ok=None,
+            unreachable_since=None,
+            job=None,
+            quiet=False,
+        )
+        self.thread = threading.Thread(
+            target=self.run, name=f"watch-{device.name}", daemon=True
+        )
 
     def start(self) -> None:
         self.thread.start()
@@ -396,8 +517,13 @@ class _Stream:
             self.submit(e)
         frame = self.detector.frame
         if frame is not None:
-            self.heartbeat.update(self.device.name, state=frame.state, raw_state=frame.raw_state,
-                                  file=frame.filename, progress=frame.progress)
+            self.heartbeat.update(
+                self.device.name,
+                state=frame.state,
+                raw_state=frame.raw_state,
+                file=frame.filename,
+                progress=frame.progress,
+            )
         self.heartbeat.update(self.device.name, job=self.detector.job_info())
 
     def received(self) -> None:
@@ -426,7 +552,9 @@ class _Stream:
                 reason = "closed"
             except (OSError, ValueError) as exc:  # WebSocketError is an OSError
                 reason = f"{exc.__class__.__name__}: {exc}"
-            except Exception as exc:  # a bug in a detector must not end the watcher silently
+            except (
+                Exception
+            ) as exc:  # a bug in a detector must not end the watcher silently
                 reason = f"internal error {exc.__class__.__name__}: {exc}"
                 _log(f"{self.device.name}: {reason}")
             if self.stop.is_set():
@@ -435,8 +563,13 @@ class _Stream:
             if self._unreachable_since is None:
                 self._unreachable_since = now
             quiet = self.marker.is_set(self.device.name)
-            self.heartbeat.update(self.device.name, connected=False, last_error=reason,
-                                  unreachable_since=self._unreachable_since, quiet=quiet)
+            self.heartbeat.update(
+                self.device.name,
+                connected=False,
+                last_error=reason,
+                unreachable_since=self._unreachable_since,
+                quiet=quiet,
+            )
             self.emit(self.detector.on_connection(False, reason, now, quiet=quiet))
             if self._mono() - started > GOOD_SESSION_S:
                 backoff = RETRY_FIRST_S  # it was a working session: retry quickly
@@ -447,30 +580,48 @@ class _Stream:
         now = self._wall()
         self._last_rx = self._last_tick = self._mono()
         self._unreachable_since = None
-        self.heartbeat.update(self.device.name, connected=True, last_error=None, last_rx=now,
-                              unreachable_since=None, quiet=False)
+        self.heartbeat.update(
+            self.device.name,
+            connected=True,
+            last_error=None,
+            last_rx=now,
+            unreachable_since=None,
+            quiet=False,
+        )
         self.emit(self.detector.on_connection(True, "", now))
         if self.marker.clear(self.device.name):
-            _log(f"{self.device.name}: answered again, cleared the intentional-off marker")
+            _log(
+                f"{self.device.name}: answered again, cleared the intentional-off marker"
+            )
 
 
 class MoonrakerStream(_Stream):
-    _ids = 0               # JSON-RPC request counter (per session)
-    _need_sub = False      # (re)subscribe at the next loop turn: connect / notify_klippy_ready
-    rpc_timeout_s = 15.0   # a JSON-RPC request without a reply for this long times out
+    _ids = 0  # JSON-RPC request counter (per session)
+    _need_sub = (
+        False  # (re)subscribe at the next loop turn: connect / notify_klippy_ready
+    )
+    rpc_timeout_s = 15.0  # a JSON-RPC request without a reply for this long times out
 
     def _detector(self, limits: WatchLimits) -> MoonrakerDetector:
         self.mr = MoonrakerDetector(self.device.name, limits)
-        self._meta_retry_at: dict[tuple[str, int], float] = {}  # (file, job) -> next metadata try
+        self._meta_retry_at: dict[
+            tuple[str, int], float
+        ] = {}  # (file, job) -> next metadata try
         return self.mr
 
     def session(self) -> None:
-        ws = WebSocket.connect(self.device.host, self.device.port, "/websocket", timeout=10.0)
+        ws = WebSocket.connect(
+            self.device.host, self.device.port, "/websocket", timeout=10.0
+        )
         try:
             self._ids = 0
             self._connected()
             info = self._call(ws, "server.info")
-            klippy = str(info.get("klippy_state", "ready")) if isinstance(info, dict) else "ready"
+            klippy = (
+                str(info.get("klippy_state", "ready"))
+                if isinstance(info, dict)
+                else "ready"
+            )
             if klippy != "ready":  # subscribe once notify_klippy_ready arrives
                 self.emit(self.mr.on_klippy(klippy, self._wall()))
             self._need_sub = klippy == "ready"
@@ -487,7 +638,9 @@ class MoonrakerStream(_Stream):
         finally:
             ws.close()
 
-    def _call(self, ws: WebSocket, method: str, params: dict[str, Any] | None = None) -> Any:
+    def _call(
+        self, ws: WebSocket, method: str, params: dict[str, Any] | None = None
+    ) -> Any:
         """JSON-RPC request; pushes arriving meanwhile are handled, not lost."""
         self._ids += 1
         rid = self._ids
@@ -513,7 +666,11 @@ class MoonrakerStream(_Stream):
         try:
             listed = self._call(ws, "printer.objects.list")
             objects = listed.get("objects", []) if isinstance(listed, dict) else []
-            result = self._call(ws, "printer.objects.subscribe", {"objects": moonraker_subscription(objects)})
+            result = self._call(
+                ws,
+                "printer.objects.subscribe",
+                {"objects": moonraker_subscription(objects)},
+            )
         except _RpcError as exc:  # klippy not ready: wait for notify_klippy_ready
             _log(f"{self.device.name}: subscribe deferred ({exc})")
             return
@@ -530,14 +687,24 @@ class MoonrakerStream(_Stream):
         again at most once a minute (whole-file progress meanwhile). Known bounds re-evaluate
         the current status, so held events see the body progress."""
         now = self._mono()
-        key = (filename or "", self.mr.jobs)  # a new job with the same file name asks at once
+        key = (
+            filename or "",
+            self.mr.jobs,
+        )  # a new job with the same file name asks at once
         if not filename or now < self._meta_retry_at.get(key, 0.0):
             return
         try:
             meta = self._call(ws, "server.files.metadata", {"filename": filename})
-        except (_RpcError, _RpcTimeout) as exc:  # optional data: never a reason to reconnect
-            _log(f"{self.device.name}: no metadata for {filename} ({exc}); whole-file progress, retry in 60 s")
-            self._meta_retry_at = {key: now + 60.0}  # only the current job's backoff matters
+        except (
+            _RpcError,
+            _RpcTimeout,
+        ) as exc:  # optional data: never a reason to reconnect
+            _log(
+                f"{self.device.name}: no metadata for {filename} ({exc}); whole-file progress, retry in 60 s"
+            )
+            self._meta_retry_at = {
+                key: now + 60.0
+            }  # only the current job's backoff matters
             return
         if self.mr.jobs != key[1]:
             return  # a new job started while waiting (maybe a re-slice under the same name): ask again
@@ -589,10 +756,11 @@ class CrealityStream(_Stream):
         return self.k1
 
     def session(self) -> None:
-        ws = WebSocket.connect(self.device.host, self.device.ws_port or 9999, "/", timeout=10.0)
+        ws = WebSocket.connect(
+            self.device.host, self.device.ws_port or 9999, "/", timeout=10.0
+        )
         try:
             self._connected()
-            d = self.k1
             while not self.stop.is_set():
                 msg = ws.recv(1.0)
                 if msg is not None:
@@ -600,33 +768,48 @@ class CrealityStream(_Stream):
                     if "heart_beat" in msg:
                         ws.send_text("ok")
                     else:
-                        try:
-                            obj = json.loads(msg)
-                        except ValueError:
-                            obj = None
-                        if isinstance(obj, dict):
-                            self.emit(d.on_push(obj, self._wall()))
+                        self._on_push(msg)
                 self.idle_checks()
         finally:
             ws.close()
 
+    def _on_push(self, message: str) -> None:
+        try:
+            value = json.loads(message)
+        except ValueError:
+            return
+        if isinstance(value, dict):
+            self.emit(self.k1.on_push(value, self._wall()))
 
-def stream_for(device: Device, submit: Callable[[Event], None], stop: threading.Event, heartbeat: Heartbeat,
-               limits: WatchLimits) -> _Stream:
+
+def stream_for(
+    device: Device,
+    submit: Callable[[Event], None],
+    stop: threading.Event,
+    heartbeat: Heartbeat,
+    limits: WatchLimits,
+) -> _Stream:
     cls = MoonrakerStream if device.adapter == "moonraker" else CrealityStream
     return cls(device, submit, stop, heartbeat, limits)
 
 
 # ---- entry ----------------------------------------------------------------------------------
 
+
 def default_heartbeat(names: list[str]) -> Path:
     from cli.paths import state_dir
 
-    return state_dir() / "watch" / ("+".join(names) + ".json")  # '+' never occurs in a printer name
+    return (
+        state_dir() / "watch" / ("+".join(names) + ".json")
+    )  # '+' never occurs in a printer name
 
 
-def _bed_children(devices: list[Device], submit: Callable[[Event], None], stop: threading.Event,
-                  heartbeat: Heartbeat) -> list[BedChild]:
+def _bed_children(
+    devices: list[Device],
+    submit: Callable[[Event], None],
+    stop: threading.Event,
+    heartbeat: Heartbeat,
+) -> list[BedChild]:
     """One started `bed_state.py monitor` child per Moonraker printer with watch.bed.enabled."""
     from printer_ops.bed import BedChild, bed_config
 
@@ -635,19 +818,21 @@ def _bed_children(devices: list[Device], submit: Callable[[Event], None], stop: 
         if not bed_config(d).enabled:
             continue
         if d.adapter != "moonraker":
-            _log(f"{d.name}: watch.bed needs a Moonraker printer (camera + toolhead Z); adapter {d.adapter} skipped")
+            _log(
+                f"{d.name}: watch.bed needs a Moonraker printer (camera + toolhead Z); adapter {d.adapter} skipped"
+            )
             continue
-        child = BedChild(d.name, submit, stop, on_state=lambda name, s: heartbeat.update(name, bed=s))
+        child = BedChild(
+            d.name, submit, stop, on_state=lambda name, s: heartbeat.update(name, bed=s)
+        )
         child.start()
         out.append(child)
     return out
 
 
-def run(argv: list[str]) -> int:
-    if not argv or argv[0] in ("-h", "--help"):
-        print(USAGE)
-        return 0 if argv else 1
-    names, opts = parse_args(argv)
+def _selected_devices(
+    names: list[str], opts: dict[str, Any]
+) -> tuple[list[str], list[Device], dict[str, Any]]:
     from printer_ops.devices import get_device, load_devices
 
     if opts.get("--all"):
@@ -659,51 +844,89 @@ def run(argv: list[str]) -> int:
             "`--install-service` is gone: the watch and vision units are shipped from the repo and installed for "
             "every owned printer by one command (a second writer of 3d-printer-watch@.service would undo it)",
             command="printer",
-            remediation=["3d printer supervise install --all --plan   # what it would do",
-                         "3d printer supervise install --all --yes    # templates, enable --now, linger",
-                         "docs/commands/printer.md#always-on-supervision"])
+            remediation=[
+                "3d printer supervise install --all --plan   # what it would do",
+                "3d printer supervise install --all --yes    # templates, enable --now, linger",
+                "docs/commands/printer.md#always-on-supervision",
+            ],
+        )
     devices = [get_device(n) for n in names]
     settings = {d.name: settings_for(d, opts) for d in devices}
     from printer_ops.bed import bed_config
 
     for d in devices:
         bed_config(d)  # a broken watch.bed fails here, before any stream starts
-    duration = _number(opts["--duration"], "--duration") if "--duration" in opts else None
+    return names, devices, settings
+
+
+def _watch_loop(
+    stop: threading.Event,
+    dispatcher: Dispatcher,
+    heartbeat: Heartbeat,
+    duration: float | None,
+) -> None:
+    deadline = time.monotonic() + duration if duration is not None else None
+    next_maintain = time.monotonic() + MAINTAIN_EVERY_S
+    while not stop.is_set():
+        left = None if deadline is None else deadline - time.monotonic()
+        if left is not None and left <= 0:
+            break
+        stop.wait(min(15.0, left) if left is not None else 15.0)
+        heartbeat.write(dispatcher.stats(), dispatcher.last_event)
+        if time.monotonic() >= next_maintain:
+            next_maintain = time.monotonic() + MAINTAIN_EVERY_S
+            dispatcher.maintain()
+
+
+def _stop_signals(stop: threading.Event) -> None:
+    def terminate(*_: Any) -> None:
+        stop.set()
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, terminate)
+
+
+def run(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0 if argv else 1
+    names, opts = parse_args(argv)
+    names, devices, settings = _selected_devices(names, opts)
+    duration = (
+        _number(opts["--duration"], "--duration") if "--duration" in opts else None
+    )
 
     from printer_ops.watch_sinks import Dispatcher
 
     dispatcher = Dispatcher()
     for d in devices:
-        dispatcher.add_settings(d.name, settings[d.name], dry_run=bool(opts.get("--dry-run")))
-    heartbeat = Heartbeat(Path(opts["--heartbeat"]) if "--heartbeat" in opts else default_heartbeat(names))
+        dispatcher.add_settings(
+            d.name, settings[d.name], dry_run=bool(opts.get("--dry-run"))
+        )
+    heartbeat = Heartbeat(
+        Path(opts["--heartbeat"]) if "--heartbeat" in opts else default_heartbeat(names)
+    )
     stop = threading.Event()
-    dispatcher.maintain()   # prune subscriptions dead for too long before the first alert
-    dispatcher.start_startup_test(names, "watch")   # a tg that refuses every message must be known now, not at the first alert
-    next_maintain = time.monotonic() + MAINTAIN_EVERY_S
-
-    def _term(*_: Any) -> None:
-        stop.set()
-
-    if threading.current_thread() is threading.main_thread():  # signal() raises anywhere else
-        signal.signal(signal.SIGTERM, _term)
+    dispatcher.maintain()  # prune subscriptions dead for too long before the first alert
+    dispatcher.start_startup_test(
+        names, "watch"
+    )  # a tg that refuses every message must be known now, not at the first alert
+    _stop_signals(stop)
     dispatcher.start()
-    streams = [stream_for(d, dispatcher.submit, stop, heartbeat, settings[d.name]["limits"]) for d in devices]
+    streams = [
+        stream_for(d, dispatcher.submit, stop, heartbeat, settings[d.name]["limits"])
+        for d in devices
+    ]
     for st in streams:
         st.start()
     beds = _bed_children(devices, dispatcher.submit, stop, heartbeat)
-    _log(f"watching {', '.join(names)} (sinks: {', '.join(dispatcher.routes)}; heartbeat {heartbeat.path}"
-         + (f"; bed monitor: {', '.join(b.printer for b in beds)}" if beds else "") + ")")
-    deadline = time.monotonic() + duration if duration is not None else None
+    _log(
+        f"watching {', '.join(names)} (sinks: {', '.join(dispatcher.routes)}; heartbeat {heartbeat.path}"
+        + (f"; bed monitor: {', '.join(b.printer for b in beds)}" if beds else "")
+        + ")"
+    )
     try:
-        while not stop.is_set():
-            left = None if deadline is None else deadline - time.monotonic()
-            if left is not None and left <= 0:
-                break
-            stop.wait(min(15.0, left) if left is not None else 15.0)
-            heartbeat.write(dispatcher.stats(), dispatcher.last_event)
-            if time.monotonic() >= next_maintain:
-                next_maintain = time.monotonic() + MAINTAIN_EVERY_S
-                dispatcher.maintain()
+        _watch_loop(stop, dispatcher, heartbeat, duration)
     except KeyboardInterrupt:
         pass
     finally:

@@ -13,7 +13,7 @@ from printer_ops import subscriptions as subs
 from printer_ops.devices import Device
 from printer_ops.watch_sinks import OmpLive
 
-LIVE = {
+LIVE: dict[str, Any] = {
     "pid": 4242,
     "sessionId": "0aaa1111-live-session",
     "cwd": "/tmp",
@@ -52,6 +52,7 @@ class Env:
         *printers: str,
         failed: int | None = None,
         ok_at: str | None = None,
+        dead: bool = False,
     ) -> str:
         entry, _ = subs.Registry().put(
             subs.make(
@@ -61,6 +62,8 @@ class Env:
             )
         )
         row: dict[str, Any] = {}
+        if dead:
+            row["native_death_confirmed"] = True
         if failed is not None:
             row |= {"failed": failed, "consecutive_failed": failed, "last_error": "no live omp session matches",
                     "last_error_ts": "2026-10-23T10:00:00+00:00"}  # fmt: skip
@@ -81,14 +84,13 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
 def test_a_dead_failing_entry_is_flagged_stale_with_counts_and_the_removal_command(
     env: Env, capsys: Any
 ) -> None:
-    sid = env.subscribe("dead0001", "p1", failed=89, ok_at="2026-10-17T09:00:00+00:00")
+    sid = env.subscribe(
+        "dead0001", "p1", failed=89, ok_at="2026-10-17T09:00:00+00:00", dead=True
+    )
     assert subs.run("subscriptions", []) == 0  # exit code unchanged
     out = capsys.readouterr().out
-    assert f"{sid}  session dead0001" in out and "live: NO" in out
-    assert (
-        "STALE: session is not live and 89 deliveries failed in a row — 89 failed in total"
-        in out
-    )
+    assert f"{sid}  session dead0001" in out and "ownership is unknown" in out
+    assert "STALE: 89 deliveries failed in a row — 89 failed in total" in out
     assert "last success 2026-10-17T09:00:00+00:00" in out
     assert f"3d printer unsubscribe --id {sid}" in out
 
@@ -124,14 +126,11 @@ def test_a_watched_printer_without_a_live_subscriber_gets_a_warning_and_exit_sta
 ) -> None:
     env.watcher("p1")
     env.watcher("p2")
-    env.subscribe("dead0001", "p1", failed=89)
+    env.subscribe("dead0001", "p1", failed=89, dead=True)
     env.subscribe("0aaa1111", "p2")
     assert subs.run("subscriptions", []) == 0
     out = capsys.readouterr().out
-    assert (
-        "warning: p1 has a watcher but no live subscriber" in out
-        and "--printer p1" in out
-    )
+    assert "ownership is unknown" in out and "warning: p1" not in out
     assert "warning: p2" not in out
 
 
@@ -160,7 +159,9 @@ def test_json_gains_keys_without_breaking_the_array_and_warnings_go_to_stderr(
     env: Env, capsys: Any
 ) -> None:
     env.watcher("p1")
-    sid = env.subscribe("dead0001", "p1", failed=89, ok_at="2026-10-17T09:00:00+00:00")
+    sid = env.subscribe(
+        "dead0001", "p1", failed=89, ok_at="2026-10-17T09:00:00+00:00", dead=True
+    )
     assert subs.run("subscriptions", ["--json"]) == 0
     captured = capsys.readouterr()
     data = json.loads(captured.out)
@@ -177,11 +178,11 @@ def test_json_gains_keys_without_breaking_the_array_and_warnings_go_to_stderr(
     } <= set(row)  # the old keys
     assert row["id"] == sid and row["stale"] is True and row["consecutive_failed"] == 89
     assert row["stale_reasons"] == [
-        "session is not live",
         "89 deliveries failed in a row",
     ]
     assert row["last_success"] == "2026-10-17T09:00:00+00:00"
-    assert "warning: p1 has a watcher but no live subscriber" in captured.err
+    assert "warning: p1" not in captured.err
+    assert row["live"]["live"] is None
 
 
 def test_unreadable_devices_never_break_the_listing(
@@ -201,3 +202,46 @@ def test_unreadable_devices_never_break_the_listing(
 def test_help_documents_the_stale_flag() -> None:
     assert "STALE" in subs.USAGE and "alert-subscribers" in subs.USAGE
     assert f"last {subs.STALE_AFTER_FAILURES} deliveries" in subs.USAGE
+
+
+def test_missing_endpoint_and_old_failures_do_not_authorize_pruning(env: Env) -> None:
+    env.subscribe("unobserved", "p1", failed=90)
+    entries = subs.Registry().load()
+    observed = subs.liveness(entries, OmpLive(runner=env.tg))
+    health = subs.healths(
+        entries, observed, subs.DeliveryState().read()["subscriptions"]
+    )
+    assert observed[entries[0].id]["live"] is None
+    assert health[0].live is None and health[0].prunable is False
+
+
+def test_historical_death_does_not_make_an_unobserved_incarnation_prunable(
+    env: Env,
+) -> None:
+    env.subscribe("unobserved", "p1", failed=90, dead=True)
+    entries = subs.Registry().load()
+    observed = subs.liveness(entries, OmpLive(runner=env.tg))
+    health = subs.healths(
+        entries, observed, subs.DeliveryState().read()["subscriptions"]
+    )
+    assert health[0].live is None and health[0].prunable is False
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_historical_death_is_retained_before_the_next_delivery(
+    env: Env, resumed: bool
+) -> None:
+    sid = env.subscribe(LIVE["sessionId"], "p1", failed=90, dead=True)
+    if not resumed:
+        env.tg.hosts.clear()
+    state = subs.DeliveryState()
+    state.update(
+        lambda data: data["subscriptions"][sid].update(
+            dead_since_ts=1.0, dead_since="1970-01-01T00:00:01Z"
+        )
+    )
+    before = state.read()
+    sink = subs.SubscriptionSink(state=state, runner=env.tg, clock=lambda: 9e9)
+    sink.maintain()
+    assert [row.id for row in subs.Registry().load()] == [sid]
+    assert state.read() == before and env.tg.calls == []

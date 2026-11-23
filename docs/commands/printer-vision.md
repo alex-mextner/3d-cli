@@ -271,10 +271,11 @@ Labels of the U1's own detector (unisrv `camera.detect_capture`), from Snapmaker
 
 ## Pause without an agent
 
-Alert delivery (`printer watch`, `printer vision`) tries live subscribed sessions, then the
-temporary agent. When both failed, or the agent did not acknowledge within its window (default
-90 s), the watcher itself pauses the print for a small set of findings and tells you over `tg`.
-It only calls the adapter's native pause, never cancel, resume, G-code or start.
+Alert delivery (`printer watch`, `printer vision`) uses filtered selected sessions and the shared
+repair broker. Only a definitive unhandled result reaches this existing emergency policy. Durable
+pending work, a lost acknowledgement or unknown recipient never triggers another worker or pause.
+For the small set of qualifying findings below, the watcher calls only the adapter's native pause,
+never cancel, resume, G-code or start, and reports the outcome through the configured `tg` route.
 
 It fires only for one of these events (a single table, `QUALIFYING` in
 `lib/printer_ops/auto_pause.py`), at most 10 minutes old:
@@ -312,8 +313,9 @@ into one `+N more` line).
 
 The pause is the step before the emergency `tg` message, so it needs `watch.tg_fallback` (on by
 default): with `tg_fallback: false` the default policy is `off` and an explicit `critical-only` is
-refused (a pause nobody is told about). The acknowledgement window is `watch.agent_ack_seconds`
-(default 90). Every outcome is counted (`auto_pause_*` in `3d printer agent list`) and recorded as
+refused (a pause nobody is told about). `watch.agent_ack_seconds` supplies the startup timeout of a
+new shared default profile, not a pause deadline. Every outcome is counted (`auto_pause_*` in
+`3d printer agent list`) and recorded as
 an `auto_pause` event in `printer-agents/NAME/events.jsonl` and the journal.
 
 ## How it decides
@@ -501,15 +503,15 @@ systemctl --user restart 3d-printer-vision@u1.service 3d-printer-watch@u1.servic
 3d printer subscriptions test u1 --kind vision_part_detached --send --text 'u1: delivery check'
 ```
 
-What a delivered event looks like: `subscriptions test --send` exits 0 only when a live subscriber took the
-`[TEST]` event; a real alert additionally appends a line to
-`~/.local/state/3d-cli/printer-agents/u1/events.jsonl` and starts/feeds the temporary agent session
-`3d-printer-agent-u1` (`tmux -L 3d-printer-agent ls`); in the journal the sink lines have **no** `dry-run` prefix
-(held ones read `dry-run temporary u1 agent (...)` / `dry-run subscribers ...`). When no agent can take an alert the
-journal says `ALERT NOT DELIVERED TO AN AGENT (<counter>)` and the user gets the `tg` message
-([delivery](printer-subscribe.md#when-nobody-can-judge)). Follow with
-`journalctl --user -fu '3d-printer-vision@*' -u '3d-printer-watch@*'`. `doctor` never starts, stops or edits
-a unit; it needs systemd (`unknown` without it, never a pass) and only sees user services.
+What a delivered event looks like: `subscriptions test --send` exits 0 only after actual endpoint
+acceptance. A durable pending receipt is printed separately and exits 1. Shared receipts and
+`3d printer agent list --json` expose the owned endpoint; there is no private printer tmux session
+to inspect or kill. Journal sink lines without a `dry-run` prefix can still report pending work,
+so use the receipt status to distinguish it from delivery. See
+[shared delivery and recovery](printer-subscribe.md#delivery-and-recovery).
+Follow with `journalctl --user -fu '3d-printer-vision@*' -u '3d-printer-watch@*'`.
+`doctor` never starts, stops or edits a unit; it needs systemd (`unknown` without it, never a pass)
+and only sees user services.
 
 ## Status for Home Assistant
 

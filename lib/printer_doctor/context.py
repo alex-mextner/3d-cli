@@ -584,11 +584,11 @@ class Context:
         return state_dir()
 
     def tool(self, name: str) -> str | None:
-        """Where `name` (tmux, omp) is installed, the way the watcher finds it (PATH, then the usual dirs)."""
+        """Where a shared CLI or launcher is installed, the way the watcher finds it (PATH, then the usual dirs)."""
         tools = self.services.agents.tools
         if tools is not None:
             return tools.get(name)
-        from printer_ops.printer_agent import find_tool
+        from printer_ops.watch_sinks import find_tool
 
         return find_tool(name)
 

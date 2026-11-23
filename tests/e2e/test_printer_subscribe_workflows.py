@@ -1,206 +1,299 @@
-"""Readable `bin/3d printer subscribe` stories: printer alerts reach an AI agent before the user.
+"""Normal printer CLI stories using isolated shared-broker receipts (#784).
 
-A fake `tg-ctl` first on PATH stands in for the omp-live bridge: `omp-live status --json`
-lists two sessions, `omp-live send` appends its argv to sent.jsonl. No printer is contacted.
+Printer state is loopback-only; tg-ctl performs discovery only. The explicit
+agent-sub fixture retains immutable receipts without creating any real worker.
 """
+
 from __future__ import annotations
 
 import json
-import os
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from printer_fakes import FakeMoonrakerWS, u1_ws_status
 
-from .workflow_helper import agent_fakebin, agent_spawns, run_cli
+from .shared_subscription_fixture import install, rows
+from .workflow_helper import agent_spawns, run_cli
 
 SESSIONS = [
-    {"pid": 433553, "sessionId": "01a12cd6-7b39-7356", "cwd": "/tmp", "title": "MODEL: Finish 3D model"},
-    {"pid": 14610, "sessionId": "01a11af0-c495-768c", "cwd": "/tmp", "title": "FREEZE: Diagnose"},
+    {
+        "pid": 433553,
+        "sessionId": "01a12cd6-7b39-7356",
+        "cwd": "/fixture",
+        "title": "MODEL: Finish 3D model",
+    },
+    {
+        "pid": 14610,
+        "sessionId": "01a11af0-c495-768c",
+        "cwd": "/fixture",
+        "title": "FREEZE: Diagnose",
+    },
 ]
 
 
-def _fake_tgctl(tmp_path: Path) -> tuple[dict[str, str], Path]:
-    bindir = tmp_path / "fakebin"
-    bindir.mkdir()
-    sent = tmp_path / "sent.jsonl"
-    script = bindir / "tg-ctl"
-    script.write_text(
-        f"#!{sys.executable}\n"
-        "import json, sys\n"
-        "if sys.argv[1:3] == ['omp-live', 'status']:\n"
-        f"    print({json.dumps(SESSIONS)!r})\n"
-        "else:\n"
-        f"    open({str(sent)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
-        "    a = sys.argv\n"
-        "    print(json.dumps({'ok': True, 'accepted': True, 'status': 'accepted', "
-        "'requestId': a[a.index('--request-id') + 1], 'sessionId': a[a.index('--session') + 1]}))\n",
-        encoding="utf-8",
-    )
-    script.chmod(0o755)
-    return {"PATH": f"{bindir}:{os.environ['PATH']}", "XDG_STATE_HOME": str(tmp_path / "xdg-state")}, sent
-
-
-def test_agent_subscribes_its_session_and_receives_a_u1_camera_alert_with_the_frame(tmp_path: Path) -> None:
-    """The main agent subscribes its omp session to U1 camera alerts, checks it is live, then a
-    synthetic noodle alert arrives in the session with the frame path and the triage steps."""
-    env, sent = _fake_tgctl(tmp_path)
+def test_agent_subscribes_and_receives_only_its_filtered_camera_evidence(
+    tmp_path: Path,
+) -> None:
+    """A printer observer subscribes to camera warnings, receives the selected frame once, and sees its confirmed delivery in the CLI listing."""
+    env, receipt_root = install(tmp_path, SESSIONS)
     frame = tmp_path / "u1-noodle.jpg"
     frame.write_bytes(b"\xff\xd8\xff\xd9")
-
-    sub = run_cli(tmp_path, "printer", "subscribe", "--session", "01a12cd6", "--printer", "u1",
-                  "--kinds", "vision_*,printer_noodle_verdict", "--json", env_extra=env)
-    again = run_cli(tmp_path, "printer", "subscribe", "--session", "01a12cd6", "--printer", "u1",
-                    "--kinds", "printer_noodle_verdict,vision_*", "--note", "main session", env_extra=env)
-    listed = run_cli(tmp_path, "printer", "subscriptions", "--json", env_extra=env)
-    test = run_cli(tmp_path, "printer", "subscriptions", "test", "u1", "--frame", str(frame), "--send",
-                   env_extra=env)
-    human = run_cli(tmp_path, "printer", "subscriptions", env_extra=env)
-
+    sub = run_cli(
+        tmp_path,
+        "printer",
+        "subscribe",
+        "--session",
+        "01a12cd6",
+        "--printer",
+        "u1",
+        "--kinds",
+        "vision_*,printer_noodle_verdict",
+        "--json",
+        env_extra=env,
+    )
     assert sub.returncode == 0, sub.stderr
     entry = json.loads(sub.stdout)
-    assert entry["new"] is True and entry["live"]["pid"] == 433553
+    assert entry["new"] is True and entry["session"] == SESSIONS[0]["sessionId"]
+    again = run_cli(
+        tmp_path,
+        "printer",
+        "subscribe",
+        "--session",
+        "01a12cd6",
+        "--printer",
+        "u1",
+        "--kinds",
+        "printer_noodle_verdict,vision_*",
+        "--note",
+        "main session",
+        env_extra=env,
+    )
     assert again.stdout.startswith(f"updated {entry['id']}: session 01a12cd6")
+    listed = run_cli(tmp_path, "printer", "subscriptions", "--json", env_extra=env)
     (row,) = json.loads(listed.stdout)
-    assert row["kinds"] == ["printer_noodle_verdict", "vision_*"] and row["note"] == "main session"
+    assert (
+        row["kinds"] == ["printer_noodle_verdict", "vision_*"]
+        and row["note"] == "main session"
+    )
     assert row["live"]["live"] is True
-    registry = (tmp_path / "xdg-config" / "3d-cli" / "subscriptions.yaml").read_text(encoding="utf-8")
-    assert "session: 01a12cd6" in registry
-    assert test.returncode == 0, test.stderr
-    assert "a live subscriber took it: yes" in test.stdout
-    (send,) = [json.loads(line) for line in sent.read_text(encoding="utf-8").splitlines()]
-    assert send[:3] == ["omp-live", "send", "433553"] and "01a12cd6-7b39-7356" in send
-    message = send[-1]
-    assert message.startswith(f"[3d printer alert -> subscriber {entry['id']}] u1 vision_spaghetti (warning)")
-    assert f"frames: {frame}" in message and "Open every frame above with your read tool" in message
-    assert "do not message the user" in message and "Never pause, cancel or send G-code" in message
-    assert "live: yes — pid 433553" in human.stdout and "(1 delivered)" in human.stdout
+    delivered = run_cli(
+        tmp_path,
+        "printer",
+        "subscriptions",
+        "test",
+        "u1",
+        "--frame",
+        str(frame),
+        "--send",
+        env_extra=env,
+    )
+    assert delivered.returncode == 0, delivered.stderr
+    assert (
+        "a live subscriber took it: yes; shared delivery pending: no"
+        in delivered.stdout
+    )
+    (stored,) = rows(receipt_root)
+    assert stored["recipients"] == [SESSIONS[0]["sessionId"]]
+    packet = stored["packet"]
+    assert packet["launch_if_vacant"] is False and packet["source"] == "3d-printer-u1"
+    assert packet["observations"][0]["frames"] == [str(frame)]
+    assert (
+        "Open every frame" in packet["message"]
+        and "do not message the user" in packet["message"]
+    )
+    human = run_cli(tmp_path, "printer", "subscriptions", env_extra=env)
+    assert "live: yes" in human.stdout and "(1 delivered)" in human.stdout
+    assert rows(receipt_root, "forbidden.jsonl") == [] and agent_spawns(tmp_path) == []
 
 
-def test_dead_session_leaves_the_alert_to_the_printer_agent_and_unsubscribe_cleans_up(tmp_path: Path) -> None:
-    """An agent's session went away: `subscriptions` says so, a test alert is not taken by any
-    live subscriber (the printer's temporary agent would get it), and unsubscribing by session
-    removes the entry."""
-    env, sent = _fake_tgctl(tmp_path)
-
-    run_cli(tmp_path, "printer", "subscribe", "--session", "deadbeef", "--kinds", "vision_*", env_extra=env)
+def test_unknown_session_retains_pending_delivery_until_explicit_unsubscribe(
+    tmp_path: Path,
+) -> None:
+    """An operator targets an unavailable conversation; its delivery remains pending without fallback until the operator explicitly removes that subscription."""
+    env, receipt_root = install(tmp_path, SESSIONS)
+    subscribed = run_cli(
+        tmp_path,
+        "printer",
+        "subscribe",
+        "--session",
+        "deadbeef",
+        "--kinds",
+        "vision_*",
+        env_extra=env,
+    )
+    assert subscribed.returncode == 0, subscribed.stderr
     listed = run_cli(tmp_path, "printer", "subscriptions", env_extra=env)
-    test = run_cli(tmp_path, "printer", "subscriptions", "test", "u1", "--send", env_extra=env)
-    unmatched = run_cli(tmp_path, "printer", "subscriptions", "test", "u1", "--kind", "bed_off", env_extra=env)
-    gone = run_cli(tmp_path, "printer", "unsubscribe", "--session", "deadbeef", env_extra=env)
-    empty = run_cli(tmp_path, "printer", "subscriptions", env_extra=env)
+    assert "ownership is unknown" in listed.stdout
+    pending = run_cli(
+        tmp_path, "printer", "subscriptions", "test", "u1", "--send", env_extra=env
+    )
+    assert (
+        pending.returncode == 1
+        and "a live subscriber took it: no; shared delivery pending: yes"
+        in pending.stdout
+    )
+    (stored,) = rows(receipt_root)
+    assert stored["reply"]["status"] == "pending" and stored["recipients"] == [
+        "deadbeef"
+    ]
+    assert all(
+        row["command"] != "publish" for row in rows(receipt_root, "requests.jsonl")
+    )
+    unmatched = run_cli(
+        tmp_path,
+        "printer",
+        "subscriptions",
+        "test",
+        "u1",
+        "--kind",
+        "bed_off",
+        env_extra=env,
+    )
+    assert (
+        unmatched.returncode == 1
+        and "no subscription matches u1 bed_off" in unmatched.stdout
+    )
+    gone = run_cli(
+        tmp_path, "printer", "unsubscribe", "--session", "deadbeef", env_extra=env
+    )
+    assert gone.stdout.startswith("removed s")
+    assert rows(receipt_root, "forbidden.jsonl") == []
 
-    assert "live: NO — no live omp session matches 'deadbeef'" in listed.stdout
-    assert test.returncode == 1 and "a live subscriber took it: no (the u1 printer agent would get it)" in test.stdout
-    assert "no live omp session matches 'deadbeef'" in test.stderr
-    assert not sent.exists()
-    state = json.loads((tmp_path / "xdg-state" / "3d-cli" / "printer-subscriptions.json").read_text(encoding="utf-8"))
-    assert "deadbeef" in next(iter(state["subscriptions"].values()))["last_error"]
-    assert unmatched.returncode == 1 and "no subscription matches u1 bed_off" in unmatched.stdout
-    assert gone.stdout.startswith("removed s") and empty.stdout.startswith("no subscriptions")
+
+def test_shared_help_and_usage_errors_explain_ownership(tmp_path: Path) -> None:
+    """An operator reads the printer help and gets actionable shared-agent controls while unsupported private spawning flags are refused."""
+    sub = run_cli(tmp_path, "printer", "subscribe", "--help")
+    watch = run_cli(tmp_path, "printer", "watch", "--help")
+    agent = run_cli(tmp_path, "printer", "agent", "--help")
+    assert "3d printer subscribe --session 01a12cd6 --printer u1" in sub.stdout
+    assert (
+        "watch.agent_fallback: false" in watch.stdout
+        and "watch.tg_fallback: false" in watch.stdout
+    )
+    assert (
+        "agent-sub" in agent.stdout and "held worker stays subscribed" in agent.stdout
+    )
+    bad = run_cli(tmp_path, "printer", "subscribe", "--session", "x", "--spawn")
+    assert bad.returncode == 2 and "unknown option --spawn" in bad.stderr
 
 
-def test_subscribe_help_and_usage_errors_are_explicit(tmp_path: Path) -> None:
-    """A user reads how to subscribe and how the temporary printer agent works, and a wrong
-    call (a removed flag) says exactly what is wrong."""
-    env, _ = _fake_tgctl(tmp_path)
-    helped = run_cli(tmp_path, "printer", "subscribe", "--help")
-    watch_help = run_cli(tmp_path, "printer", "watch", "--help")
-    agent_help = run_cli(tmp_path, "printer", "agent", "--help")
-    agents = run_cli(tmp_path, "printer", "agent", "list", env_extra=env)
-    spawn = run_cli(tmp_path, "printer", "subscribe", "--session", "x", "--spawn")
-
-    assert "3d printer subscribe --session 01a12cd6 --printer u1" in helped.stdout
-    assert "watch.tg_fallback: false" in watch_help.stdout and "--tg" not in watch_help.stdout
-    assert "tmux -L 3d-printer-agent attach -t 3d-printer-agent-u1" in agent_help.stdout
-    assert agents.returncode == 0 and agents.stdout.strip() == "no temporary printer agents"
-    assert spawn.returncode == 2 and "unknown option --spawn" in spawn.stderr
-    assert agent_help.stdout.count("3d-printer-agent-<hash>") == 1   # the socket isolation is documented
-
-
-@pytest.fixture()
+@pytest.fixture
 def paused_u1(tmp_path: Path) -> Iterator[None]:
-    """u1 = a loopback Moonraker whose job is paused: the watch's first reading is an `is PAUSED` WARNING,
-    which no subscriber takes, so it goes to the temporary printer agent. (An unreachable printer is no
-    warning any more: a switched-off printer is normal, #640.)"""
     with FakeMoonrakerWS(status=u1_ws_status("paused")).serve() as fake:
-        d = tmp_path / "xdg-config" / "3d-cli"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "printer-devices.yaml").write_text(
-            f"u1:\n  adapter: moonraker\n  host: 127.0.0.1\n  port: {fake.port}\n", encoding="utf-8")
+        directory = tmp_path / "xdg-config" / "3d-cli"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "printer-devices.yaml").write_text(
+            f"u1:\n  adapter: moonraker\n  host: 127.0.0.1\n  port: {fake.port}\n"
+            "  watch: {tg_fallback: false, pause_without_agent: 'off'}\n"
+        )
         yield
 
 
-def test_watch_under_pytest_never_starts_a_real_printer_agent(tmp_path: Path, paused_u1: None) -> None:
-    """#399: `3d printer watch` in a test started a real omp agent as 3d-printer-agent-u1 on the
-    production tmux server. Now the agent refuses under pytest: no tmux/omp/systemd-run runs (the
-    recording fakes first on PATH see nothing) and the refusal is logged; the watch carries on."""
-    watch = run_cli(tmp_path, "printer", "watch", "u1", "--duration", "4", "--heartbeat", str(tmp_path / "hb.json"))
-
-    assert watch.returncode == 0, watch.stderr[-2000:]
-    events = [json.loads(x) for x in watch.stdout.splitlines() if x.strip().startswith("{")]
-    assert any(e["kind"] == "state" and e["severity"] == "warning" for e in events), watch.stdout
-    assert "printer-agent: u1: refusing to run the real tmux/omp for the temporary printer agent under a test" \
-        in watch.stderr, watch.stderr[-2000:]
+def test_watch_under_pytest_never_contacts_the_real_shared_broker(
+    tmp_path: Path, paused_u1: None
+) -> None:
+    """A test starts a printer watch without explicit fixture opt-in; the CLI refuses before contacting the shared broker or creating a worker."""
+    result = run_cli(
+        tmp_path,
+        "printer",
+        "watch",
+        "u1",
+        "--duration",
+        "3",
+        "--heartbeat",
+        str(tmp_path / "hb.json"),
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    events = [
+        json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")
+    ]
+    assert any(
+        event["kind"] == "state" and event["severity"] == "warning" for event in events
+    )
+    assert "refused under a test" in result.stderr
     assert agent_spawns(tmp_path) == []
-    assert not (tmp_path / "xdg-state" / "3d-cli" / "printer-agents" / "u1").exists()
 
 
-def test_the_test_override_runs_the_agent_on_its_own_tmux_server(tmp_path: Path, paused_u1: None) -> None:
-    """With THREED_TEST_REAL_PRINTER_AGENT=1 the spawn path runs — against the fake tmux/omp — and
-    every tmux call goes to a server named after the tmp state dir, under the tmp TMUX_TMPDIR,
-    never `-L 3d-printer-agent`. The fake tg-ctl reports the agent up once tmux created it."""
-    agent_cwd = tmp_path / "xdg-state" / "3d-cli" / "printer-agents" / "u1"
-    bindir = tmp_path / "tgbin"
-    bindir.mkdir()
-    tgctl = bindir / "tg-ctl"
-    tgctl.write_text(
-        f"#!{sys.executable}\n"
-        "import json, os\n"
-        f"log = {str(tmp_path / 'agent-spawns.jsonl')!r}\n"
-        "rows = [json.loads(x) for x in open(log)] if os.path.exists(log) else []\n"
-        "up = any(r['argv'][0] == 'tmux' and 'new-session' in r['argv'] for r in rows)\n"
-        f"print(json.dumps([{{'pid': 4242, 'sessionId': 'agent', 'cwd': {str(agent_cwd)!r}, 'title': 'a'}}] if up else []))\n",
-        encoding="utf-8")
-    tgctl.chmod(0o755)
-    env = {"THREED_TEST_REAL_PRINTER_AGENT": "1", "PATH": f"{bindir}:{os.environ['PATH']}"}
-    watch = run_cli(tmp_path, "printer", "watch", "u1", "--duration", "4", "--heartbeat", str(tmp_path / "hb.json"),
-                    env_extra=env)
-    listed = run_cli(tmp_path, "printer", "agent", "list", env_extra=env)
-
-    assert watch.returncode == 0, watch.stderr[-2000:]
-    assert "printer-agent: u1: starting the u1 agent" in watch.stderr, watch.stderr[-2000:]
-    spawns = agent_spawns(tmp_path)
-    tmux = [r for r in spawns if r["argv"][0] == "tmux"]
-    sockets = {r["argv"][2] for r in tmux}
-    assert len(sockets) == 1 and all(r["argv"][1] == "-L" for r in tmux), spawns
-    (sock,) = sockets
-    assert sock.startswith("3d-printer-agent-") and sock != "3d-printer-agent"
-    assert {r["TMUX_TMPDIR"] for r in tmux} == {str(tmp_path / "tmux")}
-    (new,) = [r["argv"] for r in tmux if "new-session" in r["argv"]]
-    assert new[new.index("-s") + 1] == "3d-printer-agent-u1" and new[new.index("-c") + 1] == str(agent_cwd)
-    assert new[new.index("--") + 1] == str(agent_fakebin(tmp_path) / "omp")   # the fake omp, never a real one
-    assert [r["argv"][0] for r in spawns if r["argv"][0] != "tmux"] == ["systemd-run"]   # omp itself never ran
-    assert f"attach: tmux -L {sock} attach -t 3d-printer-agent-u1" in listed.stdout, listed.stdout + listed.stderr
+def test_opted_in_fixture_only_submits_to_shared_authority_and_leaves_no_private_worker(
+    tmp_path: Path, paused_u1: None
+) -> None:
+    """An isolated opted-in watch reports a printer fault through the configured shared authority and exits without any private worker process."""
+    env, receipt_root = install(tmp_path, [], repair_status="pending")
+    result = run_cli(
+        tmp_path,
+        "printer",
+        "watch",
+        "u1",
+        "--duration",
+        "3",
+        "--heartbeat",
+        str(tmp_path / "hb.json"),
+        env_extra=env,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    events = rows(receipt_root)
+    assert events and all(row["packet"]["source"] == "3d-printer-u1" for row in events)
+    assert any(
+        row["packet"]["kind"] == "printer-repair"
+        and row["reply"]["status"] == "pending"
+        for row in events
+    )
+    assert rows(receipt_root, "forbidden.jsonl") == [] and agent_spawns(tmp_path) == []
+    profile_path = (
+        tmp_path / "xdg-config/agent-tools/subscriptions/profiles/3d-printer-u1.json"
+    )
+    profile = json.loads(profile_path.read_text())
+    assert profile["argv"][1:3] == ["--session-dir", "{launch_dir}/sessions"]
+    assert "--append-system-prompt" in profile["argv"] and not any(
+        "event-file" in arg for arg in profile["argv"]
+    )
 
 
+def test_managed_read_only_observer_policy_never_publishes_a_replacement(
+    tmp_path: Path, paused_u1: None
+) -> None:
+    """A managed observer sees a printer fault with fallback disabled; its selected delivery stays under the existing read-only policy and never starts a repair worker."""
+    path = tmp_path / "xdg-config/3d-cli/printer-devices.yaml"
+    path.write_text(
+        path.read_text().replace(
+            "tg_fallback: false", "agent_fallback: false, tg_fallback: false"
+        )
+    )
+    env, receipt_root = install(tmp_path, [])
+    result = run_cli(
+        tmp_path, "printer", "watch", "u1", "--duration", "3", env_extra=env
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert not any(
+        row["command"] == "publish" for row in rows(receipt_root, "requests.jsonl")
+    )
+    assert rows(receipt_root, "forbidden.jsonl") == []
 
-def test_agent_stop_and_handoff_refuse_cleanly_under_pytest_without_touching_state(tmp_path: Path) -> None:
-    """`printer agent stop`/`handoff` in a test: a one-line error (exit 1, no traceback) and the
-    delivery state is exactly as it was: the refusal comes before the restart-limit slot is freed
-    or `handed_over`/`stopped` is recorded for an agent nothing killed."""
-    state = tmp_path / "xdg-state" / "3d-cli" / "printer-subscriptions.json"
+
+def test_agent_stop_and_handoff_refuse_under_pytest_before_mutating_state(
+    tmp_path: Path,
+) -> None:
+    """An unapproved test attempts stop and handoff commands; both refuse before changing a real subscription or process."""
+    state = tmp_path / "xdg-state/3d-cli/printer-subscriptions.json"
     state.parent.mkdir(parents=True)
-    body = json.dumps({"subscriptions": {}, "agents": {"u1": {"start_claimed": "2026-10-21T16:08:00+00:00"}}})
-    state.write_text(body, encoding="utf-8")
+    body = json.dumps({"subscriptions": {}, "agents": {"u1": {"last_ts": "original"}}})
+    state.write_text(body)
+    for command in [("stop", "u1"), ("handoff", "u1", "--summary", "false alarm")]:
+        result = run_cli(tmp_path, "printer", "agent", *command)
+        assert result.returncode != 0 and "Traceback" not in result.stderr
+        assert "refused under a test" in result.stderr
+    assert state.read_text() == body and agent_spawns(tmp_path) == []
 
-    stop = run_cli(tmp_path, "printer", "agent", "stop", "u1")
-    handoff = run_cli(tmp_path, "printer", "agent", "handoff", "u1", "--summary", "false alarm")
 
-    for res in (stop, handoff):
-        assert res.returncode == 1, res.stderr
-        assert "Traceback" not in res.stderr and "refusing to run the real tmux/omp" in res.stderr, res.stderr
-    assert state.read_text(encoding="utf-8") == body
-    assert agent_spawns(tmp_path) == []
+def test_explicit_retirement_reports_held_without_stopping_any_process(
+    tmp_path: Path,
+) -> None:
+    """An operator asks to retire a worker that the shared broker holds; the CLI reports that outcome and preserves the worker."""
+    env, receipt_root = install(tmp_path, [])
+    result = run_cli(tmp_path, "printer", "agent", "stop", "u1", env_extra=env)
+    assert result.returncode == 1 and "retirement held" in result.stdout
+    assert [row["command"] for row in rows(receipt_root, "requests.jsonl")] == [
+        "retire"
+    ]
+    assert rows(receipt_root, "forbidden.jsonl") == []
