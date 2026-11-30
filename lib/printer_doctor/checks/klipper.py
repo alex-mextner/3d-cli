@@ -246,11 +246,11 @@ def _stuck(ctx: Context) -> Verdict:
 def _stuck_steps(ctx: Context, result: CheckResult) -> list[str]:
     return [
         "Look at the printer: a paused job with a cooled nozzle and bed usually needs the cause "
-        "fixed (filament runout, a jam) and RESUME, or CANCEL. The figure is cumulative: if the "
-        "pauses so far were intended (colour changes), this one may be fine.",
-        "Resume or cancel from the web UI, or:",
-        command(f"3d printer cancel {shlex.quote(ctx.name)}"),
-        "(3d refuses to touch a printer with access read-only.)",
+        "fixed (filament runout, a jam) and RESUME, or the owner's decision to cancel. The figure is "
+        "cumulative: if the pauses so far were intended (colour changes), this one may be fine.",
+        "Resume from the web UI. A cancel is the owner's decision only: nobody else (no agent, no monitor) "
+        "cancels without the owner's fresh explicit consent for this printer and job. Read the state first:",
+        command(f"3d printer status {shlex.quote(ctx.name)}"),
         "A paused job holds the plate: nothing else can print on this printer until it is resumed or cancelled.",
     ]
 

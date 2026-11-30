@@ -273,6 +273,7 @@ def test_the_check_follows_a_simulated_print_and_a_vanished_runtime_directory_le
         assert [c for c in lb.calls() if c.startswith("start")] == starts
         assert len([c for c in lb.calls() if c.startswith("stop")]) == 1
         assert lb.running() == UNITS
+        assert fake.writes() == []  # a whole print of checks: GETs only, never a pause, a cancel or a script
 
 
 def test_workers_that_run_at_the_first_check_with_no_print_are_kept_one_grace_period_then_stopped(

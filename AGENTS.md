@@ -346,6 +346,32 @@ skills (`atomic-commits`, `ai-review-before-commit`, `pre-commit-gate`,
 - **Co-Authored-By trailer** on commits:
   `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`
 
+## Cancelling a print (MUST; owner order 2026-11-30, #789)
+
+- Agents MUST NOT cancel a print — by `3d printer cancel`, the Moonraker/Creality API, a UI, a G-code
+  or a macro (`CANCEL_PRINT`, `SDCARD_RESET_FILE`, an alias of one) — without the owner's FRESH, EXPLICIT consent in
+  the conversation for that exact printer AND job. A previous permission to print, an earlier cancel, a
+  monitor finding and `--yes` are not consent. When a print looks lost, PAUSE it (`3d printer -n NAME pause`),
+  tell the owner with the evidence, and NEVER resume or cancel by yourself.
+- Monitoring (`printer watch --job`, `guard`, `vision`, `watch`, subscriptions, the temporary agent) only pauses
+  or alerts: `jobwatch.decide` never answers `cancel`, `--on-fail cancel` is refused, a legacy `on_fail: cancel`
+  config is read as `pause`, a `Responder("cancel")` becomes a pause, every adapter's `cancel(consent)` refuses
+  without an `OwnerCancel` (an intent token made in-process by the owner command, used once; not authentication) made
+  for the job the printer runs right now (file and, where the printer keeps a history, its native job id), and `run_gcode` refuses cancelling lines,
+  also with a line number or as a `MACRO=` callback (`printer_ops/cancel_guard.py`,
+  `tests/test_printer_pause_only.py`). New monitor or agent code never constructs that consent
+  and never calls `.cancel(`.
+- The only cancel is the owner's `3d printer cancel NAME --yes --confirm-printer NAME --confirm-job FILE.gcode`.
+  The typed names are an intent and typo check, NOT authentication and NOT the owner's approval: do not
+  describe them as consent. A monitor bound to a job acts on it only while the printer's history shows that same
+  job (file AND history id) running: a new native job with the same file name, or a history that cannot confirm
+  the job, is not paused (the owner is told). Only when the history cannot be read at all does the pause (the
+  safe side, resumable) still go out. The guard knows the two cancelling commands by name: a macro the printer
+  config renames or wraps is not recognised, so never define one.
+- A preflight or incident report that cites the bed, a baseline or a reference MUST show the actual reference
+  image(s) with timestamp, Z, light state and the pass/fail verdict; check a suspicious baseline by hand
+  (`3d printer bed check`, `bed reference --refresh`) before trusting a job to it.
+
 ## Command surface (post-refactor)
 
 - `render` is the unified view/section command: `--view <name>`, `--multi [outdir]`,
@@ -375,7 +401,7 @@ skills (`atomic-commits`, `ai-review-before-commit`, `pre-commit-gate`,
 - `printer` drives real printers listed in `~/.config/3d-cli/printer-devices.yaml` through
   `lib/printer_ops/` adapters (`moonraker`, `creality-stock`); `printers` (plural) stays the
   MODEL registry. Every hardware write is an explicit subcommand: `upload` never starts,
-  `start`/`cancel` need `--yes`, `start` refuses busy printers and runs `print-preflight`
+  `start` needs `--yes` and `cancel` needs more (see "Cancelling a print"), `start` refuses busy printers and runs `print-preflight`
   (a FAIL blocks; `--force` alone does not override it: a forced start needs the owner's one-time Telegram
   hatch approval, `lib/printer_ops/force_hatch.py`; fix the cause of each FAIL instead). Tests use the loopback fakes in `tests/printer_fakes.py`;
   agents never point tests or ad-hoc runs at real printers. See `docs/commands/printer.md`.

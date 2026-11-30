@@ -33,6 +33,7 @@ from printer_ops.base import (
     PrinterStatus,
     safe_remote_name,
 )
+from printer_ops.cancel_guard import confirm_owner_cancel
 
 U1_GCODE = """; HEADER_BLOCK_START
 ; HEADER_BLOCK_END
@@ -311,10 +312,10 @@ def test_moonraker_upload_timeout_reconciles_by_listing(
         a.upload(g, "part.gcode")
 
 
-def test_moonraker_start_and_cancel_hit_their_endpoints(moon: FakeMoonraker) -> None:
+def test_moonraker_start_and_owner_cancel_hit_their_endpoints(moon: FakeMoonraker) -> None:
     a = moonraker.MoonrakerAdapter("u1", "127.0.0.1", moon.port)
     a.start("my part.gcode")
-    a.cancel()
+    a.cancel(confirm_owner_cancel("u1", "my part.gcode", "u1", "my part.gcode"))
     assert [(r.path, r.query) for r in moon.writes()] == [
         ("/printer/print/start", {"filename": ["my part.gcode"]}),
         ("/printer/print/cancel", {}),
@@ -405,7 +406,7 @@ def test_creality_upload_size_mismatch_fails(k1: FakeCreality, tmp_path: Path) -
 def test_creality_start_and_stop_frames(k1: FakeCreality) -> None:
     a = k1_adapter(k1)
     a.start("roof.gcode")
-    a.cancel()
+    a.cancel(confirm_owner_cancel("k1se", "roof.gcode", "k1se", "roof.gcode"))
     sets = [c for c in k1.ws_commands() if c.get("method") == "set"]
     assert sets == [
         {
@@ -844,15 +845,27 @@ def test_cmd_start_status_failure_after_ack_is_unknown(
     assert len([r for r in moon.writes() if r.path == "/printer/print/start"]) == 1
 
 
-def test_cmd_cancel_needs_yes_and_an_active_job(moon: FakeMoonraker, env: Path) -> None:
+def test_cmd_cancel_needs_yes_the_typed_names_and_an_active_job(moon: FakeMoonraker, env: Path) -> None:
     write_devices(env, moon=moon)
+    confirm = ("--confirm-printer", "u1", "--confirm-job", "x.gcode")
     with pytest.raises(UsageError):
         printer("cancel", "u1")
+    with pytest.raises(UsageError, match="owner"):
+        printer("cancel", "u1", "--yes")  # `--yes` is not the owner's consent
     with pytest.raises(PrinterRefused, match="no job to cancel"):
-        printer("cancel", "u1", "--yes")
+        printer("cancel", "u1", "--yes", *confirm)
     assert moon.writes() == []
     moon.status = u1_status("printing", "x.gcode")
-    assert printer("cancel", "u1", "--yes") == 0
+    with pytest.raises(PrinterRefused, match="job"):
+        printer("cancel", "u1", "--yes", "--confirm-printer", "u1", "--confirm-job", "y.gcode")
+    assert moon.writes() == []
+    # the history answers but does not show x.gcode running (it lags, or the file was started again): not cancelled
+    moon.history = [{"job_id": "000041", "filename": "x.gcode", "status": "completed", "start_time": 1.0}]
+    with pytest.raises(PrinterRefused, match="cannot confirm"):
+        printer("cancel", "u1", "--yes", *confirm)
+    assert moon.writes() == []
+    moon.history = [{"job_id": "000042", "filename": "x.gcode", "status": "in_progress", "start_time": 2.0}]
+    assert printer("cancel", "u1", "--yes", *confirm) == 0
     assert [r.path for r in moon.writes()] == ["/printer/print/cancel"]
 
 

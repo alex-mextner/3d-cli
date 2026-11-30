@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from printer_ops.cancel_guard import OwnerCancel
     from printer_ops.devices import Device
     from printer_ops.macros import MacroCatalog
 from urllib.parse import urlsplit
@@ -240,7 +241,9 @@ class Adapter:
         acknowledgement raises PrinterCommError (outcome UNKNOWN, never resent)."""
         raise self._unsupported("start")
 
-    def cancel(self) -> None:
+    def cancel(self, consent: OwnerCancel | None = None) -> None:
+        """Cancel the running job. Only the owner's `3d printer cancel` holds an `OwnerCancel`; an adapter that
+        implements this calls `cancel_guard.require_owner_cancel(consent, self.name, running_job)` before sending anything."""
         raise self._unsupported("cancel")
 
     def pause(self) -> None:

@@ -11,7 +11,9 @@ WHY: sending and starting a job was hand-written HTTP/WebSocket code per printer
 
 SAFETY (enforced here, before any write):
   - upload only stores the file; it never starts a print;
-  - start and cancel need --yes; start refuses a printing/paused/busy/unreadable printer,
+  - start and cancel need --yes; cancel needs MORE: the owner's fresh explicit consent for that exact printer and
+    job (typed --confirm-printer / --confirm-job; a flag is not approval, and no agent or monitor cancels, #789);
+    start refuses a printing/paused/busy/unreadable printer,
     re-reads state immediately before the write, and runs `3d print-preflight` plus the camera
     `bed` check (printer_ops/bed.py; a FAIL blocks; --force needs the owner's Telegram hatch
     approval, printer_ops/force_hatch.py);
@@ -65,8 +67,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        watch.bed.auto_view has its bed moved in Z to where the
                                        camera sees the whole plate, and back: --no-bed-move).
                                        --watch: right after the start, begin `watch NAME --job --yes`
-                                       in the background (it may CANCEL the job, so it is never on
-                                       by default; without it `start` prints the command to run)
+                                       in the background (it may PAUSE the job, never cancel it; it
+                                       is opt-in: without it `start` prints the command to run)
                                        upload and start first check the glue on the bed: when a fresh
                                        layer is due they warn and ask "Glue applied? [y/N]" (`3d glue --help`)
   slot set NAME T<n> --material M --color #RRGGBB [--brand B] [--sub-type S] [--dry-run] [--force-official]
@@ -77,7 +79,9 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        T0..T3). Idle, `access: full` printers only; --dry-run prints the
                                        before/after and every rule that would refuse, writing nothing.
                                        `slot show NAME` reads the heads (see `3d printers filament --help`)
-  cancel NAME --yes                    cancel the running/paused job
+  cancel NAME --yes --confirm-printer NAME --confirm-job FILE.gcode
+                                       OWNER ONLY: cancel the running/paused job; agents never run it without
+                                       the owner's fresh explicit consent for that printer and job (use pause)
   evidence NAME [--job ID | --last] [--out DIR] [--gcode F] [--note T]
                                        after EVERY print (done/cancelled/failed): save the Moonraker
                                        history job + the klippy.log lines around its pauses/errors as
@@ -90,8 +94,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        (see `3d printer watch --help`)
   watch NAME --job --yes [options]     guard ONE running print: every 60 s and at the first-layer /
                                        25/50/100 % checkpoints look at the plate (is the part still
-                                       there?) and the printer's signals; on a lost print PAUSE or
-                                       CANCEL (--on-fail), save the frames + klippy lines to
+                                       there?) and the printer's signals; on a lost print PAUSE
+                                       it (never cancel; --on-fail auto|pause), save the frames + klippy lines to
                                        print/runs/, `tg call me --say`, tg with the frame. Start it
                                        right after `printer start`. Never moves an axis; --dry-run,
                                        --fixture (see `3d printer watch --job --help`). Also the
@@ -126,7 +130,15 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        --expect empty|part); `reference NAME --capture [--best-view]`
                                        takes the empty-bed reference, `reference NAME --refresh
                                        [--assume-empty WHY]` replaces a stale one (confident clear
-                                       check, or your word)
+                                       check, or your word); `reference NAME` lists them with id/status
+                                       (valid|unvalidated|invalid|incompatible|stale|revoked) and
+                                       whether the job watch may use them; `--show [--id ID|--z Z]
+                                       [--sheet [OUT.jpg]]` shows the record, overlay and contact
+                                       sheet; `--check [--id ID|--z Z] [--confirm-empty WHY]` validates
+                                       the pixels; `--reset (--id ID|--z Z[,Z..]|--all) [--plate P]
+                                       [--light on|off] [--why TEXT] [--delete --yes]` revokes the
+                                       selected ones; `--capture --heights Z1,Z2,..` takes one lit,
+                                       validated reference per height in one trip, all or nothing
                                        `calibrate NAME [--z-from A --z-to B --z-step S]` learns the
                                        plate's visible share per Z (idle printer, bed moved in Z only);
                                        `check NAME --assume-empty WHY` records that you looked: the
@@ -155,7 +167,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        one safe token; M112/EMERGENCY_STOP never; read-only/offline
                                        printers refuse; a macro outside the printer's trusted_macros
                                        and dangerous ones need --yes; motion/heating ones need an
-                                       idle printer (PAUSE/RESUME/CANCEL_PRINT style do not).
+                                       idle printer (PAUSE/RESUME style do not). CANCEL_PRINT is refused: a cancel is
+                                       the owner's `cancel` command only.
                                        There is no raw `gcode` passthrough (see docs/commands/printer.md)
                                        (see `3d printer macro --help`)
   aliases [--json]                     what each alias below sends on this printer (-n NAME) or per
@@ -184,6 +197,8 @@ Options:
   --as REMOTE        remote name stem (default: local name, spaces -> _); the stored name
                      always ends in -<sha256[:16]>.gcode; give start the same --as
   --yes              required for start, cancel and guard: you confirm the physical action
+  --confirm-printer NAME, --confirm-job FILE
+                     cancel only: the exact printer name and the job file on it, typed; not the owner's consent
   --force            ask to start despite preflight FAILs. NOT an override by itself: it needs the owner's
                      one-time Telegram approval (RIG_HATCH_REQUEST_3D_PRINTER_START_FORCE="<why>" sends
                      the request with the failing checks; without approval the start is refused).
@@ -224,7 +239,7 @@ Examples:
   3d printer slot set u1 T3 --material PETG --color '#FEE5A5' --brand Elegoo --dry-run
   RIG_HATCH_REQUEST_3D_PRINTER_START_FORCE="roof overhang FAIL is a stale map, issue #N" \\
     3d printer start k1se out/roof.gcode --yes --force   # waits for the owner's Telegram tap
-  3d printer cancel k1se --yes
+  3d printer cancel k1se --yes --confirm-printer k1se --confirm-job roof.gcode   # owner's say-so only
   3d printer evidence u1 --out projects/chekhov/print/runs --gcode print/chekhov.gcode
   3d printer watch u1 k1se --steer 01a12cd6
   3d printer start u1 print/part.gcode --yes --watch   # and the job is guarded from the first layer
@@ -246,7 +261,8 @@ _NAME_AS_POSITIONAL = frozenset({
     "list", "status", "upload", "start", "slot", "cancel", "evidence", "watch", "supervise", "ondemand", "vision", "guard", "bed",
     "subscribe", "unsubscribe", "subscriptions", "agent", "doctor",
 })
-_VALUE = {"--secs", "--as", "--source-3mf", "--bridge-max", "--colour-delta-e", "--fix-max-delta-e"}
+_VALUE = {"--secs", "--as", "--source-3mf", "--bridge-max", "--colour-delta-e", "--fix-max-delta-e",
+          "--confirm-printer", "--confirm-job"}
 _FLAGS = {"--json", "--yes", "--force", "--no-bed-move", "--fix-colour", "--watch"}
 
 
@@ -491,7 +507,7 @@ def _refuse_if_busy(name: str, st: PrinterStatus, when: str) -> None:
             f"{name} is {st.state} [{st.raw_state}]{' with ' + st.filename if st.filename else ''}; "
             f"start refused ({when})",
             command="printer",
-            remediation=[f"Check: 3d printer status {name}", f"Cancel the job only if intended: 3d printer cancel {name} --yes"],
+            remediation=[f"Check: 3d printer status {name}", "A cancel is the owner's call (3d printer cancel --help); pause instead"],
         )
 
 
@@ -720,18 +736,32 @@ def _cmd_slot(argv: list[str]) -> int:
 
 
 def _cmd_cancel(argv: list[str]) -> int:
+    """`cancel NAME --yes --confirm-printer NAME --confirm-job FILE`: the owner's cancel, the one door to a print
+    cancel (printer_ops/cancel_guard.py). `--yes` and the typed names prove the exact printer and job were read;
+    they are not approval: the owner's fresh explicit consent is, and an agent never runs this without it (#789)."""
     from printer_ops.base import ACTIVE_JOB_STATES, PrinterRefused
+    from printer_ops.cancel_guard import confirm_owner_cancel, native_job_id
     from printer_ops.render import render_status
 
-    (name,), opts = _parse(argv, {"--yes", "--secs"}, 1, "cancel")
+    (name,), opts = _parse(argv, {"--yes", "--secs", "--confirm-printer", "--confirm-job"}, 1, "cancel")
     if "--yes" not in opts:
         raise UsageError("cancel stops a physical job and needs --yes", command="printer",
-                         remediation=[f"Confirm explicitly: 3d printer cancel {name} --yes"])
-    adapter = _adapter(name, opts, write=True)
+                         remediation=[f"Only with the owner's fresh explicit consent: 3d printer cancel {name} --yes "
+                                      f"--confirm-printer {name} --confirm-job FILE.gcode"])
+    adapter = _adapter(name, opts, write=True)  # a read-only printer says so before anything about consent
+    if "--confirm-printer" not in opts or "--confirm-job" not in opts:
+        raise UsageError("cancel needs the owner's fresh explicit consent for the exact printer and job: "
+                         "--confirm-printer NAME and --confirm-job FILE.gcode, typed (`--yes` alone is not consent)",
+                         command="printer",
+                         remediation=["Monitoring and agents only PAUSE a print: 3d printer -n NAME pause",
+                                      f"Owner agreed? 3d printer cancel {name} --yes --confirm-printer {name} "
+                                      "--confirm-job FILE.gcode"])
     st = adapter.status()
     if st.state not in ACTIVE_JOB_STATES:
         raise PrinterRefused(f"{name} is {st.state} [{st.raw_state}]: no job to cancel", command="printer")
-    adapter.cancel()
+    consent = confirm_owner_cancel(name, st.filename, opts["--confirm-printer"], opts["--confirm-job"],
+                                   native_job_id(adapter, st.filename))
+    adapter.cancel(consent)
     print(f"cancel sent to {name} (job {st.filename or '?'})")
     print(render_status(name, adapter, adapter.status()))
     return 0
@@ -915,7 +945,7 @@ def _printer_name(argv: list[str]) -> tuple[str | None, list[str]]:
 COMMAND = Command(
     name="printer",
     group="SLICING",
-    summary="drive configured printers: list / status / upload / start --yes / slot set / cancel --yes / evidence / watch / vision / subscribe / agent / todo",
+    summary="drive configured printers: list / status / upload / start --yes / slot set / cancel (owner only) / evidence / watch / vision / subscribe / agent / todo",
     usage=USAGE,
     run=run,
 )

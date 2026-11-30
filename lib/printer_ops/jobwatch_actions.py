@@ -2,21 +2,23 @@
 
 Order, because every second of a lost print costs filament and a failed print can hurt the hotend:
   1. save the frames and the findings (local files, instant);
-  2. STOP the job: `adapter.pause()` or `adapter.cancel()`, after re-reading the printer and binding it to the
+  2. STOP the job: `adapter.pause()`, after re-reading the printer and binding it to the
      job that was watched (printing/paused AND the same file; never another job, never an idle printer),
      once per job, verified in the printer state;
   3. RING the owner: `tg call me --say "<russian text>"`;
   4. the klippy.log lines of the job (`3d printer evidence`, GET only) into the same folder;
   5. TELL the owner: `tg --tag problem --photo FRAME "<text>"` (the frame that showed it), with the glue line of
      printer_ops/glue.py when a fresh glue layer is due on the plate (and the command that records it).
-Every step runs even when an earlier one failed: a failed cancel still calls, a failed call still messages.
+Every step runs even when an earlier one failed: a failed pause still calls, a failed call still messages.
 The outcome (what was sent, what was verified, which step failed) is printed as one JSON line and saved as
 `outcome.json` next to the evidence.
 
-SAFETY: the only printer writes are PAUSE and CANCEL (Moonraker `printer/print/pause|cancel`); no G-code, no
+SAFETY: the only printer write is PAUSE (Moonraker `printer/print/pause`); never a cancel (#789), no G-code, no
 axis, no resume, no start. `dry_run` sends NOTHING (printer or phone) and prints what it would; `tg_dry_run`
-prints the two tg command lines instead of running them but still stops the job. Nothing here runs the real `tg`
-under pytest (watch_sinks.run_real_tg refuses).
+prints the two tg command lines instead of running them but still pauses the job. Nothing here runs the real `tg`
+under pytest (watch_sinks.run_real_tg refuses). A `cancel` handed to the Responder is refused and becomes a
+pause; the adapters refuse a cancel without the owner's consent anyway (cancel_guard.py). The job is bound by
+file AND history id: another native job with the same file name is never touched (only the owner is told).
 """
 
 from __future__ import annotations
@@ -33,18 +35,16 @@ from typing import Any
 
 from printer_ops.base import (
     ACTIVE_JOB_STATES,
-    CANCELLED,
-    COMPLETE,
-    IDLE,
     PAUSED,
     Adapter,
     PrinterCommError,
     PrinterRefused,
+    UnsupportedOperation,
 )
 from printer_ops.jobwatch import Finding
 
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
-STOPPED = {"pause": (PAUSED,), "cancel": (CANCELLED, IDLE, COMPLETE)}
+NEVER_CANCELS = "refused: monitoring never cancels a print (#789); a lost print is paused and the owner decides"
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,7 @@ class Bound:
     printer: str
     filename: str
     job_id: str | None = None
+    history_read: bool = False  # the history answered at bind time (job_id None then: it did not show this job yet)
 
 
 @dataclass
@@ -67,7 +68,7 @@ class Step:
 class Outcome:
     printer: str
     job: str
-    action: str  # pause | cancel | alert
+    action: str  # pause | alert
     dry_run: bool
     findings: list[dict[str, Any]]
     evidence_dir: str
@@ -92,8 +93,10 @@ def bind(adapter: Adapter) -> Bound:
             ],
         )
     job_id = None
+    history_read = False
     try:
         records = adapter.history(1)
+        history_read = True
         if (
             records
             and records[0].status == "in_progress"
@@ -102,7 +105,7 @@ def bind(adapter: Adapter) -> Bound:
             job_id = records[0].job_id
     except Exception:  # noqa: BLE001 — a printer without history still gets watched
         job_id = None
-    return Bound(adapter.name, st.filename, job_id)
+    return Bound(adapter.name, st.filename, job_id, history_read)
 
 
 class Responder:
@@ -134,7 +137,7 @@ class Responder:
         self.evidence_fn = evidence_fn or klippy_evidence
         self.echo = echo
         self.glue_note = glue_note or (lambda printer: glue_tg_note(printer, adapter))
-        self.acted = False  # PAUSE/CANCEL goes out once per watch
+        self.acted = False  # the PAUSE goes out once per watch
 
     # -- 1. files
 
@@ -173,6 +176,9 @@ class Responder:
     # -- 2. stop
 
     def stop(self, action: str, out: Outcome) -> None:
+        if action != "pause":
+            out.add(action, False, NEVER_CANCELS)
+            return
         if self.acted:
             out.add(action, False, "already acted on this job")
             return
@@ -184,6 +190,11 @@ class Responder:
         why = self.refusal(action, st.state, st.filename)
         if why:
             out.add(action, False, why)
+            return
+        other = self.other_job()
+        if other:
+            out.add(action, False, other)
+            out.action = "alert"
             return
         if self.dry_run:
             out.add(
@@ -202,13 +213,49 @@ class Responder:
             return "already paused (by the printer)"
         return None
 
-    def send(self, action: str, out: Outcome) -> None:
+    def other_job(self) -> str | None:
+        """Why the job running now is NOT (or cannot be shown to be) the watched one although the file name is the
+        same: a new native job (the owner started the file again) has another history id, and a history that answered
+        at bind time without showing this job (it lags) never tied the watch to one. A printer that keeps no history
+        (or whose history cannot be read now) cannot tell, and a pause is the safe side."""
+        if self.bound.job_id is None and not self.bound.history_read:
+            return None
         try:
-            (self.adapter.pause if action == "pause" else self.adapter.cancel)()
+            records = self.adapter.history(1)
+        except (PrinterCommError, UnsupportedOperation):
+            return None
+        live = records[0] if records and records[0].status == "in_progress" else None
+        if (
+            live is not None
+            and self.bound.job_id is not None
+            and live.job_id == self.bound.job_id
+        ):
+            return None
+        # a history that answers but does not show the watched job running (the newest record is another job, a
+        # finished one, or there is none) cannot prove it is the same job: the owner is told, nothing is paused
+        shown = f"job {live.job_id} runs" if live is not None else "no running job is"
+        watched = (
+            self.bound.job_id
+            or "(its history id was never established: the history lagged at the start)"
+        )
+        return (
+            f"the history shows {shown} now, not the watched job {watched} ({self.bound.filename}): "
+            "it cannot confirm this is the same job (a different job may have the same file name); nothing was "
+            "touched, the owner is told"
+        )
+
+    def send(self, action: str, out: Outcome) -> None:
+        if (
+            action != "pause"
+        ):  # the lowest door of the monitor: nothing but a pause goes to the adapter
+            out.add(action, False, NEVER_CANCELS)
+            return
+        try:
+            self.adapter.pause()
         except PrinterCommError as exc:
             out.add(action, False, f"the printer did not accept it: {exc.message}")
             return
-        state = self.wait_for(STOPPED[action])
+        state = self.wait_for((PAUSED,))
         out.add(
             action,
             state is not None,
@@ -257,17 +304,48 @@ class Responder:
     def call(self, text: str, out: Outcome) -> None:
         self.tg([self.tg_binary or "tg", "call", "me", "--say", text], out, "call")
 
-    def message(self, text: str, frame: str | None, out: Outcome) -> None:
+    def message(
+        self, text: str, frame: str | None, out: Outcome, reference: str | None = None
+    ) -> None:
+        """The owner's message: the frame that showed the problem and, next to it, the RAW stored reference the
+        judge compared it against (`reference`), so the owner can see both pictures, not only a path."""
         binary = self.tg_binary or "tg"
+        photos = [p for p in (frame, reference) if p]
         rich = [
             binary,
             "--tag",
             "problem",
-            *(["--photo", frame] if frame else []),
+            *(a for p in photos for a in ("--photo", p)),
             text,
         ]
         if not self.tg(rich, out, "message") and not self.tg_dry_run:
             self.tg([binary, text], out, "message_plain")
+
+    def reference_note(self, d: Path) -> tuple[str | None, str | None]:
+        """-> (the raw reference picture, one line of its metadata) saved in the evidence folder `d` by
+        `save_files` (None, None when this watch never had a stored reference)."""
+        image = d / "baseline.jpg"
+        try:
+            meta = json.loads((d / "baseline.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = None
+        if not image.is_file() or not isinstance(meta, dict):
+            return None, None
+        ts = meta.get("ts")
+        taken = (
+            datetime.fromtimestamp(float(ts), timezone.utc).strftime(
+                "%Y-%m-%d %H:%M UTC"
+            )
+            if isinstance(ts, (int, float))
+            else "time unknown"
+        )
+        line = (
+            f"Reference (raw, 2nd photo): id {meta.get('id')}, taken {taken}, Z {meta.get('z')}, "
+            f"light {meta.get('light')} (verified {meta.get('light_verified')}), status {meta.get('status')}, "
+            f"generation {meta.get('generation')}, sha256 {meta.get('sha256')}; "
+            f"metadata: {d / 'baseline.json'}"
+        )
+        return str(image), line
 
     # -- 4. klippy lines
 
@@ -297,6 +375,11 @@ class Responder:
     ) -> Outcome:
         now = self.clock()
         d = self.evidence_dir(now)
+        requested = action
+        if (
+            action == "cancel"
+        ):  # monitoring never cancels: the pause is what a lost print gets
+            action = "pause"
         out = Outcome(
             self.bound.printer,
             self.bound.filename,
@@ -307,15 +390,27 @@ class Responder:
         )
         frame = self.save_files(d, files, findings, extra)
         out.add("evidence_files", True, str(d))
-        if action in ("pause", "cancel"):
+        if requested != action:
+            out.add(requested, False, NEVER_CANCELS)
+        if action == "pause":
             self.stop(action, out)
+            action = out.action  # an identity mismatch downgraded the pause to an alert
         text = owner_text(self.bound, action, findings, layer, out)
         if action != "alert":
             self.call(text, out)
-        if action in ("pause", "cancel"):
+        if action == "pause":
             self.job_evidence(d, out)
         glue = self.glue_note(self.bound.printer)
-        self.message(text + (f"\n{glue}" if glue else "") + f"\nEvidence: {d}", frame, out)
+        reference, ref_line = self.reference_note(d)
+        self.message(
+            text
+            + (f"\n{glue}" if glue else "")
+            + (f"\n{ref_line}" if ref_line else "")
+            + f"\nEvidence: {d}",
+            frame,
+            out,
+            reference,
+        )
         (d / "outcome.json").write_text(
             json.dumps(out.to_json(), indent=1, default=str) + "\n", encoding="utf-8"
         )
@@ -328,7 +423,8 @@ class Responder:
 def owner_text(
     bound: Bound, action: str, findings: list[Finding], layer: int | None, out: Outcome
 ) -> str:
-    """The call/message, in Russian (the owner's language): what is lost, what was done, what to do."""
+    """The call/message, in Russian (the owner's language): what the DETECTOR reported (never stated as a physical
+    fact: a pixel comparison cannot know that a part detached), what was done and whether the printer confirmed it."""
     stopped = any(
         s.name == action and s.ok and not s.detail.startswith("dry run")
         for s in out.steps
@@ -337,18 +433,19 @@ def owner_text(
     what = "; ".join(f.text for f in findings[:2])
     if action == "alert":
         return (
-            f"{bound.printer}: печать {bound.filename}{where}: внимание. {what}. "
-            "Принтер не трогал, посмотрите на кадр."
+            f"{bound.printer}: печать {bound.filename}{where}: детектор сообщает: {what}. "
+            "Принтер не трогал. Это вывод детектора по кадру, а не проверенный факт: посмотрите кадр и эталон."
         )
-    did = {
-        "cancel": "Печать ОТМЕНЕНА"
+    did = (
+        "Печать на ПАУЗЕ, принтер её показывает"
         if stopped
-        else "Печать нужно ОТМЕНИТЬ (отмена не подтвердилась)",
-        "pause": "Печать на ПАУЗЕ"
-        if stopped
-        else "Печать нужно поставить на паузу (пауза не подтвердилась)",
-    }[action]
-    return f"{bound.printer}: печать {bound.filename} провалена{where}. {what}. {did}. Подойдите к принтеру."
+        else "Пауза НЕ подтверждена принтером: поставьте печать на паузу сами"
+    )
+    return (
+        f"{bound.printer}: печать {bound.filename}{where}: детектор сообщает: {what}. {did}. "
+        "Это вывод детектора по кадру, а не проверенный факт: посмотрите кадр и эталон. "
+        "Возобновление и отмена только по вашему слову."
+    )
 
 
 def klippy_evidence(printer: str, job_id: str | None, d: Path) -> str:

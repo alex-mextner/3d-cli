@@ -26,6 +26,7 @@ from printer_ops.base import (
     PrinterRefused,
     PrinterStatus,
 )
+from printer_ops.cancel_guard import OwnerCancel
 from printer_ops.devices import Device
 from printer_ops.vision import VETO_RATIO
 from printer_ops.watch import CRITICAL, INFO, WARNING, Event
@@ -87,7 +88,7 @@ class FakePrinter(Adapter):
         if self.pause_error is not None:
             raise self.pause_error
 
-    def cancel(self) -> None:
+    def cancel(self, consent: OwnerCancel | None = None) -> None:
         pytest.fail("the watcher must never cancel")
 
     def start(self, remote_name: str) -> None:

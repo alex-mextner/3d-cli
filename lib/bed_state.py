@@ -57,8 +57,8 @@ import math
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -290,6 +290,15 @@ class Reference:
     path: Path
     light: str = bed_refs.LIGHT_UNKNOWN   # the printer's light when it was taken: on | off | unknown
     plate: str = bed_refs.DEFAULT_PLATE   # `watch.bed.plate` when it was taken
+    id: str | None = None                 # the record's `id` (the JPEG's hash for a legacy record)
+    status: str = bed_refs.UNVALIDATED    # bed_refs.assess without a live identity (no plate/camera/age check)
+    reasons: tuple[str, ...] = ()
+    generation: int | None = None         # the ledger generation it was assessed under
+    meta: dict[str, Any] = field(default_factory=dict)  # the record as stored
+
+    @property
+    def assessment(self) -> bed_refs.Assessment:
+        return bed_refs.Assessment(self.status, self.reasons, self.id, self.generation)
 
 
 def polygon_mask(poly: tuple[tuple[float, float], ...], shape: tuple[int, int]) -> np.ndarray:
@@ -457,30 +466,48 @@ def out_of_view(match: ZMatch, z: float | None, th: Thresholds = TH) -> str | No
 
 
 def reference_files(d: Path) -> list[Path]:
-    """The reference meta files of a printer's data dir (calibration.json lies beside them: not a reference)."""
-    return sorted(p for p in d.glob("*.json") if p.name != "calibration.json")
+    """The reference meta files of a printer's data dir (calibration.json lies beside them: not a reference;
+    ledger/ and archive/ are subdirectories and never match)."""
+    return sorted(p for p in d.glob("*.json") if bed_refs.is_reference_file(p))
 
 
 class RefStore:
     """The references of one printer, re-read when the directory changes."""
 
     def __init__(self, printer: str) -> None:
+        self.printer = printer
         self.dir = refs_dir(printer)
         self._sig: tuple[tuple[str, int], ...] | None = None
         self._refs: list[Reference] = []
 
     def signature(self) -> tuple[tuple[str, int], ...]:
         try:
-            return tuple(sorted((p.name, p.stat().st_mtime_ns) for p in reference_files(self.dir)))
+            files = tuple(sorted((p.name, p.stat().st_mtime_ns) for p in reference_files(self.dir)))
+            files += tuple(sorted((j.name, _mtime_ns(j)) for j in (_sibling(p, ".jpg") for p in reference_files(self.dir))))  # a swapped picture reloads
+            return (*files, ("ledger", _mtime_ns(bed_refs.ledger_path(self.printer, self.dir))))  # a reset reloads
         except OSError:
             return ()
 
     def load(self) -> list[Reference]:
         sig = self.signature()
         if sig != self._sig:
-            loaded = [_load_reference(p) for p in reference_files(self.dir)]
-            self._sig, self._refs = sig, [r for r in loaded if r is not None]
+            try:
+                ledger = bed_refs.load_ledger(self.printer, self.dir)
+            except bed_refs.LedgerError as exc:  # fail closed: no reference is trusted while the ledger is unreadable
+                _log(f"no references for {self.printer}: {exc}")
+                self._sig, self._refs = sig, []
+                return self._refs
+            loaded = [_load_reference(p, ledger) for p in reference_files(self.dir)]
+            # a reference revoked by a reset is not judged against at all
+            self._sig, self._refs = sig, [r for r in loaded if r is not None and r.status != bed_refs.REVOKED]
         return self._refs
+
+
+def _mtime_ns(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
 
 
 def _sibling(meta_path: Path, ext: str) -> Path:
@@ -488,12 +515,18 @@ def _sibling(meta_path: Path, ext: str) -> Path:
     return meta_path.with_name(meta_path.name[: -len(".json")] + ext)
 
 
-def _load_reference(meta_path: Path) -> Reference | None:
+def _load_reference(meta_path: Path, ledger: bed_refs.Ledger) -> Reference | None:
     import cv2
 
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        image = decode_small(_sibling(meta_path, ".jpg").read_bytes())
+        jpeg = _sibling(meta_path, ".jpg").read_bytes()
+        image = decode_small(jpeg)
+        if not isinstance(meta.get("id"), str):  # a legacy record is identified by its picture
+            meta = {**meta, "id": bed_refs.reference_id(jpeg)}
+        verdict = bed_refs.assess(meta, ledger, bed_refs.LiveIdentity(ledger.printer))
+        if verdict.status == bed_refs.VALID and (swapped := bed_refs.picture_problem(meta, jpeg)):
+            verdict = replace(verdict, status=bed_refs.INVALID, reasons=(swapped,))  # the picture is not the validated one
         vol = cv2.imread(str(_sibling(meta_path, ".volume.png")), cv2.IMREAD_GRAYSCALE)
         surf = cv2.imread(str(_sibling(meta_path, ".surface.png")), cv2.IMREAD_GRAYSCALE)
         if vol is None or surf is None:
@@ -502,7 +535,8 @@ def _load_reference(meta_path: Path) -> Reference | None:
             raise ValueError(f"masks {vol.shape}/{surf.shape} do not match the frame {image.shape[:2]}")
         return Reference(str(meta["kind"]), None if meta.get("z") is None else float(meta["z"]),
                          float(meta.get("ts", 0)), str(meta.get("roi_source", "")), image, vol > 0, surf > 0,
-                         meta_path, _meta_light(meta), str(meta.get("plate") or bed_refs.DEFAULT_PLATE))
+                         meta_path, _meta_light(meta), str(meta.get("plate") or bed_refs.DEFAULT_PLATE),
+                         verdict.id, verdict.status, verdict.reasons, verdict.generation, meta)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         _log(f"skipping reference {meta_path}: {exc}")
         return None
@@ -637,7 +671,7 @@ def _vet_reference(v: Verdict, ref: Reference, ctx: bed_refs.JudgeContext | None
     if ctx is None:
         return v
     mismatch = bed_refs.light_differs(ref.light, ctx.light)
-    ref_info = bed_refs.describe(ref.ts, ref.light, ref.plate, ref.path, ctx)
+    ref_info = bed_refs.describe(ref.ts, ref.light, ref.plate, ref.path, ctx, ref.assessment, ref.z)
     info: dict[str, Any] = {"reference": ref_info, "reference_light_mismatch": mismatch}
     reason = v.reason
     if mismatch:
@@ -692,8 +726,59 @@ def _judge_objects(img: np.ndarray, ref: Reference, inner: np.ndarray, plate_inf
     return _under_light_change(plain, once(True), stats, in_view, th, printer)
 
 
+def distrust(ref: Reference, ctx: bed_refs.JudgeContext | None = None) -> str | None:
+    """Why a verdict must not stand on this reference (None: it may). Only a `valid` reference (bed_refs.assess:
+    validated picture, honest empty-bed provenance, not revoked), not older than the age limit and of the plate type
+    in use (`ctx`), taken in a KNOWN light can establish a clear bed, a plate or a missing one; the pixels of any other
+    are diagnostics, never a verdict."""
+    if ref.status != bed_refs.VALID:
+        return f"{ref.status}: {'; '.join(ref.reasons)}"
+    if ctx is not None:
+        age = bed_refs.age_days(ref.ts, ctx.now)
+        if age is not None and ctx.max_age_days is not None and age > ctx.max_age_days:
+            return f"{bed_refs.STALE}: {age:.0f} days old (limit {ctx.max_age_days:g})"
+        if ref.plate != ctx.plate:
+            return f"{bed_refs.INCOMPATIBLE}: taken with plate type {ref.plate}, the printer uses {ctx.plate}"
+    if ref.light == bed_refs.LIGHT_UNKNOWN:
+        return "unknown light: the light was never verified when it was taken"
+    return None
+
+
 def classify(img: np.ndarray, refs: list[Reference], z: float | None, printer: str,
              th: Thresholds = TH, match: ZMatch | None = None, ctx: bed_refs.JudgeContext | None = None) -> Verdict:
+    """The bed verdict of `img` against the references. Only trusted references (`distrust`) are judged against; where
+    only untrusted ones stand for this Z the answer is UNKNOWN with why and the command that takes a valid one, and
+    what their pixels would say stays in `info.provisional` as a diagnostic."""
+    match = match or ZMatch()
+    trusted = [r for r in refs if distrust(r, ctx) is None]
+    untrusted = [r for r in refs if distrust(r, ctx) is not None]
+    if not untrusted or any(match(r.z, z) for r in trusted):
+        return _classify(img, trusted, z, printer, th, match, ctx)
+    here = [r for r in untrusted if match(r.z, z)]
+    if not here:
+        return _classify(img, trusted, z, printer, th, match, ctx)
+    return _untrusted_here(img, here, z, printer, th, match, ctx)
+
+
+def _untrusted_here(img: np.ndarray, here: list[Reference], z: float | None, printer: str,
+                    th: Thresholds, match: ZMatch, ctx: bed_refs.JudgeContext | None) -> Verdict:
+    """UNKNOWN for a Z only untrusted references stand for; their pixels stay a diagnostic (`info.provisional`)."""
+    prov = _classify(img, here, z, printer, th, match, ctx)
+    ref = min(here, key=lambda r: (r.kind != "plate", abs((r.z or 0) - (z or 0)), -r.ts))
+    why = "; ".join(sorted({f"{r.path.name}: {distrust(r, ctx)}" for r in here}))
+    reason = (f"no trustworthy empty-bed reference at Z {_fz(z)} ({why}); a clear bed, the plate and a missing part "
+              f"are not judged against it: take a valid lit one with the bed clear: {bed_refs.fix_command(printer, z)} "
+              f"(or replace it with the best view and the light on: `{bed_refs.refresh_command(printer)}`)")
+    info = {"reference": bed_refs.describe(ref.ts, ref.light, ref.plate, ref.path,
+                                           ctx or bed_refs.JudgeContext(), ref.assessment, ref.z),
+            "provisional": {"bed": prov.bed, "plate": prov.plate, "reason": prov.reason, "diagnostic_only": True}}
+    return Verdict(UNKNOWN, UNKNOWN, reason, dict(prov.metrics), prov.changed, prov.roi, info)
+
+
+
+
+def _classify(img: np.ndarray, refs: list[Reference], z: float | None, printer: str,
+              th: Thresholds, match: ZMatch, ctx: bed_refs.JudgeContext | None) -> Verdict:
     import cv2
     import numpy as np
 
@@ -1276,8 +1361,8 @@ def capture_reference_best_view(device: Device, cfg: BedConfig, *, plate: bool, 
 
     def take(_: float | None) -> dict[str, Any]:
         return capture_reference(device, cfg, plate=plate, camera=camera, printer_fn=printer_fn, now=now,
-                                 before_frame=light.on,
-                                 light_state=lambda: bed_refs.light_state(light.report.to_dict()))
+                                 before_frame=light.on, light_check=light.report.to_dict,
+                                 provenance=bed_refs.provenance("operator-capture", "capture"))
 
     def view(z: float) -> float | None:
         return match.picker_view(z)
@@ -1319,17 +1404,66 @@ def capture_reference(device: Device, cfg: BedConfig, *, plate: bool, camera: An
                       printer_fn: Callable[[Device], tuple[str, float | None]] = read_printer,
                       now: float | None = None, frame: bytes | None = None,
                       frame_z: float | None = None, before_frame: Callable[[], object] | None = None,
-                      light_state: Callable[[], str] | None = None, assumed: str | None = None) -> dict[str, Any]:
+                      light_state: Callable[[], str] | None = None, assumed: str | None = None,
+                      light_check: Callable[[], Mapping[str, Any] | None] | None = None,
+                      provenance: Mapping[str, Any] | None = None, z_source: str | None = None,
+                      batch: str | None = None) -> dict[str, Any]:
     """Store the current camera frame (or `frame`, a saved JPEG of the empty bed taken at gcode
     Z `frame_z`, e.g. an earlier snapshot) as the printer's reference at that Z, for the printer's plate type
     (`watch.bed.plate`) and the light state of the frame (`light_state()` after `before_frame` ran; unknown
     for a saved frame). It replaces the reference of the same kind, plate type, light state and view.
     `before_frame` runs right before the camera is asked (the light), never for a saved frame. `assumed`: the
-    owner's reason when they vouch for an empty bed (`--assume-empty`), kept in the reference."""
-    from errors import UsageError
+    owner's reason when they vouch for an empty bed (`--assume-empty`), kept in the reference.
 
+    Schema 2 (bed_refs): the record also carries the printer and camera it was taken with, the picture's hash, the
+    settled Z, the light and its verification, the validation of the PICTURE (bed_refcheck: usable, not that the
+    bed is empty), the ledger generation and `batch`. `light_check()` returns the `LightReport.to_dict()` of the
+    capture: the light is recorded `on` only when the picture is lit AND the light was READ as on after the settle
+    (a command alone is `unknown`); without it `light_state()` is the caller's unverified word. `provenance`
+    (bed_refs.provenance) says who vouched the bed was empty: without it, or an `assumed` reason, the record is
+    `unvalidated` — nothing is ever inferred from the pixels. `z_source`: where Z came from (default: the printer
+    read after the settle; `from-file` for a saved frame, whose settled Z is unknown)."""
     now = time.time() if now is None else now
     z, jpeg = _reference_frame(device, camera, printer_fn, frame, frame_z, before_frame, cfg)
+    d = refs_dir(device.name)
+    d.mkdir(parents=True, exist_ok=True)
+    staged = prepare_reference(device, cfg, d, plate=plate, z=z, jpeg=jpeg, frame_z=frame_z, now=now,
+                               from_file=frame is not None,
+                               z_source=z_source or ("from-file" if frame is not None else "printer-read"),
+                               light_state=light_state, light_check=light_check, assumed=assumed,
+                               provenance=provenance, batch=batch)
+    with _flock(d / ".capture.lock"):  # two captures must not interleave their sibling files
+        return store_staged(d, staged)
+
+
+@dataclass(frozen=True)
+class Staged:
+    """A reference that passed every check of `prepare_reference` and is ready to be written (`store_staged`)."""
+
+    kind: str
+    z: float
+    jpeg: bytes
+    img: Any
+    volume: Any
+    surface: Any
+    source: str
+    match: ZMatch
+    now: float
+    tags: bed_refs.Tags
+    extras: dict[str, Any]
+
+
+def prepare_reference(device: Device, cfg: BedConfig, d: Path, *, plate: bool, z: float, jpeg: bytes,
+                      frame_z: float | None, now: float, from_file: bool, z_source: str,
+                      light_state: Callable[[], str] | None = None,
+                      light_check: Callable[[], Mapping[str, Any] | None] | None = None,
+                      assumed: str | None = None, provenance: Mapping[str, Any] | None = None,
+                      batch: str | None = None) -> Staged:
+    """Everything `capture_reference` checks before it writes: the bed is in the camera's view at `z`, the frame
+    decodes, the ledger is readable, the picture was not revoked; and the schema-2 record (picture validation,
+    light and its verification, provenance). Writes nothing: a multi-height capture prepares them ALL first."""
+    from errors import UsageError
+
     match = z_match(device, cfg)
     hidden = out_of_view(match, z, thresholds_for(cfg))
     if hidden is not None:  # a reference there would read every low part as a clear bed
@@ -1340,20 +1474,105 @@ def capture_reference(device: Device, cfg: BedConfig, *, plate: bool, camera: An
     try:
         img = decode_small(jpeg)
     except ValueError as exc:
-        raise UsageError(f"{'the --from frame' if frame is not None else 'the camera frame'} is unusable: {exc}",
+        raise UsageError(f"{'the --from frame' if from_file else 'the camera frame'} is unusable: {exc}",
                          command="printer bed") from exc
     volume, surface, source = build_masks(device, cfg, z, img.shape[:2])
-    kind = "plate" if plate else "noplate"
-    d = refs_dir(device.name)
-    d.mkdir(parents=True, exist_ok=True)
-    with _flock(d / ".capture.lock"):  # two captures must not interleave their sibling files
-        tags = bed_refs.Tags(bed_refs.LIGHT_UNKNOWN if light_state is None else light_state(), cfg.plate, assumed)
-        return _store_reference(d, kind, z, jpeg, img, volume, surface, source, match, now, tags)
+    tags, extras = _new_record(device, cfg, d, jpeg=jpeg, img=img, surface=surface, z=z, frame_z=frame_z, now=now,
+                               z_source=z_source, light_state=light_state, light_check=light_check, assumed=assumed,
+                               provenance=provenance, batch=batch)
+    return Staged("plate" if plate else "noplate", z, jpeg, img, volume, surface, source, match, now, tags, extras)
 
 
-def _drop_replaced(d: Path, kind: str, z: float, match: ZMatch, tags: bed_refs.Tags) -> None:
-    """Remove the stored reference a new one replaces: the same kind, plate type and light state at a Z the
-    new one stands for (ZMatch). References of another plate type or light state stay."""
+def store_staged(d: Path, st: Staged) -> dict[str, Any]:
+    """Write a prepared reference into `d` (the one it replaces is archived)."""
+    return _store_reference(d, st.kind, st.z, st.jpeg, st.img, st.volume, st.surface, st.source, st.match, st.now,
+                            st.tags, st.extras)
+
+
+def _camera_source(device: Device, cfg: BedConfig) -> str:
+    """Which camera the bed frames come from: `watch.bed.camera` when set, else the printer's `watch.vision.camera`."""
+    from printer_ops.camera import camera_spec
+
+    if cfg.camera is not None:
+        return f"bed:{cfg.camera}"
+    spec = camera_spec(device)
+    return f"{spec.kind}:{spec.snapshot or ''}"
+
+
+def camera_info(device: Device, cfg: BedConfig, jpeg: bytes) -> dict[str, Any]:
+    """The `camera` block of a record: a fingerprint of what the pixels are mapped with (the calibration, or the
+    `watch.bed.roi` polygon), where the calibration came from, and the camera's native image size."""
+    import hashlib
+
+    from vision_geometry import load_calibration
+
+    size = jpeg_size(jpeg)
+    cam = camera_model(device, cfg)
+    if cam is not None:
+        kind, basis = "cal", repr(cam)
+        source = "file" if load_calibration(device.name) is not None else "bundled"
+    elif cfg.roi is not None:
+        kind, basis, source = "roi", repr(cfg.roi), "roi"
+    else:
+        kind, basis, source = "none", "", "none"
+    basis += f"|{_camera_source(device, cfg)}"  # another camera of the same size is another camera
+    return {"fingerprint": f"{kind}:{hashlib.sha256(basis.encode()).hexdigest()[:16]}", "calibration": source,
+            "image_width": None if size is None else size[0], "image_height": None if size is None else size[1]}
+
+
+def live_identity(device: Device, cfg: BedConfig, jpeg: bytes | None = None, now: float | None = None) -> bed_refs.LiveIdentity:
+    """What the printer and camera are NOW, for `bed_refs.assess` (`jpeg`: a frame whose native size is the
+    camera's current one; None: the size is not checked)."""
+    info = camera_info(device, cfg, jpeg or b"")
+    size = None if info["image_width"] is None else (info["image_width"], info["image_height"])
+    return bed_refs.LiveIdentity(device.name, cfg.plate, info["fingerprint"], size, cfg.reference_max_age_days,
+                                 time.time() if now is None else now)
+
+
+def _new_record(device: Device, cfg: BedConfig, d: Path, *, jpeg: bytes, img: Any, surface: Any, z: float,
+                frame_z: float | None, now: float, z_source: str, light_state: Callable[[], str] | None,
+                light_check: Callable[[], Mapping[str, Any] | None] | None, assumed: str | None,
+                provenance: Mapping[str, Any] | None, batch: str | None) -> tuple[bed_refs.Tags, dict[str, Any]]:
+    """(the tags, the schema-2 keys) of a capture. The picture is validated (usable: plate in view, lit, not clipped);
+    that never says the bed is empty, only `provenance` does."""
+    import bed_refcheck
+    from errors import UsageError
+
+    cam = camera_model(device, cfg)
+    check = bed_refcheck.frame_validity(img, surface, None if cam is None else bed_in_view(cam, z))
+    lit = float(check.metrics.get("luma_p50", 0.0)) >= bed_refcheck.MIN_MEDIAN_LUMA
+    report = None if light_check is None else light_check()
+    if report is not None:
+        state, light_info = bed_refs.light_for_record(report, lit)
+    else:  # the caller's unverified word about the light
+        state = bed_refs.LIGHT_UNKNOWN if light_state is None else light_state()
+        light_info = {"commanded": None, "verified_on": None, "image_lit": lit, "unavailable": False}
+    if assumed:
+        given = provenance or {}
+        provenance = bed_refs.provenance("owner-assumed", str(given.get("method") or "capture"), why=assumed,
+                                         evidence=given.get("evidence"))
+    try:
+        ledger = bed_refs.load_ledger(device.name, d)
+    except bed_refs.LedgerError as exc:
+        raise UsageError(f"{device.name}: the reference ledger is unreadable ({exc})", command="printer bed",
+                         remediation=["Repair or remove ledger/ledger.json of the printer's reference directory."]) from exc
+    if bed_refs.reference_id(jpeg) in ledger.revoked:
+        raise UsageError(f"{device.name}: this exact picture was revoked by a reset", command="printer bed",
+                         remediation=["Capture a new frame of the empty bed instead of the revoked one."])
+    extras = bed_refs.build_record(
+        printer=device.name, printer_model=device.model, camera=camera_info(device, cfg, jpeg), jpeg=jpeg,
+        z_requested=frame_z, z_settled=None if z_source == "from-file" else z, z_source=z_source,
+        light_check=light_info, provenance=provenance,
+        validation=bed_refs.validation_record(check.ok, check.reasons, check.metrics, now),
+        generation=ledger.generation, batch=batch, now=now)
+    return bed_refs.Tags(state, cfg.plate, assumed), extras
+
+
+def _drop_replaced(d: Path, kind: str, z: float, match: ZMatch, tags: bed_refs.Tags, now: float) -> list[Path]:
+    """Archive the stored reference a new one replaces (never unlink it): the same kind, plate type and light state
+    at a Z the new one stands for (ZMatch). References of another plate type or light state stay. -> the archived
+    files (a failed multi-height publish puts them back)."""
+    archived: list[Path] = []
     for old in d.glob(f"{kind}-z*.json"):
         try:
             meta = json.loads(old.read_text(encoding="utf-8"))
@@ -1364,15 +1583,16 @@ def _drop_replaced(d: Path, kind: str, z: float, match: ZMatch, tags: bed_refs.T
                 and (meta.get("light") if meta.get("light") in bed_refs.LIGHT_STATES else bed_refs.LIGHT_UNKNOWN)
                 == tags.light)
         if same and match(oz, z):
-            for p in d.glob(old.stem + ".*"):
-                p.unlink(missing_ok=True)
+            archived += bed_refs.archive_reference_files(d, old.stem, why="replaced by a newer reference", now=now)
+    return archived
 
 
 def _store_reference(d: Path, kind: str, z: float, jpeg: bytes, img: Any, volume: Any, surface: Any, source: str,
-                     match: ZMatch, now: float, tags: bed_refs.Tags) -> dict[str, Any]:
+                     match: ZMatch, now: float, tags: bed_refs.Tags,
+                     extras: Mapping[str, Any] | None = None) -> dict[str, Any]:
     import cv2
 
-    _drop_replaced(d, kind, z, match, tags)
+    _drop_replaced(d, kind, z, match, tags, now)
     meta_path = d / f"{bed_refs.stem(kind, z, tags.plate, tags.light)}.json"
     _sibling(meta_path, ".jpg").write_bytes(jpeg)
     cv2.imwrite(str(_sibling(meta_path, ".volume.png")), volume.astype("uint8") * 255)
@@ -1382,8 +1602,21 @@ def _store_reference(d: Path, kind: str, z: float, jpeg: bytes, img: Any, volume
             "plate": tags.plate, "light": tags.light}
     if tags.assumed:
         meta["assumed_empty"] = tags.assumed
+    meta.update(extras or {})
     meta_path.write_text(json.dumps(meta, indent=1), encoding="utf-8")  # last: RefStore keys on the .json
     return {**meta, "path": str(_sibling(meta_path, ".jpg"))}
+
+
+def _listed_status(meta_path: Path, meta: dict[str, Any], ledger: bed_refs.Ledger | None,
+                   live: bed_refs.LiveIdentity) -> bed_refs.Assessment:
+    """The status shown for one stored record (`bed_refs.assess`); a legacy record is identified by its picture."""
+    if not isinstance(meta.get("id"), str):
+        with suppress(OSError):
+            meta = {**meta, "id": bed_refs.reference_id(_sibling(meta_path, ".jpg").read_bytes())}
+    if ledger is None:
+        return bed_refs.Assessment(bed_refs.UNVALIDATED, ("the ledger is unreadable: revocations are unknown",),
+                                   meta.get("id"), None)
+    return bed_refs.assess(meta, ledger, live)
 
 
 def list_references(printer: str, cfg: BedConfig | None = None, now: float | None = None) -> list[dict[str, Any]]:
@@ -1391,6 +1624,12 @@ def list_references(printer: str, cfg: BedConfig | None = None, now: float | Non
     `cfg.reference_max_age_days` when the config is given)."""
     now = time.time() if now is None else now
     max_days = None if cfg is None else cfg.reference_max_age_days
+    live = bed_refs.LiveIdentity(printer, None if cfg is None else cfg.plate, None, None, max_days, now)
+    try:
+        ledger: bed_refs.Ledger | None = bed_refs.load_ledger(printer, refs_dir(printer))
+    except bed_refs.LedgerError as exc:
+        _log(f"ledger of {printer} unreadable: {exc}")
+        ledger = None
     out = []
     for p in reference_files(refs_dir(printer)):
         try:
@@ -1402,9 +1641,13 @@ def list_references(printer: str, cfg: BedConfig | None = None, now: float | Non
             _log(f"skipping reference {p}: {exc}")
             continue
         age = bed_refs.age_days(float(meta.get("ts", 0)), now)
+        status = _listed_status(p, meta, ledger, live)
         out.append({**meta, "plate": str(meta.get("plate") or bed_refs.DEFAULT_PLATE), "light": _meta_light(meta),
                     "path": str(_sibling(p, ".jpg")), "age_days": None if age is None else round(age, 1),
-                    "stale": age is not None and max_days is not None and age > max_days})
+                    "stale": age is not None and max_days is not None and age > max_days,
+                    "id": status.id, "status": status.status, "reasons": list(status.reasons),
+                    "provenance": meta.get("provenance"), "generation": meta.get("generation"),
+                    "ledger_generation": status.generation})
     return out
 
 
@@ -1413,7 +1656,12 @@ def list_references(printer: str, cfg: BedConfig | None = None, now: float | Non
 USAGE = """3d printer bed check NAME [--expect empty|part] [--no-move] [--part-height MM] [--json]
 3d printer bed check NAME --assume-empty "WHY" [--assume-empty-ttl MIN] [--no-move] [--part-height MM] [--json]
 3d printer bed status NAME [--json] [--max-age S] [--best-view | --no-move] [--part-height MM]
-3d printer bed reference NAME [--capture [--best-view] [--no-plate] [--from FRAME.jpg --z Z]] [--json]
+3d printer bed reference NAME [--json]
+3d printer bed reference NAME --show [--id ID | --z Z] [--sheet [OUT.jpg]] [--json]
+3d printer bed reference NAME --check [--id ID | --z Z] [--confirm-empty "WHY"] [--json]
+3d printer bed reference NAME --reset (--id ID | --z Z[,Z..] | --all) [--plate P] [--light on|off] [--why TEXT] [--delete --yes] [--json]
+3d printer bed reference NAME --capture [--best-view] [--no-plate] [--from FRAME.jpg --z Z] [--json]
+3d printer bed reference NAME --capture --heights Z1,Z2,... [--no-plate] [--part-height MM] [--json]
 3d printer bed reference NAME --refresh [--assume-empty "WHY"] [--part-height MM] [--json]
 3d printer bed calibrate NAME [--z-from A --z-to B --z-step S] [--part-height MM] [--json]
 3d printer bed monitor NAME [--duration S]
@@ -1450,8 +1698,28 @@ USAGE = """3d printer bed check NAME [--expect empty|part] [--no-move] [--part-h
               --max-age S the `3d printer watch` monitor's last verdict is used when it was
               confirmed within S seconds at the same Z; otherwise one fresh frame is judged
               (a frozen camera, no new frame within 6 s, never reads as a clear bed).
-  reference   list the references; --capture takes one now (printer not printing, bed clear,
-              plate on); --capture --no-plate takes the bare-bed one (plate off), which makes
+  reference   list the references with their id, status (valid | unvalidated | invalid | incompatible |
+              stale | revoked), the reasons and whether the job watch may compare against them (the same
+              check the job watch makes). Only a `valid` reference taken in a known light establishes a
+              clear bed or a missing part: any other (a legacy record, an unverified light, a stale or
+              revoked one) gives `unknown` with the reason and the command that takes a valid one.
+              --show [--id ID | --z Z] prints the record (raw image path, Z requested and settled, light and
+              whether it was read on after the settle, captured time, validation pass/fail REASONS, hash,
+              provenance, ledger generation), writes an overlay of the plate on the raw image and, with
+              --sheet [OUT.jpg], a labelled contact sheet; local files only.
+              --check [--id ID | --z Z] validates the pixels of stored references (plate in view, lit, not
+              clipped) and records it, without moving or asking anything; exit 1 when one fails. It never
+              proves the bed was empty: --confirm-empty "WHY" (needs --id or --z) records YOUR word, as
+              provenance owner-assumed. A legacy reference never gets a verified light that way: for the
+              job watch capture a new one.
+              --reset (--id ID | --z Z[,Z..] | --all) [--plate P] [--light on|off] [--why TEXT] revokes ONLY the
+              selected references: the ledger generation goes up, a job watch in progress drops its cache on
+              the next reading and is BLIND until a new valid lit reference is captured; the files stay
+              (--delete --yes moves them to archive/; nothing is ever unlinked).
+              --capture takes one now (printer not printing, bed clear,
+              plate on); --capture --heights Z1,Z2,... takes one per toolhead Z in ONE trip of the bed (idle,
+              homed, writable printer; the light switched on once and READ back on at every height; every
+              picture validated; all or nothing; the bed and the light put back); --capture --no-plate takes the bare-bed one (plate off), which makes
               plate detection reliable. --from FRAME.jpg --z Z stores a saved frame of the
               empty bed taken at gcode Z instead of grabbing one. Stored in
               ~/.local/share/3d-cli/bed/NAME/. --best-view moves the bed (as `check`) to where
@@ -1574,6 +1842,18 @@ Examples:
   3d printer bed reference u1 --capture
   3d printer bed reference u1 --refresh                       # new reference after a confident clear check
   3d printer bed reference u1 --refresh --assume-empty "plate wiped and empty, I looked"
+  3d printer bed reference u1                                 # list: id, status (valid|unvalidated|invalid|incompatible|stale|revoked), job-watch use
+  3d printer bed reference u1 --json
+  3d printer bed reference u1 --show --id 3fa9c1d2e4b7        # the record, an overlay on the raw image (local files only)
+  3d printer bed reference u1 --show --z 200 --sheet          # a contact sheet of the references at Z 200
+  3d printer bed reference u1 --show --z 200 --sheet /tmp/u1-refs.jpg
+  3d printer bed reference u1 --check                         # validate the stored pictures (never decides the bed was empty)
+  3d printer bed reference u1 --check --id 3fa9c1d2e4b7 --confirm-empty "plate was bare, I looked"
+  3d printer bed reference u1 --reset --id 3fa9c1d2e4b7 --why "wrong plate"   # revoke one; files stay
+  3d printer bed reference u1 --reset --z 200,10 --plate default --light on
+  3d printer bed reference u1 --reset --all --delete --yes    # revoke all and move the files to archive/
+  3d printer bed reference u1 --capture --heights 10,100,200  # bed clear + plate on: one lit validated reference per Z, all or nothing
+  3d printer bed reference u1 --capture --heights 10,200 --no-plate --part-height 0
   3d printer bed calibrate k1se --part-height 40            # learn the plate's view per Z
   3d printer bed calibrate k1se --z-from 40 --z-to 200 --z-step 10 --json
   3d printer bed status u1
@@ -1589,8 +1869,11 @@ def _cmd_reference(args: argparse.Namespace, device: Device, cfg: BedConfig) -> 
         import bed_refresh
 
         return bed_refresh.cmd_refresh(args, device, cfg)
-    if not args.capture:
-        return _list_references_cmd(args, device, cfg)
+    import bed_reference_cli
+
+    handled = bed_reference_cli.dispatch(args, device, cfg)  # list / --show / --check / --reset / --capture --heights
+    if handled is not None:
+        return handled
     frame = None
     if args.from_file:
         path = Path(args.from_file).expanduser()
@@ -1619,14 +1902,16 @@ def _capture_lit(device: Device, cfg: BedConfig, *, plate: bool, frame: bytes | 
                  frame_z: float | None) -> dict[str, Any]:
     """`capture_reference`; a camera frame (not a saved one) is taken with the printer's light on."""
     if frame is not None:
-        return capture_reference(device, cfg, plate=plate, frame=frame, frame_z=frame_z)
+        return capture_reference(device, cfg, plate=plate, frame=frame, frame_z=frame_z,
+                                 provenance=bed_refs.provenance("operator-capture", "from-file"))
     from printer_ops import make_adapter
 
     light = LightSession(make_adapter(device, timeout=10.0), cfg.light, note="the reference frame",
                          blocked=write_block(device))
     with light:
         ref = capture_reference(device, cfg, plate=plate, frame_z=frame_z, before_frame=light.on,
-                                light_state=lambda: bed_refs.light_state(light.report.to_dict()))
+                                light_check=light.report.to_dict,
+                                provenance=bed_refs.provenance("operator-capture", "capture"))
     ref["light"] = light.report.to_dict()
     return ref
 
@@ -1635,22 +1920,6 @@ def _light_line(v: dict[str, Any]) -> str:
     """The `light:` line of a check / status / reference text ('' when the verdict has no light report)."""
     light = v.get("light")
     return f"\n  light: {light['text']}" if isinstance(light, dict) and light.get("text") else ""
-
-
-def _list_references_cmd(args: argparse.Namespace, device: Device, cfg: BedConfig) -> int:
-    refs = list_references(device.name, cfg)
-    if args.json:
-        print(json.dumps(refs, indent=1))
-    elif not refs:
-        print(f"no references for {device.name}; with the bed clear and the plate on: "
-              f"3d printer bed reference {device.name} --capture")
-    else:
-        for r in refs:
-            stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(r.get("ts", 0))))
-            age = "" if r["age_days"] is None else f", {r['age_days']:.0f} d old" + (" STALE" if r["stale"] else "")
-            print(f"{r['kind']:<8} Z {float(r['z']):6.1f}  {stamp}  plate {r['plate']}, light {r['light']}{age}  "
-                  f"{r['path']}  ROI: {r.get('roi_source')}")
-    return 0
 
 
 def _assume_line(c: dict[str, Any]) -> str:
@@ -1701,7 +1970,9 @@ def _cmd_status(args: argparse.Namespace, device: Device, cfg: BedConfig) -> int
 
 def _allowed_flags(args: argparse.Namespace) -> set[str]:
     """The options each subcommand takes (`reference` depends on its mode)."""
-    reference = {"json", "capture", "refresh"}
+    import bed_reference_cli
+
+    reference = {"json", "capture", "refresh"} | bed_reference_cli.mode_flags(args)
     if args.capture:
         reference |= {"no_plate", "from_file", "z", "best_view", "part_height"}
     if args.refresh:
@@ -1727,12 +1998,7 @@ def _validate_refresh(args: argparse.Namespace) -> None:
                          command="printer bed", remediation=['e.g. --assume-empty "why" --assume-empty-ttl 30'])
 
 
-def _validate_args(args: argparse.Namespace, rest: list[str]) -> None:
-    if rest:
-        from errors import UsageError
-
-        raise UsageError(f"unknown arguments for `printer bed {args.sub}`: {' '.join(rest)}", command="printer bed",
-                         remediation=["See `3d printer bed --help`."])
+def _refuse_stray_flags(args: argparse.Namespace) -> None:
     allowed = _allowed_flags(args)
     stray = [f"--{k.replace('_', '-')}" if k != "from_file" else "--from" for k, v in vars(args).items()
              if k not in {"sub", "name", "help"} | allowed and v is not None and v is not False]
@@ -1741,12 +2007,29 @@ def _validate_args(args: argparse.Namespace, rest: list[str]) -> None:
 
         raise UsageError(f"`printer bed {args.sub}` does not take {', '.join(stray)}", command="printer bed",
                          remediation=["See `3d printer bed --help`."])
+
+
+def _validate_args(args: argparse.Namespace, rest: list[str]) -> None:
+    if rest:
+        from errors import UsageError
+
+        raise UsageError(f"unknown arguments for `printer bed {args.sub}`: {' '.join(rest)}", command="printer bed",
+                         remediation=["See `3d printer bed --help`."])
+    if args.sub == "reference":
+        import bed_reference_cli
+
+        bed_reference_cli.validate_modes(args)  # before the stray flags: "--show and --reset contradict" beats "--reset"
+    _refuse_stray_flags(args)
     if args.best_view and args.no_move:
         from errors import UsageError
 
         raise UsageError("--best-view and --no-move contradict each other", command="printer bed",
                          remediation=["Pass one: --best-view moves the bed to the best inspection Z, --no-move never."])
     _validate_refresh(args)
+    if args.sub == "reference":
+        import bed_reference_cli
+
+        bed_reference_cli.validate(args)
     if args.part_height is not None and not (math.isfinite(args.part_height) and args.part_height >= 0):
         from errors import InvalidArgument
 
@@ -1758,6 +2041,7 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(USAGE)
         return 0 if argv else 1
+    import bed_reference_cli
     from printer_ops.devices import get_device
 
     ap = argparse.ArgumentParser(prog="3d printer bed", add_help=False)
@@ -1769,7 +2053,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--no-plate", action="store_true")
     ap.add_argument("--duration", type=float)
     ap.add_argument("--from", dest="from_file")
-    ap.add_argument("--z", type=float)
+    ap.add_argument("--z", type=bed_reference_cli.z_arg)
     ap.add_argument("--best-view", action="store_true")
     ap.add_argument("--no-move", action="store_true")
     ap.add_argument("--part-height", type=float)
@@ -1780,6 +2064,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--assume-empty", dest="assume_empty")
     ap.add_argument("--assume-empty-ttl", dest="assume_empty_ttl", type=float)
+    bed_reference_cli.add_arguments(ap)
     ap.add_argument("-h", "--help", action="store_true")
     args, rest = ap.parse_known_args(argv)
     if args.help:

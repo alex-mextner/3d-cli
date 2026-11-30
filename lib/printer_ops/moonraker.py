@@ -102,6 +102,7 @@ from printer_ops.base import (
     http_request_full,
     http_upload,
 )
+from printer_ops.cancel_guard import OwnerCancel, native_job_id, refuse_cancelling_script, require_owner_cancel
 from printer_ops.move_bounds import Limits
 
 if TYPE_CHECKING:
@@ -511,7 +512,7 @@ class MoonrakerAdapter(Adapter):
                 command="printer",
                 remediation=[
                     f"Check the printer now: 3d printer status {self.name}",
-                    f"Cancel if unintended: 3d printer cancel {self.name} --yes",
+                    f"Pause it (3d printer -n {self.name} pause) and ask the owner: only the owner's consent allows a cancel (3d printer cancel --help)",
                 ],
             )
         remote = self.list_files().get(remote_name)
@@ -575,8 +576,14 @@ class MoonrakerAdapter(Adapter):
         # Moonraker answers only after Klipper accepted the request: the HTTP 200 is the ack
         self._post("/printer/print/start?filename=" + quote(remote_name, safe=""))
 
-    def cancel(self) -> None:
+    def cancel(self, consent: OwnerCancel | None = None) -> None:
+        require_owner_cancel(consent, self.name, lambda: self.status().filename, self._running_history_job)
         self._post("/printer/print/cancel")
+
+    def _running_history_job(self) -> str | None:
+        """The history id of the job running now; an unreadable history answers None (a token that carries an id is
+        then refused: the cancel is the one write that must not guess)."""
+        return native_job_id(self, self.status().filename)
 
     def pause(self) -> None:
         self._post("/printer/print/pause")
@@ -585,6 +592,7 @@ class MoonrakerAdapter(Adapter):
         """Run G-code lines (newline-separated) through `/printer/gcode/script`. Moonraker
         answers when Klipper finished them (an `M400` at the end waits for the moves; a long
         STEPPER_BUZZ takes ~10 s), so the read timeout is at least `timeout`."""
+        refuse_cancelling_script(self.name, script)
         saved, self.timeout = self.timeout, max(self.timeout, timeout)
         try:
             self._post(self._script_path(script))
@@ -596,6 +604,7 @@ class MoonrakerAdapter(Adapter):
         return "/printer/gcode/script?script=" + quote(script, safe="")
 
     def gcode_request(self, script: str) -> str:
+        refuse_cancelling_script(self.name, script)
         return f"POST {self.base}{self._script_path(script)}"
 
     def catalog_requests(self) -> list[str]:
