@@ -27,6 +27,7 @@ np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 import bed_calibrate as C  # noqa: E402  (needs numpy + OpenCV)
 import bed_state as B  # noqa: E402
+from bed_trust import capture_trusted  # noqa: E402
 import bed_view as V  # noqa: E402
 
 SHAPE = (270, 480)
@@ -141,7 +142,7 @@ def roi_cfg(tex: Any, **kw: Any) -> pbed.BedConfig:
 def seeded_reference(tex: Any, dev: Device, cfg: pbed.BedConfig) -> None:
     """An empty-bed reference at Z0 (the plate fully in view): the seed of the calibration."""
     jpeg = cv2.imencode(".jpg", render(tex, Z0)[0])[1].tobytes()
-    B.capture_reference(dev, cfg, plate=True, frame=jpeg, frame_z=Z0, now=NOW)
+    capture_trusted(dev, cfg, plate=True, frame=jpeg, frame_z=Z0, now=NOW)
 
 
 def run(

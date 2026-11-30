@@ -126,7 +126,15 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        --expect empty|part); `reference NAME --capture [--best-view]`
                                        takes the empty-bed reference, `reference NAME --refresh
                                        [--assume-empty WHY]` replaces a stale one (confident clear
-                                       check, or your word)
+                                       check, or your word); `reference NAME` lists them with id/status
+                                       (valid|unvalidated|invalid|incompatible|stale|revoked) and
+                                       whether the job watch may use them; `--show [--id ID|--z Z]
+                                       [--sheet [OUT.jpg]]` shows the record, overlay and contact
+                                       sheet; `--check [--id ID|--z Z] [--confirm-empty WHY]` validates
+                                       the pixels; `--reset (--id ID|--z Z[,Z..]|--all) [--plate P]
+                                       [--light on|off] [--why TEXT] [--delete --yes]` revokes the
+                                       selected ones; `--capture --heights Z1,Z2,..` takes one lit,
+                                       validated reference per height in one trip, all or nothing
                                        `calibrate NAME [--z-from A --z-to B --z-step S]` learns the
                                        plate's visible share per Z (idle printer, bed moved in Z only);
                                        `check NAME --assume-empty WHY` records that you looked: the

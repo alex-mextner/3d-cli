@@ -603,8 +603,18 @@ def run_status(printer: str, *, move: str = "force", max_age: float | None = Non
     return verdict
 
 
+def reference_note(device: Any) -> str:
+    """One line saying which stored references the job watch's camera comparison will use for `device`, or that it
+    will be BLIND (no evidence either way) and the command that fixes it (bed_refs.job_watch_note; the preflight
+    `bed` line and the start of `printer watch --job` print it). Reads files only."""
+    import bed_refs
+
+    cfg = bed_config(device)
+    return bed_refs.job_watch_note(device.name, plate=cfg.plate, max_age_days=cfg.reference_max_age_days)
+
+
 __all__ = ["AUTO_VIEW_CLEARANCE", "AUTO_VIEW_FEED", "AUTO_VIEW_MIN", "AUTO_VIEW_SETTLE_S",
            "AUTO_VIEW_Z_FLOOR", "AUTO_VIEW_Z_TOP_MARGIN", "BED_DEPS", "BED_TOOL", "BED_VIEW_EVENT", "KINDS",
            "STATUS_MOVE_TIMEOUT_S", "STATUS_TIMEOUT_S", "AckConfig", "BedChild", "BedConfig", "Calibration",
-           "bed_config", "calibration_path", "clear_ack", "event_from", "read_calibration", "read_state", "refs_dir",
+           "bed_config", "calibration_path", "clear_ack", "event_from", "read_calibration", "read_state", "reference_note", "refs_dir",
            "run_status", "state_path", "status_argv", "transitions", "write_calibration", "write_state"]

@@ -29,6 +29,7 @@ from printer_ops.devices import Device
 np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 import bed_state as B  # noqa: E402  (needs numpy + OpenCV)
+from bed_trust import capture_trusted, trusted_reference  # noqa: E402
 
 DATA = Path(__file__).parent / "data" / "bed"
 K1_ROI = ((0.31, 0.48), (0.72, 0.27), (0.92, 0.55), (0.92, 0.97), (0.41, 0.97))
@@ -54,7 +55,7 @@ def u1_ref(kind: str = "plate", z: float = 200.0) -> B.Reference:
     cam = bundled_calibration("Snapmaker U1")
     vol, surf, _ = B.build_masks(device(), pbed.BedConfig(enabled=True), z, img.shape[:2])
     assert cam is not None and vol.any()
-    return B.Reference(kind, z, 0.0, "calibration", img, vol, surf, DATA / "u1_z200_clear_ref.jpg")
+    return trusted_reference(kind, z, 0.0, "calibration", img, vol, surf, DATA / "u1_z200_clear_ref.jpg")
 
 
 def u1_z10_ref() -> B.Reference:
@@ -62,7 +63,7 @@ def u1_z10_ref() -> B.Reference:
     its status text is burned in at the top left)."""
     img = frame("u1_z10_clear_ref.jpg")
     vol, surf, _ = B.build_masks(device(), pbed.BedConfig(enabled=True), 10.0, img.shape[:2])
-    return B.Reference("plate", 10.0, 0.0, "calibration", img, vol, surf, DATA / "u1_z10_clear_ref.jpg")
+    return trusted_reference("plate", 10.0, 0.0, "calibration", img, vol, surf, DATA / "u1_z10_clear_ref.jpg")
 
 
 def u1_match() -> B.ZMatch:
@@ -74,7 +75,7 @@ def u1_match() -> B.ZMatch:
 def k1_ref(kind: str = "plate", img: Any = None) -> B.Reference:
     img = frame("k1_z125_clear_ref.jpg") if img is None else img
     m = B.polygon_mask(K1_ROI, img.shape[:2])
-    return B.Reference(kind, 125.0, 0.0, "roi", img, m, m, DATA / "k1_z125_clear_ref.jpg")
+    return trusted_reference(kind, 125.0, 0.0, "roi", img, m, m, DATA / "k1_z125_clear_ref.jpg")
 
 
 @pytest.fixture(autouse=True)
@@ -125,7 +126,7 @@ def test_a_degenerate_roi_is_unknown_never_clear() -> None:
     """Review #303: a fat-fingered watch.bed.roi that erodes to nothing must not PASS the gate."""
     img = frame("k1_z125_clear_ref.jpg")
     m = B.polygon_mask(((0.5, 0.5), (0.51, 0.5), (0.5, 0.51)), img.shape[:2])
-    v = B.classify(img, [B.Reference("plate", 125.0, 0.0, "roi", img, m, m, DATA / "x.jpg")], 125.0, "k1se")
+    v = B.classify(img, [trusted_reference("plate", 125.0, 0.0, "roi", img, m, m, DATA / "x.jpg")], 125.0, "k1se")
     assert v.bed == "unknown" and "empty or tiny" in v.reason
 
 
@@ -136,13 +137,13 @@ def test_reference_from_a_saved_frame_needs_its_z_and_never_reads_the_printer(xd
         raise AssertionError("must not read the printer")
 
     raw = (DATA / "u1_z200_clear_ref.jpg").read_bytes()
-    ref = B.capture_reference(device(), pbed.BedConfig(enabled=True), plate=True, printer_fn=no_printer,
+    ref = capture_trusted(device(), pbed.BedConfig(enabled=True), plate=True, printer_fn=no_printer,
                               frame=raw, frame_z=199.7)
     assert ref["z"] == 199.7 and Path(ref["path"]).read_bytes() == raw
     v = B.classify(frame("u1_occupied_1400.jpg"), B.RefStore("u1").load(), 200.0, "u1")
     assert v.bed == "occupied"  # 0.3 mm from the PRINT_END park: within z_tol_mm
     with pytest.raises(UsageError, match="needs the Z"):
-        B.capture_reference(device(), pbed.BedConfig(enabled=True), plate=True, frame=raw)
+        capture_trusted(device(), pbed.BedConfig(enabled=True), plate=True, frame=raw)
 
 
 def test_plate_missing_with_only_the_with_plate_reference() -> None:
@@ -206,7 +207,7 @@ def test_no_reference_is_captured_where_the_bed_is_out_of_view(xdg: Path) -> Non
     from errors import UsageError
 
     with pytest.raises(UsageError, match="out of the camera's view at Z 275.0"):
-        B.capture_reference(device(), pbed.BedConfig(enabled=True), plate=True,
+        capture_trusted(device(), pbed.BedConfig(enabled=True), plate=True,
                             camera=FakeCamera("u1_z200_clear_ref.jpg"), printer_fn=lambda d: ("idle", 275.0))
     assert B.list_references("u1") == []
 
@@ -230,14 +231,14 @@ def test_u1_at_z_10_after_a_home_is_judged_against_the_z_10_reference() -> None:
 def test_a_bare_bed_reference_at_another_resolution_is_ignored() -> None:
     small = cv2.resize(frame("u1_z200_clear_ref.jpg"), (240, 135))
     m = np.ones(small.shape[:2], bool)
-    noplate = B.Reference("noplate", 200.0, 0.0, "roi", small, m, m, DATA / "x.jpg")
+    noplate = trusted_reference("noplate", 200.0, 0.0, "roi", small, m, m, DATA / "x.jpg")
     v = B.classify(frame("u1_z200_clear_1426.jpg"), [u1_ref(), noplate], 200.0, "u1")
     assert v.bed == "clear", v.reason
 
 
 def test_a_frame_equally_far_from_both_plate_references_leaves_the_plate_unknown() -> None:
     ref = u1_ref()
-    noplate = B.Reference("noplate", 200.0, 0.0, "calibration", ref.image, ref.volume, ref.surface, ref.path)
+    noplate = trusted_reference("noplate", 200.0, 0.0, "calibration", ref.image, ref.volume, ref.surface, ref.path)
     plate, why, _ = B._judge_plate(ref.image, ref, noplate, 200.0, B.TH)
     assert plate == "unknown" and "plate unclear" in why
 
@@ -504,11 +505,11 @@ def test_capture_then_one_shot_status(xdg: Path) -> None:
     dev = device()
     cfg = pbed.BedConfig(enabled=True)
     cam = FakeCamera("u1_z200_clear_ref.jpg")
-    ref = B.capture_reference(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0), now=1.0)
+    ref = capture_trusted(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0), now=1.0)
     assert ref["kind"] == "plate" and ref["z"] == 200.0 and "camera calibration" in ref["roi_source"]
-    assert Path(ref["path"]).name == "plate-z200.0.jpg" and Path(ref["path"]).is_file()
+    assert Path(ref["path"]).name == "plate-z200.0-on.jpg" and Path(ref["path"]).is_file()
     assert [r["kind"] for r in B.list_references("u1")] == ["plate"]
-    B.capture_reference(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.2), now=2.0)
+    capture_trusted(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.2), now=2.0)
     assert len(B.list_references("u1")) == 1  # one per kind and Z
 
     cam.show("u1_occupied_1400.jpg")
@@ -528,7 +529,7 @@ def test_capture_refused_while_printing(xdg: Path) -> None:
     from errors import UsageError
 
     with pytest.raises(UsageError, match="is printing"):
-        B.capture_reference(device(), pbed.BedConfig(enabled=True), plate=True, camera=FakeCamera("k1_z125_clear_ref.jpg"),
+        capture_trusted(device(), pbed.BedConfig(enabled=True), plate=True, camera=FakeCamera("k1_z125_clear_ref.jpg"),
                             printer_fn=lambda d: ("printing", 1.0))
 
 
@@ -539,7 +540,7 @@ def test_monitor_loop_occupied_then_removal_emits_events_and_acks(xdg: Path) -> 
     cfg = pbed.BedConfig(enabled=True, interval_s=0.2,
                          clear_ack=pbed.AckConfig(("STEPPER_BUZZ STEPPER=stepper_z",), 600.0, 10.0))
     cam = FakeCamera("u1_z200_clear_ref.jpg")
-    B.capture_reference(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
+    capture_trusted(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
     script = ["printing"] * 3 + ["complete"] * 20
     shown = (["u1_occupied_1351.jpg"] * 11  # the job's last polls, then the parts standing on the bed
              + ["u1_occupied_1400.jpg", "u1_z200_clear_1405.jpg", "u1_occupied_1351.jpg"]  # a hand at work
@@ -579,7 +580,7 @@ def test_no_ack_on_a_first_clear_without_parts_taken_off(xdg: Path) -> None:
     cfg = pbed.BedConfig(enabled=True, interval_s=0.2,
                          clear_ack=pbed.AckConfig(("STEPPER_BUZZ STEPPER=stepper_z",), 600.0, 10.0))
     cam = FakeCamera("u1_z200_clear_ref.jpg")
-    B.capture_reference(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
+    capture_trusted(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
     acks: list[Any] = []
 
     def ack_fn(d: Device, ack: Any, **kw: Any) -> tuple[bool, str]:
@@ -600,7 +601,7 @@ def test_a_second_monitor_of_the_same_printer_is_refused(xdg: Path) -> None:
     dev = device()
     cfg = pbed.BedConfig(enabled=True, interval_s=0.2)
     cam = FakeCamera("u1_z200_clear_ref.jpg")
-    B.capture_reference(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
+    capture_trusted(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
     inner: list[str] = []
 
     def printer_fn(d: Device) -> tuple[str, float | None]:
@@ -624,10 +625,10 @@ def test_an_undecodable_frame_is_a_clean_error(xdg: Path) -> None:
 
     dev, cfg = device(), pbed.BedConfig(enabled=True)
     with pytest.raises(UsageError, match="a finite number"):
-        B.capture_reference(dev, cfg, plate=True, frame=b"x", frame_z=float("nan"))
+        capture_trusted(dev, cfg, plate=True, frame=b"x", frame_z=float("nan"))
     with pytest.raises(UsageError, match="--from frame is unusable"):
-        B.capture_reference(dev, cfg, plate=True, frame=b"not a jpeg", frame_z=200.0)
-    B.capture_reference(dev, cfg, plate=True, camera=FakeCamera("u1_z200_clear_ref.jpg"),
+        capture_trusted(dev, cfg, plate=True, frame=b"not a jpeg", frame_z=200.0)
+    capture_trusted(dev, cfg, plate=True, camera=FakeCamera("u1_z200_clear_ref.jpg"),
                         printer_fn=lambda d: ("idle", 200.0))
     hits = iter(range(10))
     bad = SimpleNamespace(keepalive=lambda: False,
@@ -661,7 +662,7 @@ def test_monitor_restart_does_not_repeat_the_last_event(xdg: Path) -> None:
     dev = device()
     cfg = pbed.BedConfig(enabled=True, interval_s=0.2)
     cam = FakeCamera("u1_z200_clear_ref.jpg")
-    B.capture_reference(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
+    capture_trusted(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 200.0))
     for expected in (["bed_clear"], []):
         out, clock = _Lines(), SimClock()
         B.run_monitor(dev, cfg, duration=2.0, out=out, camera=cam, printer_fn=lambda d: ("idle", 200.0),
@@ -676,7 +677,7 @@ def test_monitor_warns_once_when_the_bed_cannot_be_judged_after_a_job(xdg: Path)
     dev = device(watch={"bed": {"enabled": True}})
     cfg = pbed.BedConfig(enabled=True, interval_s=0.2)
     cam = FakeCamera("u1_z200_clear_ref.jpg")
-    B.capture_reference(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 199.67))
+    capture_trusted(dev, cfg, plate=True, camera=cam, printer_fn=lambda d: ("idle", 199.67))
     script = [("printing", 50.0)] * 2 + [("complete", 275.0)] * 15
     polls = {"i": 0}
 
@@ -712,7 +713,7 @@ def test_monitor_judges_a_frozen_camera_once_at_start(xdg: Path) -> None:
     mark it current again: a frozen camera's verdict ages out of the start gate's --max-age."""
     dev = device()
     cfg = pbed.BedConfig(enabled=True, interval_s=0.2)
-    B.capture_reference(dev, cfg, plate=True, camera=FakeCamera("u1_z200_clear_ref.jpg"),
+    capture_trusted(dev, cfg, plate=True, camera=FakeCamera("u1_z200_clear_ref.jpg"),
                         printer_fn=lambda d: ("idle", 200.0))
     cam = FrozenCamera("u1_occupied_1351.jpg")
     out, clock = _Lines(), SimClock()

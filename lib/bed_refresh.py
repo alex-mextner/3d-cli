@@ -43,6 +43,21 @@ def _light_state_of(light: LightSession) -> Callable[[], str]:
     return lambda: R.light_state(light.report.to_dict())
 
 
+def _evidence(verdict: dict[str, Any]) -> dict[str, Any]:
+    """What backs `verified-clear`: the bed check's own verdict for this very frame (not an inference from pixels
+    by the reference code: a confident `clear` with the plate on, in a good view, with the light on)."""
+    keys = ("bed", "plate", "reason", "fraction", "source", "ts", "z", "frame", "raw_frame")
+    return {k: verdict.get(k) for k in keys if verdict.get(k) is not None}
+
+
+def _provenance(assume: str | None, verdict: dict[str, Any]) -> dict[str, Any]:
+    """The empty-bed provenance of a refresh: `verified-clear` (the verdict above), or, with `assume`, the owner's
+    word (bed_state.capture_reference makes it `owner-assumed` with WHY and keeps this method/evidence)."""
+    if assume is not None:
+        return {"method": "refresh", "evidence": _evidence(verdict)}
+    return R.provenance("verified-clear", "refresh", evidence=_evidence(verdict))
+
+
 def _auto_refusal(cfg: BedConfig, verdict: dict[str, Any]) -> str | None:
     """Why this verdict does not refresh the reference by itself, or None."""
     if verdict.get("source") != "camera now":
@@ -72,7 +87,9 @@ def auto_refresh(
             frame=frame,
             frame_z=float(verdict["z"]),
             now=now,
-            light_state=lambda: R.light_state(verdict.get("light")),
+            light_check=lambda: verdict.get("light"),
+            provenance=R.provenance("verified-clear", "refresh", evidence=_evidence(verdict)),
+            z_source="check-verdict",
         )
     except Exception as exc:  # noqa: BLE001 — a failed refresh never changes the verdict it came from
         return {"refreshed": False, "reason": f"{type(exc).__name__}: {exc}"}
@@ -127,7 +144,9 @@ def _take(
         frame=Path(str(v["raw_frame"])).read_bytes(),
         frame_z=float(v["z"]),
         now=now,
-        light_state=_light_state_of(light),
+        light_check=light.report.to_dict,
+        provenance=_provenance(assume, v),
+        z_source="check-verdict",
         assumed=assume,
     )
     R.journal_refresh(
