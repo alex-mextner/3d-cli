@@ -1043,6 +1043,19 @@ def test_settings_reject_bad_values(tmp_path: Path) -> None:
         watch_run.settings_for(dev, {})
 
 
+def test_settings_ignore_jobwatch_job_and_quality_keys(tmp_path: Path) -> None:
+    """`watch.job` / `watch.quality` belong to `3d printer jobwatch`: the generic watch/vision settings
+    must not reject them (a pause-only `job.on_fail` once killed both services) and must not read them."""
+    plain = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path, watch={"tg_fallback": True})
+    shared = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path,
+                            watch={"tg_fallback": True, "job": {"on_fail": "pause"}, "quality": False})
+    assert watch_run.settings_for(shared, {}) == watch_run.settings_for(plain, {})
+    bogus = devices.Device("u1", "moonraker", "h", 7125, None, tmp_path, watch={"job": {}, "bogus": 1})
+    with pytest.raises(InvalidArgument, match="bogus") as err:
+        watch_run.settings_for(bogus, {})
+    assert "job" in str(err.value).split("accepted:")[1]
+
+
 def test_parse_args_errors() -> None:
     with pytest.raises(UsageError):
         watch_run.parse_args([])
