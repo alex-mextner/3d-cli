@@ -64,9 +64,11 @@ if TYPE_CHECKING:
 # printer-devices.yaml `<name>.watch:` keys and their CLI flags.
 # `vision` belongs to `3d printer vision` (issue #150), which shares the same sinks; watch ignores it.
 # `bed` starts the bed monitor child (printer_ops/bed.py, issue #303).
+# `job` and `quality` belong to `3d printer jobwatch` (jobwatch_run.job_config / quality.py validate them); watch and
+# vision ignore them like `vision`, so a jobwatch policy in the shared config (`job: {on_fail: pause}`) cannot stop them.
 WATCH_KEYS = ("agent_fallback", "agent_ack_seconds", "tg_fallback", "message_cooldown_minutes", "pause_without_agent",
               "steer", "exec", "stdout", "min_severity", "stall_minutes", "heat_timeout_minutes", "milestones",
-              "dedup_minutes", "vision", "bed")
+              "dedup_minutes", "vision", "bed", "job", "quality")
 DEFAULT_AGENT_ACK_S = 90.0
 DEFAULT_MESSAGE_COOLDOWN_MIN = 10.0
 MAINTAIN_EVERY_S = 300.0   # how often the watcher prunes dead subscriptions (Dispatcher.maintain)
@@ -147,6 +149,7 @@ Config (printer-devices.yaml):
     host: 192.168.0.26
     watch: {steer: 01a12cd6, min_severity: info, stall_minutes: 20}   # tg_fallback is on unless false
     # also: agent_ack_seconds: 90, message_cooldown_minutes: 10, pause_without_agent: critical-only | off
+    # `job:` / `quality:` here belong to `3d printer jobwatch` (this command ignores them)
 
 Examples:
   3d printer watch u1 --duration 20
@@ -169,6 +172,22 @@ def _log(msg: str) -> None:
     print(f"watch: {msg}", file=sys.stderr, flush=True)
 
 
+def _flag_option(a: str, opts: dict[str, Any]) -> None:
+    """One value-less `--option` token of `parse_args`: records it, or rejects an unknown one."""
+    if a in _DEPRECATED_TG:
+        _log(f"{a} is deprecated: tg is now emergency-only (`watch.tg_fallback: true` in "
+             "printer-devices.yaml); treating it as that. Remove it from the unit's WATCH_ARGS.")
+        opts["--tg"] = True
+        opts["tokens"].append("--tg")   # --install-service keeps the fallback in WATCH_ARGS
+    elif a in _FLAGS:
+        opts[a] = True
+        if a not in ("--install-service", "--all"):
+            opts["tokens"].append(a)
+    else:
+        raise UsageError(f"unknown option {a} for `printer watch`", command="printer",
+                         remediation=["See `3d printer watch --help`."])
+
+
 def parse_args(argv: list[str]) -> tuple[list[str], dict[str, Any]]:
     """-> (printer names, options). opts["tokens"] keeps the option tokens in order (what
     --install-service forwards to the unit, minus --install-service/--all)."""
@@ -187,18 +206,8 @@ def parse_args(argv: list[str]) -> tuple[list[str], dict[str, Any]]:
             opts["tokens"] += [a, argv[i + 1]]
             i += 2
             continue
-        if a in _DEPRECATED_TG:
-            _log(f"{a} is deprecated: tg is now emergency-only (`watch.tg_fallback: true` in "
-                 "printer-devices.yaml); treating it as that. Remove it from the unit's WATCH_ARGS.")
-            opts["--tg"] = True
-            opts["tokens"].append("--tg")   # --install-service keeps the fallback in WATCH_ARGS
-        elif a in _FLAGS:
-            opts[a] = True
-            if a not in ("--install-service", "--all"):
-                opts["tokens"].append(a)
-        elif a.startswith("--"):
-            raise UsageError(f"unknown option {a} for `printer watch`", command="printer",
-                             remediation=["See `3d printer watch --help`."])
+        if a.startswith("--"):  # every flag, deprecated tg flag and unknown option starts with "--"
+            _flag_option(a, opts)
         else:
             names.append(a)
         i += 1
@@ -592,23 +601,25 @@ class CrealityStream(_Stream):
         ws = WebSocket.connect(self.device.host, self.device.ws_port or 9999, "/", timeout=10.0)
         try:
             self._connected()
-            d = self.k1
             while not self.stop.is_set():
                 msg = ws.recv(1.0)
                 if msg is not None:
-                    self.received()
-                    if "heart_beat" in msg:
-                        ws.send_text("ok")
-                    else:
-                        try:
-                            obj = json.loads(msg)
-                        except ValueError:
-                            obj = None
-                        if isinstance(obj, dict):
-                            self.emit(d.on_push(obj, self._wall()))
+                    self._on_message(ws, msg)
                 self.idle_checks()
         finally:
             ws.close()
+
+    def _on_message(self, ws: WebSocket, msg: str) -> None:
+        self.received()
+        if "heart_beat" in msg:
+            ws.send_text("ok")
+            return
+        try:
+            obj = json.loads(msg)
+        except ValueError:
+            obj = None
+        if isinstance(obj, dict):
+            self.emit(self.k1.on_push(obj, self._wall()))
 
 
 def stream_for(device: Device, submit: Callable[[Event], None], stop: threading.Event, heartbeat: Heartbeat,
@@ -643,11 +654,8 @@ def _bed_children(devices: list[Device], submit: Callable[[Event], None], stop: 
     return out
 
 
-def run(argv: list[str]) -> int:
-    if not argv or argv[0] in ("-h", "--help"):
-        print(USAGE)
-        return 0 if argv else 1
-    names, opts = parse_args(argv)
+def _select_devices(names: list[str], opts: dict[str, Any]) -> tuple[list[str], list[Device]]:
+    """The printer names (all configured ones for --all) and their devices."""
     from printer_ops.devices import get_device, load_devices
 
     if opts.get("--all"):
@@ -662,7 +670,45 @@ def run(argv: list[str]) -> int:
             remediation=["3d printer supervise install --all --plan   # what it would do",
                          "3d printer supervise install --all --yes    # templates, enable --now, linger",
                          "docs/commands/printer.md#always-on-supervision"])
-    devices = [get_device(n) for n in names]
+    return names, [get_device(n) for n in names]
+
+
+def _pump(stop: threading.Event, deadline: float | None, heartbeat: Heartbeat, dispatcher: Any,
+          next_maintain: float) -> None:
+    """Heartbeat + subscription upkeep every 15 s until `stop` is set or the --duration deadline passes."""
+    while not stop.is_set():
+        left = None if deadline is None else deadline - time.monotonic()
+        if left is not None and left <= 0:
+            break
+        stop.wait(min(15.0, left) if left is not None else 15.0)
+        heartbeat.write(dispatcher.stats(), dispatcher.last_event)
+        if time.monotonic() >= next_maintain:
+            next_maintain = time.monotonic() + MAINTAIN_EVERY_S
+            dispatcher.maintain()
+
+
+def _shutdown(stop: threading.Event, streams: list[_Stream], beds: list[BedChild], dispatcher: Any,
+              heartbeat: Heartbeat) -> None:
+    stop.set()
+    for st in streams:
+        st.join(5.0)
+    for b in beds:
+        b.close()
+    dispatcher.close()
+    heartbeat.write(dispatcher.stats(), dispatcher.last_event)
+
+
+def _log_watching(names: list[str], dispatcher: Any, heartbeat: Heartbeat, beds: list[BedChild]) -> None:
+    _log(f"watching {', '.join(names)} (sinks: {', '.join(dispatcher.routes)}; heartbeat {heartbeat.path}"
+         + (f"; bed monitor: {', '.join(b.printer for b in beds)}" if beds else "") + ")")
+
+
+def run(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0 if argv else 1
+    names, opts = parse_args(argv)
+    names, devices = _select_devices(names, opts)
     settings = {d.name: settings_for(d, opts) for d in devices}
     from printer_ops.bed import bed_config
 
@@ -691,29 +737,14 @@ def run(argv: list[str]) -> int:
     for st in streams:
         st.start()
     beds = _bed_children(devices, dispatcher.submit, stop, heartbeat)
-    _log(f"watching {', '.join(names)} (sinks: {', '.join(dispatcher.routes)}; heartbeat {heartbeat.path}"
-         + (f"; bed monitor: {', '.join(b.printer for b in beds)}" if beds else "") + ")")
+    _log_watching(names, dispatcher, heartbeat, beds)
     deadline = time.monotonic() + duration if duration is not None else None
     try:
-        while not stop.is_set():
-            left = None if deadline is None else deadline - time.monotonic()
-            if left is not None and left <= 0:
-                break
-            stop.wait(min(15.0, left) if left is not None else 15.0)
-            heartbeat.write(dispatcher.stats(), dispatcher.last_event)
-            if time.monotonic() >= next_maintain:
-                next_maintain = time.monotonic() + MAINTAIN_EVERY_S
-                dispatcher.maintain()
+        _pump(stop, deadline, heartbeat, dispatcher, next_maintain)
     except KeyboardInterrupt:
         pass
     finally:
-        stop.set()
-        for st in streams:
-            st.join(5.0)
-        for b in beds:
-            b.close()
-        dispatcher.close()
-        heartbeat.write(dispatcher.stats(), dispatcher.last_event)
+        _shutdown(stop, streams, beds, dispatcher, heartbeat)
     return 0
 
 

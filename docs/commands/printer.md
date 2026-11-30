@@ -632,6 +632,9 @@ u1:
     dedup_minutes: 10
 ```
 
+`watch.job` and `watch.quality` in the same block are `3d printer jobwatch`'s settings (e.g. `job: {on_fail: pause}`);
+`watch` and `vision` accept and ignore them, so a jobwatch policy never stops the always-on units.
+
 Heartbeat: `~/.local/state/3d-cli/watch/<names>.json` (`--heartbeat` overrides), rewritten
 every 15 s with each printer's connection, state, last-message age, last event and the
 per-sink delivered/failed/suppressed counters. Per printer it also has `last_poll_ok` (epoch of the last data
