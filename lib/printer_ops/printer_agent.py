@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any
 
 from errors import ThreeDError, UsageError
+from printer_ops.agent_policy import OWNER_CANCEL_POLICY
 from printer_ops.subscriptions import (
     DeliveryState,
     Registry,
@@ -178,7 +179,8 @@ For every alert message you get (the first one is below, later ones arrive while
    per incident: alerts of the same or lower severity within 10 minutes of your message get no
    new message (note them for yourself); only an escalation or a material change gets one short
    follow-up. False alarm: do not message the user; one line for yourself is enough.
-4. Never pause, cancel, or send G-code or any command to the printer without the user's
+4. {cancel_policy}
+   Never pause or send G-code or any command to the printer without the user's
    explicit ok. ONE exception (policy D5), for serious faults: the wrong material loaded, a
    wrong or dangerous temperature, carbon-fibre (CF) filament on a brass nozzle. Then pause the
    print with `3d printer pause {printer} --yes` if `3d printer --help` lists that command
@@ -405,7 +407,8 @@ class PrinterAgents:
         d = agent_dir(printer)
         d.mkdir(parents=True, exist_ok=True)
         role = d / "role.md"
-        role.write_text(ROLE.format(printer=printer, events=d / "events.jsonl", fresh=fresh_frame_hint(printer))
+        role.write_text(ROLE.format(printer=printer, events=d / "events.jsonl", fresh=fresh_frame_hint(printer),
+                                    cancel_policy=OWNER_CANCEL_POLICY)
                         + config_note(Path.cwd()), encoding="utf-8")
         frames = [f"@{f}" for f in dict.fromkeys(f for e in events for f in frames_of(e)) if Path(f).is_file()]
         env = [x for k in _PASS_ENV if os.environ.get(k) for x in ("-e", f"{k}={os.environ[k]}")]

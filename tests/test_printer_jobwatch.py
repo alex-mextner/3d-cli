@@ -141,24 +141,26 @@ def would_run(out: str) -> list[list[str]]:
 HEALTHY = [at(0, "empty.jpg", 1), at(20, "part.jpg", 3), at(300, "part.jpg", 30)]
 
 
-def test_a_detached_part_cancels_the_job_keeps_the_evidence_and_rings_the_owner(
+def test_a_detached_part_pauses_the_job_keeps_the_evidence_and_rings_the_owner(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     steps = [*HEALTHY[:2], at(200, "empty.jpg", 20)]
     code, out, outcomes = watch(tmp_path, steps, "--tg-dry-run", capsys=capsys)
     assert code == 3
     (o,) = outcomes
-    assert o["action"] == "cancel" and o["findings"][0]["kind"] == "part_gone"
+    assert o["action"] == "pause" and o["findings"][0]["kind"] == "part_gone"
     steps_ok = {s["name"]: s for s in o["steps"]}
     assert (
-        steps_ok["cancel"]["ok"]
-        and "the printer is now cancelled" in steps_ok["cancel"]["detail"]
+        steps_ok["pause"]["ok"]
+        and "the printer is now paused" in steps_ok["pause"]["detail"]
     )
+    assert "cancel" not in steps_ok  # monitoring never cancels (Refs #789)
     # the phone: the call FIRST, then the text with the frame that showed it
     cmds = would_run(out)
     assert (
         cmds[0][:5] == ["tg", "call", "me", "--say", cmds[0][4]]
-        and "ОТМЕНЕНА" in cmds[0][4]
+        and "ПАУЗЕ" in cmds[0][4]
+        and "ОТМЕНЕН" not in cmds[0][4]
     )
     assert cmds[1][:3] == ["tg", "--tag", "problem"] and "--photo" in cmds[1]
     # the evidence folder
@@ -267,8 +269,8 @@ def test_dry_run_sends_nothing_and_still_says_what_it_would_do(
     steps = [*HEALTHY[:2], at(200, "empty.jpg", 20)]
     code, out, outcomes = watch(tmp_path, steps, "--dry-run", capsys=capsys)
     assert code == 3
-    (cancel,) = [s for s in outcomes[0]["steps"] if s["name"] == "cancel"]
-    assert cancel["detail"].startswith("dry run: would send cancel")
+    (pause,) = [s for s in outcomes[0]["steps"] if s["name"] == "pause"]
+    assert pause["detail"].startswith("dry run: would send pause")
     assert len(would_run(out)) == 2
 
 
@@ -282,12 +284,61 @@ def test_a_firmware_runout_pauses_without_a_camera_finding(
     assert outcomes[0]["findings"][0]["kind"] == "signal_filament"
 
 
-def test_the_printers_own_noodle_verdict_cancels_in_the_first_layers(
+def test_the_printers_own_noodle_verdict_pauses_even_in_the_first_layers(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     steps = [at(0, "empty.jpg", 1), at(20, "empty.jpg", 2, noodles=[["noodle", 0.91]])]
     code, _, outcomes = watch(tmp_path, steps, "--tg-dry-run", capsys=capsys)
-    assert code == 3 and outcomes[0]["action"] == "cancel"
+    assert code == 3 and outcomes[0]["action"] == "pause"
+    assert all(s["name"] != "cancel" for s in outcomes[0]["steps"])
+
+
+def test_a_heater_loss_pauses_and_never_cancels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ev = {"kind": "heater", "severity": "critical", "text": "heater lost on the nozzle"}
+    steps = [at(0, "empty.jpg", 1), at(20, "empty.jpg", 2, events=[ev])]
+    code, _, outcomes = watch(tmp_path, steps, "--tg-dry-run", capsys=capsys)
+    assert code == 3 and outcomes[0]["action"] == "pause"
+    assert outcomes[0]["findings"][0]["kind"] == "signal_heater"
+    assert all(s["name"] != "cancel" for s in outcomes[0]["steps"])
+
+
+def test_spaghetti_in_the_first_layers_pauses_and_never_cancels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    steps = [
+        at(0, "empty.jpg", 1),
+        at(20, "part.jpg", 3),
+        at(200, "spaghetti.jpg", 3),
+        at(300, "spaghetti.jpg", 3),
+    ]
+    code, _, outcomes = watch(tmp_path, steps, "--tg-dry-run", capsys=capsys)
+    assert code == 3 and outcomes[0]["action"] == "pause"
+    assert all(s["name"] != "cancel" for s in outcomes[0]["steps"])
+
+
+def test_a_part_gone_on_the_first_layers_pauses_and_never_cancels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    steps = [at(0, "empty.jpg", 1), at(20, "part.jpg", 3), at(200, "empty.jpg", 3)]
+    code, _, outcomes = watch(tmp_path, steps, "--tg-dry-run", capsys=capsys)
+    assert code == 3 and outcomes[0]["action"] == "pause"
+    assert outcomes[0]["findings"][0]["kind"] == "part_gone"
+    assert all(s["name"] != "cancel" for s in outcomes[0]["steps"])
+
+
+def test_a_legacy_config_on_fail_cancel_still_pauses(
+    xdg: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (xdg / "config" / "3d-cli" / "printer-devices.yaml").write_text(
+        DEVICES.replace("  watch:\n", "  watch:\n    job: {on_fail: cancel}\n", 1),
+        encoding="utf-8",
+    )
+    steps = [*HEALTHY[:2], at(200, "empty.jpg", 20)]
+    code, _, outcomes = watch(tmp_path, steps, "--tg-dry-run", capsys=capsys)
+    assert code == 3 and outcomes[0]["action"] == "pause"
+    assert all(s["name"] != "cancel" for s in outcomes[0]["steps"])
 
 
 def test_without_yes_a_real_watch_is_refused_but_a_fixture_is_not(
@@ -397,7 +448,7 @@ def test_a_healthy_part_stays_present_over_30_layers_of_drift(
     assert (run_dir / "track.json").is_file()  # the chain: the last healthy transform
 
 
-def test_a_detached_part_at_layer_30_is_gone_and_cancels_through_the_drift(
+def test_a_detached_part_at_layer_30_is_gone_and_pauses_through_the_drift(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     steps = [
@@ -407,7 +458,7 @@ def test_a_detached_part_at_layer_30_is_gone_and_cancels_through_the_drift(
     code, _, outcomes = drift_watch(tmp_path, steps, capsys)
     assert code == 3
     (o,) = outcomes
-    assert o["action"] == "cancel" and o["findings"][0]["kind"] == J.PART_GONE
+    assert o["action"] == "pause" and o["findings"][0]["kind"] == J.PART_GONE
     assert o["findings"][0]["data"]["layer"] == 30  # after two readings, never one
 
 
@@ -510,17 +561,14 @@ def test_blind_is_never_gone() -> None:
 
 
 def test_decide_policy() -> None:
-    cfg = J.JobConfig()
     gone = J.Finding(J.PART_GONE, True, "x")
     spag = J.Finding(J.SPAGHETTI, True, "x")
     runout = J.Finding("signal_filament", True, "x")
     warn = J.Finding(J.PART_MOVED, False, "x")
-    assert J.decide([warn], 10, cfg) == "alert"
-    assert J.decide([gone], 50, cfg) == "cancel"
-    assert J.decide([spag], 2, cfg) == "cancel" and J.decide([spag], 50, cfg) == "pause"
-    assert J.decide([runout], 1, cfg) == "pause"
-    assert J.decide([runout], 1, J.JobConfig(on_fail="cancel")) == "cancel"
-    assert J.decide([gone], 1, J.JobConfig(on_fail="pause")) == "pause"
+    assert J.decide([warn]) == "alert"
+    assert J.decide([gone]) == "pause"  # monitoring never cancels (Refs #789)
+    assert J.decide([spag]) == "pause"
+    assert J.decide([runout]) == "pause"
 
 
 def test_checkpoints_parse_and_fire_once() -> None:
@@ -589,31 +637,31 @@ def responder(adapter: MoonrakerAdapter, tmp_path: Path, **kw: Any) -> A.Respond
     )
 
 
-def test_cancel_goes_to_the_fake_moonraker_once_and_is_verified(tmp_path: Path) -> None:
+def test_pause_goes_to_the_fake_moonraker_once_and_is_verified(tmp_path: Path) -> None:
     m = moon()
     with m.serve():
         adapter = MoonrakerAdapter("u1", "127.0.0.1", m.port)
         r = responder(adapter, tmp_path)
-        assert r.bound == A.Bound("u1", "part.gcode", "000042")
+        assert r.bound == A.Bound("u1", "part.gcode", "000042", True)
         o = r.respond(
-            "cancel",
+            "pause",
             [J.Finding(J.PART_GONE, True, "gone")],
             layer=20,
             files={},
             extra={},
         )
         again = r.respond(
-            "cancel",
+            "pause",
             [J.Finding(J.PART_GONE, True, "gone")],
             layer=20,
             files={},
             extra={},
         )
     assert [w.path for w in m.writes()] == [
-        "/printer/print/cancel"
-    ]  # PAUSE/CANCEL only, and once
-    assert {s.name: s.ok for s in o.steps}["cancel"] is True
-    assert [s for s in again.steps if s.name == "cancel"][
+        "/printer/print/pause"
+    ]  # PAUSE only, and once
+    assert {s.name: s.ok for s in o.steps}["pause"] is True
+    assert [s for s in again.steps if s.name == "pause"][
         0
     ].detail == "already acted on this job"
 
@@ -627,7 +675,7 @@ def test_another_job_or_an_idle_printer_is_never_stopped(tmp_path: Path) -> None
             "other.gcode"  # someone started another job meanwhile
         )
         o = r.respond(
-            "cancel",
+            "pause",
             [J.Finding(J.PART_GONE, True, "gone")],
             layer=2,
             files={},
@@ -644,7 +692,7 @@ def test_another_job_or_an_idle_printer_is_never_stopped(tmp_path: Path) -> None
             echo=lambda s: None,
             evidence_fn=lambda p, j, d: "fake",
         ).respond(
-            "cancel",
+            "pause",
             [J.Finding(J.PART_GONE, True, "gone")],
             layer=2,
             files={},
@@ -653,9 +701,9 @@ def test_another_job_or_an_idle_printer_is_never_stopped(tmp_path: Path) -> None
     assert m.writes() == []
     assert (
         "not the watched part.gcode"
-        in [s for s in o.steps if s.name == "cancel"][0].detail
+        in [s for s in o.steps if s.name == "pause"][0].detail
     )
-    assert "no job to cancel" in [s for s in o2.steps if s.name == "cancel"][0].detail
+    assert "no job to pause" in [s for s in o2.steps if s.name == "pause"][0].detail
 
 
 def test_pause_of_an_already_paused_job_sends_nothing(tmp_path: Path) -> None:
@@ -706,7 +754,7 @@ def test_the_real_tg_runs_only_through_the_injected_runner(tmp_path: Path) -> No
             evidence_fn=lambda p, j, d: "fake",
         )
         r.respond(
-            "cancel",
+            "pause",
             [J.Finding(J.PART_GONE, True, "gone")],
             layer=2,
             files={},

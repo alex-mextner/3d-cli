@@ -1156,7 +1156,9 @@ def test_the_cooldown_setting_is_validated_and_defaults_to_ten_minutes(
 def test_the_agents_role_and_the_subscriber_footer_ask_for_one_message_per_incident(
     xdg: Path,
 ) -> None:
-    role = printer_agent.ROLE.format(printer="u1", events="e", fresh="f")
+    role = printer_agent.ROLE.format(
+        printer="u1", events="e", fresh="f", cancel_policy="p"
+    )
     assert (
         "AT MOST ONE tg message" in role and "10 minutes" in role and "5 lines" in role
     )

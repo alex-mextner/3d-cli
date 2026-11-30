@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any
 
 from errors import InvalidArgument, ThreeDError, UsageError
+from printer_ops.agent_policy import policy_lines
 from printer_ops.watch import INFO, SEVERITIES, WARNING, Event, severity_rank
 from printer_ops.watch_sinks import Admission, Dispatcher, OmpLive, Runner, Sink
 
@@ -758,7 +759,7 @@ def alert_text(events: list[Event], header: str, footer: list[str]) -> str:
                   "  data: " + _data_line(e)]
     if all(severity_rank(e.severity) < severity_rank(WARNING) for e in events):
         return "\n".join([*lines, "Info only (no failure reported): nothing to judge, do not message the user.",
-                           *footer])
+                           *policy_lines(), *footer])
     fresh = "; ".join(f"{p}: {fresh_frame_hint(p)}" for p in printers)
     status = "; ".join(f"`3d printer status {p}`" for p in printers)
     lines += [
@@ -772,6 +773,7 @@ def alert_text(events: list[Event], header: str, footer: list[str]) -> str:
         "within 10 minutes of your message get no new message (note them for yourself); only an escalation or a "
         "material change gets one short follow-up. False alarm: do not message the user.",
         "4. Never pause, cancel or send G-code without the user's explicit ok.",
+        *policy_lines(),
         *footer,
     ]
     return "\n".join(lines)
@@ -832,6 +834,7 @@ def bed_free_message(event: Event, sub: Subscription) -> str:
         f"`tg --photo FRAME \"{event.printer}: <стол свободен / что на столе>, <что советуешь>\"`.",
         f"3. Never move the bed, start or cancel a job without the user's explicit ok. "
         f"Next check on demand: `3d printer bed status {event.printer}`.",
+        *policy_lines(),
         # the publish offer (issue #579): only when the library knows the print and the mode is not `off`
         *offer.agent_lines(event.printer),
     ])

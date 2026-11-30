@@ -7,9 +7,11 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
+from cli.env import find_openscad, openscad_display_prefix
 from cli.registry import discover
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -89,8 +91,39 @@ def test_params_cube() -> None:
     assert '"width"' in r.stdout
 
 
+def _openscad_png_export_works() -> bool:
+    """True when OpenSCAD itself can write a PNG here (it needs a GL context or xvfb-run).
+
+    A headless host without either exits 1 ("Can't create OffscreenView") and leaves a 0-byte
+    file; that is an absent capability, like an absent tool, not a `3d render` regression, so
+    the render smoke skips there. The probe calls OpenSCAD directly: `3d render` is never in it."""
+    openscad = find_openscad()
+    if openscad is None:
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        png = os.path.join(tmp, "probe.png")
+        try:
+            done = subprocess.run(
+                [
+                    *openscad_display_prefix(),
+                    openscad,
+                    "--imgsize=64,64",
+                    "-o",
+                    png,
+                    _CUBE,
+                ],
+                capture_output=True,
+                timeout=120,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0 and os.path.isfile(png) and os.path.getsize(png) > 0
+
+
 @pytest.mark.skipif(not _have_openscad(), reason="OpenSCAD not installed")
 def test_render_view_cube(tmp_path: object) -> None:
+    if not _openscad_png_export_works():  # at run time, not at collection: --collect-only must not start OpenSCAD
+        pytest.skip("OpenSCAD cannot export a PNG here (no GL context, no xvfb-run)")
     out = os.path.join(str(tmp_path), "v.png")  # type: ignore[arg-type]
     r = _run(["render", _CUBE, "--view", "left", "-o", out])
     assert r.returncode == 0, r.stderr

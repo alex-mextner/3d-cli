@@ -48,7 +48,8 @@ MACRO_USAGE = """3d printer -n NAME macro <list|run> ...
                           printer does not define as macros, names the printer does not define.
                           --yes: needed for a macro outside the printer's trusted_macros and for dangerous
                           ones (FIRMWARE_RESTART, RESTART, SAVE_CONFIG, ...). Motion/heating/unknown macros
-                          need an idle printer; PAUSE/RESUME/CANCEL_PRINT-style ones do not.
+                          need an idle printer; PAUSE/RESUME-style ones do not. CANCEL_PRINT (and any cancelling
+                          line) is REFUSED: a cancel is the owner's `3d printer cancel` (see `3d printer --help`).
                           --dry-run: checks everything (reads only), prints the request, sends nothing.
 
 Examples:
@@ -215,7 +216,7 @@ def execute(
                 f"{device.name} is {st.state} [{st.raw_state}]: {what} is {verdict.kind} and needs an idle printer",
                 command="printer",
                 remediation=[
-                    "Wait for the job to end; pause/resume/cancel style macros (PAUSE, RESUME, CANCEL_PRINT) "
+                    "Wait for the job to end; pause/resume style macros (PAUSE, RESUME) "
                     "are allowed while it runs."
                 ],
             )

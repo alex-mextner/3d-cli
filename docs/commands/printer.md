@@ -2,8 +2,8 @@
 
 `3d printer` talks to the physical printers of the fleet registry
 [`fleet/printers.yaml`](../../fleet/printers.yaml) and of `printer-devices.yaml`: it reads their
-state, stores G-code on them, starts an uploaded file after an explicit `--yes`, and cancels
-a job. `3d printers` (plural) is a different command: it lists printer **models** and their
+state, stores G-code on them, starts an uploaded file after an explicit `--yes`, and (on the owner's
+say-so only, see [Cancelling](#cancelling-a-print)) cancels a job. `3d printers` (plural) is a different command: it lists printer **models** and their
 build volumes; `3d printer` is about the machines themselves. For everything about one machine on
 one screen — model spec, address and settings, the web UIs that answer (Fluidd/Mainsail/Moonraker),
 live status, job queue and job history — use [`3d printers show NAME`](printers.md#show-name)
@@ -21,7 +21,7 @@ Epic: [#90](https://github.com/alex-mextner/3d-cli/issues/90).
                      [--colour-delta-e N] [--fix-colour [--fix-max-delta-e N]]
 3d printer slot set NAME T<n> --material M --color #RRGGBB [--brand B] [--sub-type S] [--dry-run] [--force-official] [--secs S] [--json]
 3d printer slot show NAME [--secs S] [--json]
-3d printer cancel NAME --yes
+3d printer cancel NAME --yes --confirm-printer NAME --confirm-job FILE.gcode   # the OWNER's cancel, see below
 3d printer evidence NAME [--job ID | --last] [--out DIR] [--gcode FILE.gcode] [--note TEXT] [--klippy-log FILE] [--job-file FILE]
 3d printer guard NAME --job-id ID --yes [--interval S] [--evidence DIR]
 3d printer guard NAME --job-id ID --dry-run
@@ -55,7 +55,7 @@ Epic: [#90](https://github.com/alex-mextner/3d-cli/issues/90).
 | `status NAME` | State, current file and progress, temperatures, and (U1) what each head holds. |
 | `upload NAME FILE` | Store the file on the printer and verify its size there. Never starts a print. A FILE without its preview thumbnails gets them first, in place (old and new SHA-256 printed; see [`3d gcode-thumbnails`](gcode-thumbnails.md#layers-a-thumbnail-cannot-be-missing)). |
 | `start NAME FILE --yes` | Start a file that was uploaded before. Runs [`3d print-preflight`](print-preflight.md) first. Adds missing thumbnails to FILE in place like `upload`; the fixed bytes have another content-addressed name, so upload again. |
-| `cancel NAME --yes` | Cancel the running or paused job. |
+| `cancel NAME --yes --confirm-printer NAME --confirm-job FILE` | The OWNER's cancel of the running or paused job (see [the one cancel left](#cancelling-a-print)); the typed names are an intent check, not the owner's approval. Agents and monitors never run it: they pause. |
 | `evidence NAME --out DIR` | After EVERY print (done, cancelled, failed): save the Moonraker history job and the klippy.log lines around its pauses and errors as `DIR/<date>-<outcome>.md` + `.json`, with the layer of each stop when `--gcode` is given; GET only. See [printer-evidence.md](printer-evidence.md). |
 | `guard NAME --job-id ID --yes` | Authorize one automatic native PAUSE of this exact live Moonraker job on confirmed camera failure; [policy and readiness](printer-vision.md#one-job-automatic-pause). |
 | `watch NAME...` | Stay subscribed (read-only) and report anomalies as events — see [Watching printers](#watching-printers). |
@@ -163,7 +163,7 @@ per-head write: `slot set` exits 2 and `slot show` is the read-only comparison.
 3d printer start u1 out/part.gcode --yes
 3d printer start u1 out/base.gcode --yes --source-3mf print/base.3mf
 RIG_HATCH_REQUEST_3D_PRINTER_START_FORCE="roof overhang FAIL: stale map, issue #N" 3d printer start k1se out/roof.gcode --yes --force
-3d printer cancel k1se --yes
+3d printer cancel k1se --yes --confirm-printer k1se --confirm-job roof.gcode   # the owner's say-so only
 3d printer watch u1 --duration 20
 3d printer watch u1 k1se --steer 01a12cd6
 3d printer subscribe --session 01a12cd6 --printer u1,k1se
@@ -434,7 +434,8 @@ all passed:
 5. **`--yes`** for a macro outside the printer's `trusted_macros` and for dangerous commands (`FIRMWARE_RESTART`, `RESTART`,
    `SAVE_CONFIG`, `FORCE_MOVE`, `M84`, calibrations that write config, ...), trusted or not.
 6. **An idle printer** (state re-read now; printing, paused, busy and unreadable all refuse) for motion, heating and
-   unknown macros. `PAUSE`, `RESUME`, `CANCEL_PRINT`, `M600`, `M220`, `M221` and the `SET_PAUSE_*` pair are allowed during a job.
+   unknown macros. `PAUSE`, `RESUME`, `M600`, `M220`, `M221` and the `SET_PAUSE_*` pair are allowed during a job.
+   `CANCEL_PRINT` and `SDCARD_RESET_FILE` are refused whatever the flags: a cancel is the owner's `3d printer cancel`.
 
 A macro body is the printer's own config and is not checked, so any macro that is not known to be harmless is treated
 as motion. `--offline` prints the script from registry data without contacting the printer (it cannot check 4 and 6).
@@ -1167,15 +1168,51 @@ name this command. Exit 0 when the confirmation was recorded, 1 when it was refu
 unreadable printer, plate missing). Examples: `3d printer bed check u1 --assume-empty "plate wiped, I looked"`,
 `3d printer bed check u1 --assume-empty "empty" --assume-empty-ttl 15 --no-move`.
 
+<a id="cancelling-a-print"></a>
+## Cancelling a print is the owner's decision
+
+Monitoring and agents only **pause** (`3d printer -n NAME pause`, or the job watch, or the guard) and never resume
+by themselves; what happens to a paused print is the owner's call. Since #789 (a monitor cancelled
+`charging-shelf-body-u1-2258d88a95e48a75.gcode` by mistake) nothing in the monitoring code can cancel:
+
+- **Policy.** `jobwatch.decide` returns `pause` for a critical finding and `alert` for a warning, whatever
+  `on_fail`, the layer or the finding says. `--on-fail cancel` is refused (`InvalidArgument`, exit 2), a legacy
+  `watch.job.on_fail: cancel` is read as `pause` with a stderr warning.
+- **Actuator.** A `Responder("cancel")` is turned into a pause; every adapter's `cancel(consent)` refuses without an
+  `OwnerCancel` (an in-process intent token, not an authentication) made for the job the printer runs right now: the
+  file, and the history's native job id when the printer keeps a history, so the same file started again as a new
+  job is refused too (`printer_ops/cancel_guard.py`), and
+  `run_gcode`/`gcode_request` refuse `CANCEL_PRINT` and `SDCARD_RESET_FILE` (also with a line number or as a
+  `MACRO=` callback). They are known by name: a macro the printer config renames or wraps is not recognised. `tests/test_printer_pause_only.py` scans
+  `lib/printer_ops` for any other `.cancel(` call and for any other maker of the consent. The printer's own
+  firmware protections (thermal runaway, Klipper shutdown, a macro error that cancels) are hardware and are not touched.
+- **The one cancel left**: `3d printer cancel NAME --yes --confirm-printer NAME --confirm-job FILE.gcode`. The
+  typed printer name and job file must equal the printer and the job running now (a typo or a changed job
+  refuses; where the printer keeps a history it must show that file running too, and a history that answers
+  without it, for instance because it lags or the file was started again, refuses; only a history that cannot
+  be read at all leaves the file name alone). **These flags are an explicit-intent and typo check, not authentication and not the owner's
+  approval**: a process can type them. The approval is the owner saying in the conversation, freshly, "cancel
+  THIS job on THIS printer". An agent MUST NOT run this command (or any CLI, API, UI or macro cancel)
+  without it; an earlier permission to print, an earlier cancel, and `--yes` are not consent. Pause instead.
+
+<a id="reports-show-the-reference"></a>
+### Reports show the reference
+
+A preflight or incident report that mentions the bed, a baseline or a reference MUST show the actual reference
+image(s) it used, each with its timestamp, Z, light state and the pass/fail verdict, next to the live frame.
+A suspicious baseline (it passes an empty bed that is not empty, or fails a clean one) is checked by hand
+first — `3d printer bed check NAME` and `3d printer bed reference NAME --refresh` — before any job is trusted
+to it; a verdict without the images behind it is not evidence.
+
 ## Job watch
 
 Why: on 2026-11-04 a part came off the plate during a print and nobody noticed, the printer went on
-extruding into thin air. `3d printer watch NAME --job --yes` guards **one** running print and stops
-it when it is lost. It is not the always-on [`3d printer watch`](#watching-printers) (read-only,
-alerts an agent): this one *acts*, so it needs `--yes` — you authorise a pause/cancel of this job.
+extruding into thin air. `3d printer watch NAME --job --yes` guards **one** running print and PAUSES
+it when it is lost (never cancels it). It is not the always-on [`3d printer watch`](#watching-printers) (read-only,
+alerts an agent): this one *acts*, so it needs `--yes` — you authorise a pause of this job.
 
 ```
-3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gcode FILE.gcode] [--out DIR]
+3d printer watch NAME --job --yes [--on-fail auto|pause] [--gcode FILE.gcode] [--out DIR]
     [--interval S] [--checkpoints L1@25%,L1@50%,L1@100%,25%,50%,100%] [--dry-run | --tg-dry-run]
     [--fixture SCENARIO.json] [--duration S] [--wait-start S] [--no-quality]
 ```
@@ -1193,7 +1230,7 @@ quarter, half and all of the first layer — the first-layer marks need `--gcode
   baseline, or a plate that cannot be followed (no camera calibration: see
   [below](#job-watch-no-calibration)) the camera says `blind` — **never "gone"**. Every
   frame is taken with the printer's light on when it was off (and off again right after: the only
-  write the watcher makes besides pause/cancel; `watch.bed.light`, see *The light* under [Bed state](#bed-state)).
+  write the watcher makes besides the pause; `watch.bed.light`, see *The light* under [Bed state](#bed-state)).
 - *Signals.* The same Moonraker events as the always-on watch (filament runout, heater loss, bed off,
   exception, G-code error, homing lost), and the printer's own defect detection (`noodle` verdicts
   with p >= 0.8, read from klippy.log).
@@ -1203,8 +1240,9 @@ quarter, half and all of the first layer — the first-layer marks need `--gcode
 **Actions on a critical finding**, in this order, each step runs even if an earlier one failed:
 
 1. save the frames and `finding.json`;
-2. **stop** the job (after re-reading the printer and binding it to the watched file — never another
-   job, never an idle printer; once per job, verified in the printer state);
+2. **pause** the job (after re-reading the printer and binding it to the watched file AND its history job id
+   — never another job, not even a new one with the same file name, never an idle printer; once per job,
+   verified in the printer state; never a cancel);
 3. `tg call me --say "<russian text>"` rings the owner;
 4. the klippy.log lines of the job via `3d printer evidence` (GET only) into the same folder;
 5. `tg --photo FRAME "<text>"` with the frame that showed it.
@@ -1246,12 +1284,20 @@ and `worst-frame.jpg`. A job with nothing wrong still gets one ("0 warnings in 4
 then means *checked and fine*, not *never ran*. Calibration, limits and the numbers on the real frames:
 [print-quality-monitor.md](../research/print-quality-monitor.md).
 
-**`--on-fail`.** `auto` (default): CANCEL when the part is gone, or on a camera finding in the first
-layers (layer <= 3); PAUSE for everything else (runout, heater, later spaghetti: resumable).
-`pause` / `cancel`: always that. Defaults can also be set in `<printer>.watch.job` (`on_fail`,
-`interval_s`, `min_view`, `confirm`, `window`, `arm_layer`, `out_dir`, …); flags win.
+**`--on-fail`.** `auto` (default) and `pause` are the same: every critical finding (part gone, spaghetti,
+runout, heater, noodle, at any layer) PAUSES the job (resumable). **The watch never cancels** (#789):
+`--on-fail cancel` is refused with a structured error, a `<printer>.watch.job.on_fail: cancel` left in an old
+config is read as `pause` with a warning on stderr, and even a `Responder("cancel")` built directly is turned into
+a pause (`printer_ops/jobwatch_actions.py`); the adapters themselves refuse `cancel()` without the owner's consent
+object (`printer_ops/cancel_guard.py`), and a cancelling G-code line (`CANCEL_PRINT`, `SDCARD_RESET_FILE`) is
+refused by `run_gcode`, so `printer macro run CANCEL_PRINT` is no way around it. Defaults can also be set in
+`<printer>.watch.job` (`on_fail`, `interval_s`, `min_view`, `confirm`, `window`, `arm_layer`, `out_dir`, …);
+flags win. The watch is bound to the job by file name AND history id: when another native job with the same file
+name is running (the owner started the file again), or the history answers but cannot confirm the watched job is
+the one running, nothing is touched and the owner is only told. Only when the printer's history cannot be read at
+all is the pause (resumable, the safe side) still sent.
 
-**It never starts a job and never moves an axis.** The only printer writes are PAUSE and CANCEL; no
+**It never starts a job and never moves an axis.** The only printer write is PAUSE; no cancel, no
 G-code, no resume, no start. In particular **the bed is not moved during a print**: the U1 camera sees
 98 % of the plate up to Z 30 and 77 % at Z 100, so the watcher looks at the print's own Z. Above about
 Z 130 the plate is mostly out of view and the camera is `blind` (`min_view` 0.5): the signals keep
@@ -1312,8 +1358,8 @@ the virtual clock).
 `3d printer start NAME FILE --yes --watch` launches `3d printer watch NAME --job --yes --gcode FILE`
 detached once the printer acknowledged the start and its state was printed: it prints the pid, the log
 (`~/.local/state/3d-cli/jobwatch/NAME.log`) and how to stop it (`kill PID`). It is **opt-in** because
-the watcher has the authority to cancel the job. Without `--watch`, `start` prints one line,
-`NOT WATCHED: a lost print runs on unseen. Guard it (it may pause/cancel the job): 3d printer watch
+the watcher has the authority to pause the job (never to cancel it). Without `--watch`, `start` prints one line,
+`NOT WATCHED: a lost print runs on unseen. Guard it (it may pause the job): 3d printer watch
 NAME --job --yes --gcode FILE`, with the estimated duration when the G-code header carries
 `; estimated printing time (normal mode) = 1h 32m 10s`, and the advice that jobs of 30 min or more
 should be watched.

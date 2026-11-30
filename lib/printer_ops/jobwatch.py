@@ -3,7 +3,7 @@
 WHY (2026-11-04): a part came off the plate without a trace and the print went on; every later look at the
   bed was a look at nothing. The always-on watchers (`printer watch`, `printer vision`) are read-only by
   design and alert an agent; this guard is the one an agent STARTS for ONE job (right after `3d printer start`)
-  and that acts on it: pause or cancel, save the evidence, ring the owner.
+  and that acts on it: PAUSE the job (never cancel it), save the evidence, ring the owner.
 
 WHAT (pure, stdlib, no clock, no I/O: feed `Observation`s, get `Finding`s and a `decide`d action):
   `JobConfig`     everything tunable, from CLI flags and `<printer>.watch.job` in printer-devices.yaml;
@@ -17,15 +17,15 @@ WHAT (pure, stdlib, no clock, no I/O: feed `Observation`s, get `Finding`s and a 
                   SIGNALS: Moonraker events from the same MoonrakerDetector the always-on watch uses
                   (filament runout, heater loss, bed off, exception, G-code error, homing lost) and the
                   printer's own defect detection (`noodle` verdicts in klippy.log).
-  `decide`        pause | cancel | alert from the findings, the layer and `--on-fail`.
+  `decide`        pause | alert from the findings. Never cancel (#789): the owner cancels, on his own say-so.
 
 BLIND IS NOT GONE: with the plate out of view at this Z, no baseline, or (no camera calibration) a plate that
   cannot be followed on the picture (bed_part.py: the chained baseline), the camera says `blind` and
   contributes nothing; the signals keep running. A job that was never seen on the camera
-  (`no_part_seen`) is a WARNING, never a cancel: black PLA on a black plate is invisible to a camera, a part that
+  (`no_part_seen`) is a WARNING, nothing is touched: black PLA on a black plate is invisible to a camera, a part that
   came off during the first layers is not, and the two cannot be told apart from one still frame.
 
-INVARIANTS: never starts a print, never moves an axis (the only writes are PAUSE and CANCEL of the bound job, in
+INVARIANTS: never starts a print, never moves an axis (the only write is PAUSE of the bound job, in
   jobwatch_actions.py). The camera sees the plate at the print's own Z (U1: 98 % up to Z 30, 77 % at Z 100), so
   nothing is ever moved to look: moving a bed under a running print would ruin it.
 """
@@ -43,7 +43,7 @@ from errors import InvalidArgument
 from printer_ops.watch import CRITICAL, WARNING, Event
 
 CMD = "printer watch --job"
-ON_FAIL = ("auto", "pause", "cancel")
+ON_FAIL = ("auto", "pause")  # `auto` is the old default, now the same as `pause`
 
 # camera labels of one reading
 BLIND, EMPTY, SEEN, PRESENT, GONE, PARTIAL, GROWING = (
@@ -64,9 +64,6 @@ PART_GONE, PART_MOVED, SPAGHETTI, NO_PART = (
     "no_part_seen",
 )
 NOODLE = "printer_noodle"
-HOPELESS = frozenset(
-    {PART_GONE}
-)  # printing in the air: nothing to resume onto, cancel at any layer
 CAMERA_KINDS = frozenset({PART_GONE, PART_MOVED, SPAGHETTI, NO_PART, NOODLE})
 NOODLE_CRITICAL_PROB = (
     0.80  # the confidence the firmware itself thresholds (vision.NpuVerdict)
@@ -125,10 +122,7 @@ class JobConfig:
     window: int = 4
     arm_layer: int = 3  # the part's footprint is learnt from this layer on
     arm_readings: int = 2  # ... after this many readings that show it
-    first_layer_max: int = (
-        3  # layers up to this are "first layers": a failure there cancels under `auto`
-    )
-    on_fail: str = "auto"
+    on_fail: str = "pause"  # `auto` and `pause` both pause; `cancel` was removed (#789), see job_config
     checkpoints: tuple[Checkpoint, ...] = ()
     min_view: float = 0.5  # share of the plate in the frame to judge the part
     z_tol_mm: float = 2.0  # without tracking an uncalibrated baseline stands this far
@@ -147,7 +141,7 @@ class JobConfig:
     no_part_s: float = 180.0  # armed never, this long past arm_layer: no_part_seen
     wait_start_s: float = 120.0  # how long to wait for the job to start printing
     ended_polls: int = 2  # polls of a finished printer before the watch ends
-    verify_s: float = 20.0  # how long a pause/cancel has to show in the printer state
+    verify_s: float = 20.0  # how long a pause has to show in the printer state
     out_dir: Path = field(default_factory=lambda: Path("print") / "runs")
 
 
@@ -408,15 +402,8 @@ def _pc(x: Any) -> str:
 # ---- the decision -----------------------------------------------------------------------------
 
 
-def decide(findings: Iterable[Finding], layer: int | None, cfg: JobConfig) -> str:
-    """`cancel` | `pause` | `alert` (nothing critical: tell, touch nothing)."""
-    critical = [f for f in findings if f.critical]
-    if not critical:
-        return "alert"
-    if cfg.on_fail in ("pause", "cancel"):
-        return cfg.on_fail
-    first_layers = layer is not None and layer <= cfg.first_layer_max
-    for f in critical:
-        if f.kind in HOPELESS or (f.camera and first_layers):
-            return "cancel"
-    return "pause"
+def decide(findings: Iterable[Finding]) -> str:
+    """`pause` (something critical) | `alert` (nothing critical: tell, touch nothing). NEVER `cancel`: monitoring
+    only pauses, a cancel is the owner's call on the owner's explicit say-so (#789, cancel_guard.py), whatever the
+    config, the flag, the layer or the finding."""
+    return "pause" if any(f.critical for f in findings) else "alert"

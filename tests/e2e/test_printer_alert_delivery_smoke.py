@@ -28,6 +28,8 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LIB = REPO_ROOT / "lib"
 TMUX = shutil.which("tmux")
+# the fake rig PATH is minimal: tmux may live outside it (a user-level install), and the watcher must find it
+TMUX_DIR = str(Path(TMUX).parent) if TMUX else "/usr/bin"
 SYSTEMD_RUN = shutil.which("systemd-run")
 # the user manager is reached through the REAL runtime dir; the autouse fixture points XDG_RUNTIME_DIR at a temp one
 USER_MANAGER_ENV = {**os.environ}
@@ -132,7 +134,7 @@ class Rig:
     @property
     def env(self) -> dict[str, str]:
         return {
-            "PATH": f"{self.bin}:/usr/local/bin:/usr/bin:/bin",
+            "PATH": f"{self.bin}:{TMUX_DIR}:/usr/local/bin:/usr/bin:/bin",
             "HOME": str(self.home),
             "XDG_CONFIG_HOME": str(self.tmp / "config"),
             "XDG_STATE_HOME": str(self.tmp / "state"),

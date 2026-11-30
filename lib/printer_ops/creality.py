@@ -53,6 +53,7 @@ from printer_ops.base import (
     http_json,
     http_upload,
 )
+from printer_ops.cancel_guard import OwnerCancel, require_owner_cancel
 from printer_ops.ws import WebSocket, WebSocketClosed, WebSocketError
 
 GCODE_DIR = "/usr/data/printer_data/gcodes"
@@ -83,34 +84,34 @@ def merge_messages(msgs: list[str]) -> dict[str, Any]:
     return state
 
 
-def parse_status(s: dict[str, Any], info: dict[str, Any] | None = None) -> PrinterStatus:
-    st, ds = _int(s.get("state")), _int(s.get("deviceState"))
-    message = None
+def _classify(s: dict[str, Any], st: int | None, ds: int | None) -> tuple[str, str | None]:
+    """The normalized state of a pushed payload and the note that explains it (None: nothing to say)."""
     self_test = _int(s.get("withSelfTest"))
     if not s:
-        state = UNKNOWN
-        message = "the printer pushed no state on ws:9999 within the listen window"
-    elif st == 1:
-        state = PRINTING
-    elif st == 5:
-        state = PAUSED
-    elif st == 7:
-        state, message = BUSY, "state 7: a cancel is still finishing"
-    elif self_test is not None and 1 <= self_test <= 99:
-        state, message = BUSY, f"self-test running ({self_test}%)"
-    elif ds not in (0, None):
-        state = BUSY
-    elif st == 0:
-        state = IDLE
-    elif st == 2:
-        state = COMPLETE
-    elif st == 4:
-        state = CANCELLED
-    elif ds == 0:
-        state = IDLE
-        message = f"state code {st} is not mapped; deviceState 0 (device idle)"
-    else:
-        state = UNKNOWN
+        return UNKNOWN, "the printer pushed no state on ws:9999 within the listen window"
+    if st == 1:
+        return PRINTING, None
+    if st == 5:
+        return PAUSED, None
+    if st == 7:
+        return BUSY, "state 7: a cancel is still finishing"
+    if self_test is not None and 1 <= self_test <= 99:
+        return BUSY, f"self-test running ({self_test}%)"
+    if ds not in (0, None):
+        return BUSY, None
+    if st == 0:
+        return IDLE, None
+    if st == 2:
+        return COMPLETE, None
+    if st == 4:
+        return CANCELLED, None
+    if ds == 0:
+        return IDLE, f"state code {st} is not mapped; deviceState 0 (device idle)"
+    return UNKNOWN, None
+
+
+def parse_status(s: dict[str, Any], info: dict[str, Any] | None = None) -> PrinterStatus:
+    state, message = _classify(s, _int(s.get("state")), _int(s.get("deviceState")))
     err = s.get("err")
     errcode = _int(err.get("errcode")) if isinstance(err, dict) else _int(err)
     if errcode:
@@ -290,5 +291,6 @@ class CrealityStockAdapter(Adapter):
                 f"no acknowledgement within {self.confirm_s:g} s (connection closed or no running "
                 f"state for this file; last seen {last})")
 
-    def cancel(self) -> None:
+    def cancel(self, consent: OwnerCancel | None = None) -> None:
+        require_owner_cancel(consent, self.name, lambda: self.status().filename)
         self._send({"method": "set", "params": {"stop": 1}}, 2.0)

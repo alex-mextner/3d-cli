@@ -6,7 +6,7 @@ An agent starts it RIGHT AFTER `3d printer start NAME FILE --yes` (or `printer s
 
 It watches that ONE job until it ends. Every `--interval` (60 s; 15 s while layer 1 prints) and at the
 checkpoints (a quarter, half and all of the first layer, 25/50/100 % of the job) it looks at the camera and at
-the printer's own signals; on a lost print it stops the job (PAUSE or CANCEL, see `--on-fail`), saves the
+the printer's own signals; on a lost print it PAUSES the job (never cancels it), saves the
 frames and the klippy.log lines into `--out`, rings `tg call me --say ...` and sends the frame with `tg`.
 Decisions are in jobwatch.py, the stop/alert steps in jobwatch_actions.py, the readings in jobwatch_sources.py.
 The print-QUALITY monitor (stringing debris, a lost bead pattern, an uneven first layer: warnings only, never a
@@ -24,6 +24,7 @@ import fcntl
 import json
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -51,12 +52,12 @@ from printer_ops.jobwatch_actions import Bound, Responder, bind, find_tg
 from printer_ops.jobwatch_quality import QualityWatch, run_quality_tool
 from printer_ops.quality import QualityConfig, quality_config
 
-USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gcode FILE.gcode] [--out DIR]
+USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause] [--gcode FILE.gcode] [--out DIR]
     [--interval S] [--checkpoints L1@25%,L1@50%,L1@100%,25%,50%,100%] [--dry-run | --tg-dry-run] [--no-quality]
     [--fixture SCENARIO.json] [--duration S] [--wait-start S]
-  Watch ONE running print and ABORT IT when it is lost. Start it right after `3d printer start NAME FILE --yes`
+  Watch ONE running print and PAUSE IT when it is lost. Start it right after `3d printer start NAME FILE --yes`
   (or give `start` --watch): it follows that job until it ends. Unlike the always-on `3d printer watch NAME`
-  (read-only, alerts an agent) this one ACTS, so it needs --yes: you authorise a pause/cancel of this job.
+  (read-only, alerts an agent) this one ACTS, so it needs --yes: you authorise a pause of this job.
 
   Every --interval (default 60 s, 15 s while layer 1 prints) and at the checkpoints (a quarter, half and all of
   the first layer — the first-layer marks need --gcode — and 25 / 50 / 100 % of the job) it checks:
@@ -77,14 +78,15 @@ USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gc
               severity and issue, the alerts, the baseline, the worst frame. `--no-quality` or
               `<printer>.watch.quality: false` turns it off; `<printer>.watch.quality: {key: value}` tunes it
               (the QualityConfig fields).
-  On a critical finding: the job is stopped, the frames + finding.json + the klippy.log lines of the job are saved
+  On a critical finding: the job is PAUSED (never cancelled), the frames + finding.json + the klippy.log lines of the job are saved
   to DIR/<date>-NAME-jobwatch/ (default ./print/runs), `tg call me --say "<russian text>"` rings the owner, then
   `tg --photo FRAME "<text>"` sends the picture. A warning (part moved, nothing seen, a heater drift) is a tg
   message with the frame and nothing is touched. The owner is called only for a lost print.
 
-  --on-fail auto     (default) CANCEL when the part is gone, or a camera finding in the first layers (layer <= 3);
-                     PAUSE for everything else (runout, heater, later spaghetti: resumable). `pause` / `cancel`:
-                     always that.
+  --on-fail auto|pause  both PAUSE the job on a critical finding (runout, heater, lost part, spaghetti, noodle): the
+                     watch never cancels (#789). `--on-fail cancel` is refused, and a config `on_fail: cancel` is
+                     read as pause with a warning. A cancel is the owner's, on his fresh explicit consent for that
+                     exact printer and job (`3d printer cancel NAME --yes --confirm-printer NAME --confirm-job F`).
   --gcode FILE       the sliced G-code: first-layer checkpoints and the layer of a stop
   --out DIR          evidence folder (default ./print/runs, else ~/.local/state/3d-cli/jobwatch/NAME/runs)
   --interval S       seconds between checks (60); --first-layer-interval S (15); --poll S between cheap polls (5)
@@ -96,7 +98,7 @@ USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gc
                      (implies --dry-run for the phone; a fixture printer records the stop it is given)
   --duration S       stop watching after S seconds (default: until the job ends)
   --wait-start S     wait this long for the job to be printing (120)
-  --yes              required (not with --dry-run / --fixture): authorises pause/cancel of this job
+  --yes              required (not with --dry-run / --fixture): authorises the PAUSE of this job
   Config: `<printer>.watch.job: {interval_s, on_fail, min_view, confirm, window, arm_layer, out_dir, ...}` in
   printer-devices.yaml (the JobConfig fields, printer_ops/jobwatch.py); flags win.
 
@@ -145,12 +147,29 @@ class _Parser(argparse.ArgumentParser):
         )
 
 
+def on_fail_choice(value: str) -> str:
+    """`--on-fail` value: `auto` and `pause` (the same), never `cancel`: the monitor only pauses (#789)."""
+    if value == "cancel":
+        raise InvalidArgument(
+            "--on-fail",
+            value,
+            list(ON_FAIL),
+            command=CMD,
+            extra="The watch only PAUSES (use --on-fail pause or leave it out). A cancel is the owner's: it needs "
+            "his fresh explicit consent for that exact printer and job, then `3d printer cancel NAME --yes "
+            "--confirm-printer NAME --confirm-job FILE.gcode`; an agent never runs it on its own.",
+        )
+    if value not in ON_FAIL:
+        raise InvalidArgument("--on-fail", value, list(ON_FAIL), command=CMD)
+    return value
+
+
 def parse_args(argv: list[str]) -> Args:
     p = _Parser(prog="3d printer watch NAME --job", add_help=False)
     p.add_argument("name")
     p.add_argument("--job", action="store_true", required=True)
     p.add_argument("--yes", action="store_true")
-    p.add_argument("--on-fail", choices=ON_FAIL)
+    p.add_argument("--on-fail", type=on_fail_choice)
     for flag in ("--gcode", "--out", "--checkpoints", "--fixture"):
         p.add_argument(flag)
     for flag in (
@@ -184,8 +203,30 @@ def parse_args(argv: list[str]) -> Args:
     )
 
 
+def legacy_job_settings(device_job: dict[str, Any]) -> dict[str, Any]:
+    """`<printer>.watch.job` without the settings of the removed cancel policy (#789): `on_fail: cancel` is read as
+    `pause` and `first_layer_max` (it only chose when to cancel) is dropped, each with a warning on stderr, so an
+    old config still starts the watch instead of leaving the print unwatched."""
+    given = dict(device_job)
+    if given.pop("first_layer_max", None) is not None:
+        print(
+            "printer watch --job: watch.job.first_layer_max is ignored (it only chose when to cancel; the watch "
+            "only pauses now, #789): remove it from the config",
+            file=sys.stderr,
+        )
+    if given.get("on_fail") == "cancel":
+        print(
+            "printer watch --job: watch.job.on_fail: cancel is no longer honoured (monitoring only pauses, #789): "
+            "pausing instead; change the config to on_fail: pause",
+            file=sys.stderr,
+        )
+        given["on_fail"] = "pause"
+    return given
+
+
 def job_config(args: Args, device_job: dict[str, Any], default_out: Path) -> JobConfig:
-    """The tuned defaults, then `<printer>.watch.job`, then the flags."""
+    """The tuned defaults, then `<printer>.watch.job`, then the flags. `on_fail` is always `pause` in the end."""
+    device_job = legacy_job_settings(device_job)
     known = {f.name for f in fields(JobConfig)}
     bad = sorted(set(device_job) - known)
     if bad:
@@ -218,10 +259,10 @@ def job_config(args: Args, device_job: dict[str, Any], default_out: Path) -> Job
         raise InvalidArgument(
             "watch.job",
             str(device_job),
-            ["on_fail auto|pause|cancel, interval_s > 0, confirm >= 1"],
+            ["on_fail auto|pause, interval_s > 0, confirm >= 1"],
             command=CMD,
         )
-    return cfg
+    return replace(cfg, on_fail="pause")
 
 
 def default_out_dir(name: str) -> Path:
@@ -546,7 +587,7 @@ class JobWatch:
     def handle(self, findings: list[Finding], o: Observation) -> int | None:
         critical = [f for f in findings if f.critical]
         if critical:
-            action = decide(findings, o.layer, self.cfg)
+            action = decide(findings)
             self.responder.respond(
                 action,
                 critical,
@@ -657,7 +698,7 @@ def one_watch_per_printer(name: str) -> Iterator[None]:
 def require_authority(args: Args) -> None:
     if not (args.yes or args.dry_run or args.fixture):
         raise UsageError(
-            "this watch PAUSES or CANCELS a physical job and needs --yes",
+            "this watch PAUSES a physical job and needs --yes",
             command=CMD,
             remediation=[
                 f"Authorise it: 3d printer watch {args.name} --job --yes",
@@ -685,7 +726,7 @@ def build_live(args: Args, cfg: JobConfig) -> tuple[Any, Any, Responder]:
         from printer_ops.base import PrinterRefused
 
         raise PrinterRefused(
-            f"{args.name} is {device.access}: it may not be paused or cancelled",
+            f"{args.name} is {device.access}: it may not be paused",
             command=CMD,
             remediation=["Watch it dry: add --dry-run"],
         )

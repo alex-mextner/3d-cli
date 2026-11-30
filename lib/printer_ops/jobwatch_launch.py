@@ -2,7 +2,7 @@
 
 `start --watch` launches `3d printer watch NAME --job --yes --gcode FILE` detached; without it
 `start` prints the command, because an unwatched lost print runs on unseen. The watcher may
-pause or CANCEL the job, so launching it is never implicit.
+PAUSE the job (never cancel it), so launching it is never implicit.
 
 INVARIANTS: stdlib-only; nothing is launched unless the caller passes watch=True.
 """
@@ -65,13 +65,13 @@ def _launch(name: str, gcode: Path) -> None:
         )
     print(f"job watch started in the background: pid {proc.pid}, log {log}")
     print(
-        f"  it may pause/cancel the job on a lost print; stop it with: kill {proc.pid}"
+        f"  it may pause the job on a lost print; stop it with: kill {proc.pid}"
     )
 
 
 def _not_watched(name: str) -> None:
     print(
-        "NOT WATCHED: a lost print runs on unseen. Guard it (it may pause/cancel the job): "
+        "NOT WATCHED: a lost print runs on unseen. Guard it (it may pause the job): "
         f"3d printer watch {name} --job --yes --gcode FILE"
     )
 

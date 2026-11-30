@@ -23,6 +23,7 @@ import pytest
 
 from printer_ops import intentional_off
 from printer_ops.base import Adapter, JobRecord, PrinterCommError, PrinterStatus
+from printer_ops.cancel_guard import OwnerCancel
 from printer_ops.vision import Box, Frame, FrameScore, VisionMonitor
 from printer_ops.vision_cycle import UNREACHABLE_MAX_S, VisionCycle
 from printer_ops.vision_status import VisionStatus, read_status
@@ -77,7 +78,7 @@ class FakePrinter(Adapter):
     def start(self, remote_name: str) -> None:
         pytest.fail("the vision cycle must never start a print")
 
-    def cancel(self) -> None:
+    def cancel(self, consent: OwnerCancel | None = None) -> None:
         pytest.fail("the vision cycle must never cancel a print")
 
     def run_gcode(self, script: str, *, timeout: float = 120.0) -> None:

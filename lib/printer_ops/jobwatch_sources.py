@@ -27,7 +27,6 @@ from urllib.parse import quote
 
 from errors import InvalidArgument, UsageError
 from printer_ops.base import (
-    CANCELLED,
     PAUSED,
     PRINTING,
     Adapter,
@@ -228,7 +227,7 @@ class Scenario:
 
 
 class FixtureAdapter(Adapter):
-    """A printer that exists only in a scenario: reports the step's state and RECORDS pause/cancel."""
+    """A printer that exists only in a scenario: reports the step's state and RECORDS the pause (it has no cancel)."""
 
     kind = "fixture"
 
@@ -250,10 +249,6 @@ class FixtureAdapter(Adapter):
     def pause(self) -> None:
         self.sent.append("pause")
         self.forced = PAUSED
-
-    def cancel(self) -> None:
-        self.sent.append("cancel")
-        self.forced = CANCELLED
 
 
 class FixtureSource:
