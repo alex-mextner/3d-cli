@@ -32,7 +32,7 @@ Epic: [#90](https://github.com/alex-mextner/3d-cli/issues/90).
 3d printer supervise quiet NAME [--reason TEXT] | --clear
 3d printer ondemand NAME [--grace S] [--once]
 3d printer vision NAME [--interval S] [--once] [--dry-run] [--scene] [--no-detach] ...  |  vision eval ...  |  vision record NAME DIR [--timeout S]  |  vision fetch-model
-3d printer bed status NAME [--json] [--max-age S] [--best-view | --no-move] [--part-height MM]  |  bed reference NAME [--capture [--best-view] [--no-plate]] | bed reference NAME --refresh [--assume-empty WHY]  |  bed calibrate NAME [--z-from A --z-to B --z-step S] [--part-height MM]  |  bed monitor NAME
+3d printer bed status NAME [--json] [--max-age S] [--best-view | --no-move] [--part-height MM]  |  bed reference NAME [--show [--id ID | --z Z] [--sheet [OUT.jpg]] | --check [--id ID | --z Z] [--confirm-empty WHY] | --reset (--id ID | --z Z[,Z..] | --all) [--plate P] [--light on|off] [--why TEXT] [--delete --yes] | --capture [--best-view] [--no-plate] [--heights Z1,Z2,..]]  |  bed reference NAME --refresh [--assume-empty WHY]  |  bed calibrate NAME [--z-from A --z-to B --z-step S] [--part-height MM]  |  bed monitor NAME
 3d printer subscribe --session ID [--printer P,P] [--kinds K,K] [--min-severity LEVEL] ...
 3d printer subscribe --session ID --printer P --once --on bed-free
 3d printer unsubscribe --session ID | --id SUBID | --all
@@ -907,6 +907,57 @@ until someone takes them off. The camera can see that, so nobody has to tell an 
   199.7` stores a saved snapshot of the empty bed taken at that Z instead. Stored in
   `~/.local/share/3d-cli/bed/NAME/`; `3d printer bed reference u1` lists them (with plate type,
   light state and age).
+- **References are validated records** ([#789](https://github.com/alex-mextner/3d-cli/issues/789)). A
+  reference is not a bare picture: a capture records the printer and camera it was taken with, the picture's
+  hash, the Z the printer *settled* at, the light and whether it was **read back as on** after the settle (a
+  successful light command alone is never enough), the validation of the picture (the plate in view, lit, not
+  clipped: it says the picture is *usable*, never that the bed was empty), the ledger generation and the
+  **provenance** — who vouched the bed was clear: `operator-capture` (you ran the capture), `owner-assumed`
+  (`--assume-empty` / `--confirm-empty`, with the reason) or `verified-clear` (a confident clear check of the
+  refresh). Status is exactly one of `valid`, `unvalidated` (a legacy record, or one without a passing validation
+  or provenance), `invalid` (validation failed), `incompatible` (another printer, plate type, camera or image
+  size), `stale` (older than `reference_max_age_days`) or `revoked`. **Only a `valid` reference taken in a known
+  light establishes a clear bed, the plate or a missing part**; against any other the verdict is `unknown`
+  with the reason and the command that takes a valid one (what its pixels would say stays in
+  `info.provisional`, a diagnostic). The job watch compares ONLY against `valid`, lit, verified references and
+  never learns a baseline from a frame of the job; with none it is **blind** (no evidence, never a cancel) and
+  says `3d printer bed reference NAME --capture --heights Z1,Z2`; so does the preflight `bed` line.
+  - `3d printer bed reference NAME` lists them: id, status, reasons, light and its verification, age, and
+    whether the job watch may use each (`--json` for the full records). It reads the same inventory the job
+    watch selects from.
+  - `--show [--id ID | --z Z] [--sheet [OUT.jpg]]` prints the record (raw image path, Z requested and settled,
+    light and its verification, captured time, validation pass/fail reasons, hash, provenance, ledger
+    generation), writes an overlay of the plate on the raw image (clipped pixels tinted red) and, with
+    `--sheet`, a labelled contact sheet. Local files only: no printer, no camera, no network.
+  - `--check [--id ID | --z Z] [--confirm-empty WHY]` validates the pixels of stored references and records
+    the result (a legacy record becomes schema 2); nothing moves, nothing is asked; exit 1 when one fails.
+    It never decides the bed was empty: `--confirm-empty WHY` (needs `--id` or `--z`) records *your* word as
+    provenance `owner-assumed`. A legacy reference has no verified-light record and never gets one: for the
+    job watch capture a new one.
+  - `--reset (--id ID | --z Z[,Z..] | --all) [--plate P] [--light on|off] [--why TEXT] [--delete --yes]` revokes
+    only the selected references and raises the ledger generation; a job watch in progress notices on its
+    next reading, archives its footprint/track/baseline into `archive-<ts>/` of its run dir, relearns and is
+    blind meanwhile. The files stay (listed `revoked`); `--delete --yes` moves them to `archive/` — nothing is
+    ever unlinked. `--all` is explicit; a reset needs a scope.
+  - `--capture --heights Z1,Z2,...` (idle, homed, writable printers only): one trip of the bed through the
+    toolhead Zs, the light switched on once and read back on at every height, a fresh frame each, every
+    picture validated; **all or nothing** — if any height fails nothing is published and the report says which
+    and why; the bed and the light are put back. Provenance `operator-capture`.
+  - **Blind frames and the head-occluder heuristic.** A job frame the camera cannot read is `blind` (verdict
+    `unknown`), never "absent / part gone": dark, saturated or low-contrast frames, a frame byte-identical to the
+    previous one (a stuck stream), a footprint that is clipped or black in both pictures, and a toolhead close to
+    the lens. The last one is a **hand-tuned heuristic, not a learned model**: it fires when the largest smooth
+    lit region (local std < 3 on a 9 px window, luma 40..249) covers at least 15 % of the frame
+    (`OCCLUDER_MIN_SHARE`, tuned on one saved incident frame at 16.7 % and the repo's fixtures at 9.5 % or less).
+    It has known limits: it can miss a head that is sharper, farther or partly in view (then only the other blind
+    rules and the two-readings vote stand between that frame and a false finding), and it can fire on a very
+    large smooth white part, which only costs a blind reading (the safe side). Do not read "no occluder
+    found" as proof that the view is clear.
+  - **Both pictures in the evidence.** The preflight `bed` line prints `frame:` (the picture just taken) and
+    `reference:` (the stored reference it was judged against: its path, when it was taken, its Z, light and
+    status). An incident message of the job watch sends the incident frame and, as the second photo, the RAW stored
+    reference it was compared with, with its id, capture time, Z, light (and whether it was verified), status,
+    generation and hash; the evidence folder keeps both (`frame.raw.jpg`, `baseline.jpg`, `baseline.json`).
 - **References keep themselves in order** ([#723](https://github.com/alex-mextner/3d-cli/issues/723)).
   A reference is per printer, **plate type** (`watch.bed.plate`, default `default`), **light state**
   (the printer's light `on` / `off` / `unknown` when the frame was taken) and Z, and has its time.
@@ -1147,6 +1198,15 @@ before the bed moves, restored after the bed is back; see *The light* under [Bed
   same flow for replacing a stale reference (see *References keep themselves in order* under
   [Bed state](#bed-state)); examples: `3d printer bed reference u1 --refresh`,
   `3d printer bed reference u1 --refresh --assume-empty "plate wiped, I looked at it"`.
+- **Validated references, examples** (flags above; all local except `--capture`):
+  `3d printer bed reference u1` and `--json` (list); `3d printer bed reference u1 --show --id 3fa9c1d2e4b7`;
+  `3d printer bed reference u1 --show --z 200 --sheet /tmp/u1-refs.jpg`;
+  `3d printer bed reference u1 --check`; `3d printer bed reference u1 --check --id 3fa9c1d2e4b7 --confirm-empty "plate was bare, I looked"`;
+  `3d printer bed reference u1 --reset --id 3fa9c1d2e4b7 --why "wrong plate"`;
+  `3d printer bed reference u1 --reset --z 200,10 --plate default --light on`;
+  `3d printer bed reference u1 --reset --all --delete --yes`;
+  `3d printer bed reference u1 --capture --heights 10,100,200`;
+  `3d printer bed reference u1 --capture --heights 10,200 --no-plate --part-height 0`.
 
 ### The owner's word: `bed check --assume-empty`
 

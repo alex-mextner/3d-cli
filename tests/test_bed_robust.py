@@ -29,6 +29,7 @@ from test_bed_state import DATA, device, frame, k1_ref, u1_match
 np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 import bed_state as B  # noqa: E402  (needs numpy + OpenCV)
+from bed_trust import trusted_reference  # noqa: E402
 
 OLD = dataclasses.replace(
     B.TH,
@@ -58,7 +59,7 @@ def u1_ref_1016() -> B.Reference:
     vol, surf, _ = B.build_masks(
         device(), pbed.BedConfig(enabled=True), 199.67, img.shape[:2]
     )
-    return B.Reference(
+    return trusted_reference(
         "plate", 199.67, 0.0, "calibration", img, vol, surf, DATA / "x.jpg"
     )
 
@@ -98,7 +99,7 @@ def paste(img: Any, roi: Any, size: int, colour: tuple[int, int, int]) -> Any:
 
 def test_a_real_part_at_a_low_view_is_still_occupied() -> None:
     """Hiding real objects is the one thing the tolerance must not do."""
-    ref = B.Reference(
+    ref = trusted_reference(
         "plate",
         200.0,
         0.0,
@@ -132,7 +133,7 @@ def test_a_scene_shifted_by_two_pixels_is_not_a_part() -> None:
     pixel or two. That is a line, not a region."""
     shifted = np.roll(frame("u1_z200_clear_ref.jpg"), (2, 2), axis=(0, 1))
     refs = [
-        B.Reference(
+        trusted_reference(
             "plate",
             200.0,
             0.0,
@@ -159,7 +160,7 @@ def test_a_lighting_change_on_an_empty_bed_is_clear(gain: float, offset: int) ->
 
 
 def test_a_lighting_change_on_a_u1_bed_with_parts_still_shows_the_parts() -> None:
-    ref = B.Reference(
+    ref = trusted_reference(
         "plate",
         200.0,
         0.0,

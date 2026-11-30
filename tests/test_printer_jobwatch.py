@@ -9,8 +9,10 @@ printer, camera or phone: the real `tg` is refused under pytest and the fixture 
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,7 @@ from printer_fakes import FakeMoonraker, u1_status
 from printer_ops import jobwatch as J
 from printer_ops import jobwatch_actions as A
 from printer_ops import jobwatch_run as R
+from printer_ops.jobwatch_sources import FixtureSource
 from printer_ops.base import PAUSED, PRINTING, PrinterRefused
 from printer_ops.moonraker import MoonrakerAdapter
 from printer_ops.watch import CRITICAL, WARNING, Event
@@ -58,7 +61,44 @@ def xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (cfg / "printer-devices.yaml").write_text(DEVICES, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(R, "run_part_tool", in_process_tool)
+    monkeypatch.setattr(FixtureSource, "grab", live_like_grab(FixtureSource.grab))
+    seed_reference()
     return tmp_path
+
+
+def live_like_grab(grab: Callable[[Any], bytes]) -> Callable[[Any], bytes]:
+    """A real camera never sends two byte-identical JPEGs (the job watch treats a repeated frame as a stuck stream:
+    blind): the fixture's frame gets a different trailing comment per grab, which no decoder reads."""
+    counter = itertools.count()
+
+    def fresh(self: Any) -> bytes:
+        return grab(self) + f"\n#grab {next(counter)}".encode()
+
+    return fresh
+
+
+def seed_reference() -> dict[str, Any]:
+    """The empty-bed reference the job watch compares against: a stored, validated, lit one (schema 2) of the real
+    K1 SE empty plate at Z 0.2. The job's own first frame is never a baseline (issue #789)."""
+    import time
+
+    import bed_refs
+    import bed_state as B
+    from printer_ops.bed import bed_config
+    from printer_ops.devices import get_device
+
+    dev = get_device("k1se")
+    lit = {"found": True, "switched": True, "on_for_frame": True, "verified_on": True}
+    return B.capture_reference(
+        dev,
+        bed_config(dev),
+        plate=True,
+        frame=(DATA / "empty.jpg").read_bytes(),
+        frame_z=0.2,
+        now=time.time(),
+        light_check=lambda: lit,
+        provenance=bed_refs.provenance("operator-capture", "from-file"),
+    )
 
 
 def in_process_tool(argv: list[str]) -> dict[str, Any]:
@@ -146,7 +186,7 @@ def test_a_detached_part_pauses_the_job_keeps_the_evidence_and_rings_the_owner(
 ) -> None:
     steps = [*HEALTHY[:2], at(200, "empty.jpg", 20)]
     code, out, outcomes = watch(tmp_path, steps, "--tg-dry-run", capsys=capsys)
-    assert code == 3
+    assert code == 3, out
     (o,) = outcomes
     assert o["action"] == "pause" and o["findings"][0]["kind"] == "part_gone"
     steps_ok = {s["name"]: s for s in o["steps"]}
@@ -165,6 +205,19 @@ def test_a_detached_part_pauses_the_job_keeps_the_evidence_and_rings_the_owner(
     assert cmds[1][:3] == ["tg", "--tag", "problem"] and "--photo" in cmds[1]
     # the evidence folder
     d = Path(o["evidence_dir"])
+    # the owner gets the incident frame AND the raw stored reference it was compared with, with its metadata
+    photos = [cmds[1][i + 1] for i, a in enumerate(cmds[1]) if a == "--photo"]
+    assert photos == [str(d / "frame.annotated.jpg"), str(d / "baseline.jpg")]
+    receipt = json.loads((d / "baseline.json").read_text(encoding="utf-8"))
+    assert receipt["id"] in cmds[1][-1] and f"sha256 {receipt['sha256']}" in cmds[1][-1]
+    assert (d / "baseline.jpg").read_bytes() == Path(receipt["image"]).read_bytes()
+    note = cmds[1][-1]
+    assert (
+        "taken 20" in note
+        and f"Z {receipt['z']}" in note
+        and "light on (verified True)" in note
+    )
+    assert f"status {receipt['status']}" in note and receipt["status"] == "valid"
     assert d.parent == tmp_path / "runs" and d.name.endswith("-k1se-jobwatch")
     for name in (
         "finding.json",

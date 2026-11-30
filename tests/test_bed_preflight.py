@@ -302,6 +302,23 @@ def test_the_line_runs_the_full_check_with_the_light_and_shows_what_the_light_di
     )
 
 
+def test_the_line_names_the_stored_reference_picture_with_its_time_z_light_and_status(
+    refs: None,
+) -> None:
+    """The owner opens `frame:` and `reference:` side by side: both are real files, the reference says when it was
+    taken, its Z, light and status."""
+    printer = LightPrinter("complete", 200.0)
+    c = preflight.check_bed(
+        device(watch=WATCH), runner=runner_for(printer, printer.camera(), [])
+    )
+    [line] = [x for x in c.lines if x.startswith("reference: ")]
+    path = line.split(" ", 2)[1]
+    assert Path(path).is_file() and path.endswith(".jpg")
+    assert "(taken " in line and "time unknown" not in line
+    assert "Z 70.0" in line and "light " in line and "frame Z 70.0" in line
+    assert any(x.startswith("frame: ") for x in c.lines)
+
+
 def test_the_line_never_reads_the_watchers_verdict_for_a_poor_z(refs: None) -> None:
     """A fresh monitor verdict at the rest Z used to answer `--max-age`; the full path always takes a frame."""
     printer = FakePrinter("complete", 200.0)
