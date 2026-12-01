@@ -246,8 +246,9 @@ def test_a_best_view_reference_is_taken_lit_and_the_light_is_restored_last() -> 
     p = LightPrinter("complete", 200.0)
     r = B.capture_reference_best_view(
         device(),
-        CFG,
+        __import__("dataclasses").replace(CFG, reference_park_xy=(100.0, 100.0)),
         plate=True,
+        confirm_empty="TEST: plate inspected clear",
         part_height=20.0,
         adapter=p,
         camera=p.camera(),
@@ -267,15 +268,18 @@ def test_a_best_view_reference_is_taken_lit_and_the_light_is_restored_last() -> 
 def test_a_reference_from_a_saved_frame_never_touches_the_light() -> None:
     p = LightPrinter("complete", 200.0)
     data = Path(__file__).parent / "data" / "bed" / "u1_z200_clear_ref.jpg"
-    B.capture_reference(
-        device(),
-        CFG,
-        plate=True,
-        frame=data.read_bytes(),
-        frame_z=200.0,
-        now=1.0,
-        before_frame=lambda: p.log.append("light!"),
-    )
+    from errors import UsageError
+
+    with pytest.raises(UsageError, match="reference conditions"):
+        B.capture_reference(
+            device(),
+            CFG,
+            plate=True,
+            frame=data.read_bytes(),
+            frame_z=200.0,
+            now=1.0,
+            before_frame=lambda: p.log.append("light!"),
+        )
     assert p.log == []
 
 

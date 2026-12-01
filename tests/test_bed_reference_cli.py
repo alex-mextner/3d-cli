@@ -24,7 +24,11 @@ from errors import InvalidArgument, UsageError  # noqa: E402
 from printer_ops.bed import bed_config, refs_dir  # noqa: E402
 from printer_ops.devices import get_device  # noqa: E402
 from test_bed_light import PIN, LightPrinter  # noqa: E402
-from test_bed_view import CFG, DATA, device, xdg  # noqa: E402, F401  (xdg: the autouse temporary XDG dirs)
+from test_bed_view import CFG as VIEW_CFG, DATA, device, xdg  # noqa: E402, F401  (xdg: the autouse temporary XDG dirs)
+
+from dataclasses import replace  # noqa: E402 — optional image dependencies above
+
+CFG = replace(VIEW_CFG, reference_park_xy=(100.0, 100.0))  # declared parked position of the fake
 
 LIT = {"found": True, "switched": True, "on_for_frame": True, "verified_on": True}
 DEVICES = """u1:
@@ -48,18 +52,12 @@ def config(xdg: Path) -> None:  # noqa: F811 — the imported pytest fixture, us
 def seed(z: float, name: str, **kw: Any) -> dict[str, Any]:
     """Capture through the CONFIGURED printer: its camera source is part of the reference's identity, so a record made
     for another device object would be INCOMPATIBLE with the one the CLI reads."""
+    from reference_conditions_fixtures import seed_reference
     kw.setdefault("light_check", lambda: LIT)
-    kw.setdefault("provenance", bed_refs.provenance("operator-capture", "from-file"))
+    kw.setdefault("provenance", bed_refs.provenance("operator-capture", "test", why="TEST: plate inspected clear"))
     dev = get_device("u1")
-    return B.capture_reference(
-        dev,
-        bed_config(dev),
-        plate=True,
-        frame=(DATA / name).read_bytes(),
-        frame_z=z,
-        now=time.time(),
-        **kw,
-    )
+    return seed_reference(dev, bed_config(dev), (DATA / name).read_bytes(), z, time.time(), **kw)
+
 
 
 def test_a_reference_of_another_camera_source_is_incompatible_not_valid(
@@ -99,6 +97,7 @@ def make_legacy(ref: dict[str, Any]) -> None:
         "captured_at",
         "generation",
         "batch",
+        "capture_conditions",
     ):
         meta.pop(k, None)
     path.write_text(json.dumps(meta), encoding="utf-8")
@@ -206,7 +205,7 @@ def test_show_prints_the_record_and_writes_an_overlay_and_a_sheet_without_touchi
     for word in (
         "VALID",
         ref["path"],
-        "requested 10.0, settled not recorded (from-file)",
+        "requested 10.0, settled 10.0 (fixture-telemetry)",
         "read on after the settle True",
         "validation:  PASS",
         "operator-capture",
@@ -272,9 +271,9 @@ def test_show_refuses_an_unknown_id_and_a_z_list(
 def test_check_validates_the_pixels_and_never_decides_the_bed_was_empty(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    old = seed(200.0, "u1_z200_clear_ref.jpg")
+    old = seed(10.0, "u1_z10_clear_ref.jpg")
     make_legacy(old)
-    code, out = run(capsys, "--check", "--z", "200", "--json")
+    code, out = run(capsys, "--check", "--z", "10", "--json")
     [row] = json.loads(out)
     assert code == 0 and row["ok"] is True and row["upgraded"] is True
     assert row["status"] == "unvalidated" and any(
@@ -292,22 +291,22 @@ def test_check_confirm_empty_records_the_owners_word_but_a_legacy_light_stays_un
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     old = seed(
-        200.0, "u1_z200_clear_ref.jpg", light_state=lambda: "on", light_check=None
+        10.0, "u1_z10_clear_ref.jpg", light_state=lambda: "on", light_check=None
     )
     make_legacy(old)
     code, out = run(
         capsys,
         "--check",
         "--id",
-        bed_refs.reference_id((DATA / "u1_z200_clear_ref.jpg").read_bytes()),
+        bed_refs.reference_id((DATA / "u1_z10_clear_ref.jpg").read_bytes()),
         "--confirm-empty",
         "I cleared the plate and looked",
         "--json",
     )
     [row] = json.loads(out)
-    assert code == 0 and row["provenance_recorded"] is True and row["status"] == "valid"
+    assert code == 0 and row["provenance_recorded"] is True and row["status"] == "unvalidated"
     assert (
-        row["job_watch"]["usable"] is False and "unlit" in row["job_watch"]["why_not"]
+        row["job_watch"]["usable"] is False and "unvalidated" in row["job_watch"]["why_not"]
     )  # never a fabricated LED check
     meta = json.loads(Path(old["path"]).with_suffix(".json").read_text())
     assert meta["provenance"] == {
@@ -381,7 +380,7 @@ def test_reset_revokes_only_the_selected_reference_and_keeps_every_file(
     )  # nothing moved or removed
     _, out = run(capsys, "--json")
     status = {r["z"]: r["status"] for r in json.loads(out)}
-    assert status == {10.0: "valid", 70.0: "revoked", 200.0: "valid"}
+    assert status == {10.0: "valid", 70.0: "revoked", 200.0: "invalid"}
     assert res["still_usable"] and refs[1]["id"] not in res["still_usable"]
 
 
@@ -567,7 +566,7 @@ UNVERIFIED = {
         ({"provenance": None}, "unvalidated"),  # nobody vouched the bed was empty
         (
             {"light_check": lambda: UNVERIFIED},
-            "unknown light",
+            "light must be read back ON",
         ),  # the light was commanded, never read on
     ],
 )
@@ -628,6 +627,7 @@ def trip(p: LightPrinter, heights: list[float]) -> dict[str, Any]:
         device(),
         CFG,
         heights,
+        confirm_empty="TEST: plate physically inspected clear",
         part_height=20.0,
         adapter=p,
         camera=p.camera(),
@@ -640,9 +640,9 @@ def test_capture_heights_publishes_a_lit_validated_set_together_and_puts_everyth
     None
 ):
     p = LightPrinter("complete", 200.0)
-    res = trip(p, [100.0, 70.0])
+    res = trip(p, [50.0, 70.0])
     assert res["published"] is True and res["view"]["restored"] is True and p.z == 200.0
-    assert [r["z_requested"] for r in res["heights"]] == [100.0, 70.0] and all(
+    assert [r["z_requested"] for r in res["heights"]] == [50.0, 70.0] and all(
         r["ok"] for r in res["heights"]
     )
     log = p.log
@@ -654,12 +654,13 @@ def test_capture_heights_publishes_a_lit_validated_set_together_and_puts_everyth
         sum(1 for e in log if e.endswith("VALUE=1")) == 1
     )  # the light was switched on ONCE
     listed = {r["z"]: r for r in B.list_references("u1")}
-    assert set(listed) == {70.0, 100.0}
+    assert set(listed) == {70.0, 50.0}
     for z, r in listed.items():
         assert r["schema"] == 2 and r["light"] == "on" and r["batch"] == res["batch"]
         assert r["provenance"] == {
-            "empty_basis": "operator-capture",
+            "empty_basis": "owner-assumed",
             "method": "heights",
+            "why": "TEST: plate physically inspected clear",
         }
         assert r["light_check"]["verified_on"] is True and r["validation"]["ok"] is True
         assert (
@@ -679,7 +680,7 @@ def test_one_failing_height_publishes_nothing_and_says_which_and_why() -> None:
 
     def second_height_loses_the_light() -> None:
         grabs.append(1)
-        if len(grabs) >= 2:
+        if abs(p.z - 70.0) < 0.1:
             p.hidden.add(
                 PIN
             )  # the printer stops reporting its light: it can no longer be read as on
@@ -688,7 +689,8 @@ def test_one_failing_height_publishes_nothing_and_says_which_and_why() -> None:
     res = H.capture_heights(
         device(),
         CFG,
-        [100.0, 70.0],
+        [50.0, 70.0],
+        confirm_empty="TEST: plate physically inspected clear",
         part_height=20.0,
         adapter=p,
         camera=cam,
@@ -697,9 +699,7 @@ def test_one_failing_height_publishes_nothing_and_says_which_and_why() -> None:
     )
     assert res["published"] is False and res["ids"] == [] and res["batch"] is None
     bad = [r for r in res["heights"] if not r["ok"]]
-    assert [r["z_requested"] for r in bad] == [70.0] and "not read as on" in bad[0][
-        "reasons"
-    ][0]
+    assert [r["z_requested"] for r in bad] == [70.0] and any("light" in reason for reason in bad[0]["reasons"])
     assert "nothing was published" in res["refused"] and B.list_references("u1") == []
     assert not list(refs_dir("u1").glob("plate-*")) and not list(
         refs_dir("u1").glob(".stage-*")
@@ -721,7 +721,7 @@ def test_a_light_that_was_only_commanded_never_makes_a_lit_reference() -> None:
     assert res["published"] is False and B.list_references("u1") == []
     assert (
         "light was not read as on" in res["heights"][0]["reasons"][0]
-        or "not lit" in res["heights"][0]["reasons"][0]
+        or "light must be read back ON" in res["heights"][0]["reasons"][0]
     )
     assert res["light"]["switched"] is True and res["light"]["verified_on"] is False
 
@@ -749,7 +749,8 @@ def test_capture_heights_needs_a_writable_printer_and_heights_the_camera_sees() 
             device(access="read-only"),
             CFG,
             [70.0],
-            part_height=20.0,
+            confirm_empty="TEST: plate physically inspected clear",
+        part_height=20.0,
             adapter=p,
             camera=p.camera(),
             sleep=lambda s: None,

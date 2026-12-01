@@ -81,23 +81,19 @@ def seed_reference() -> dict[str, Any]:
     """The empty-bed reference the job watch compares against: a stored, validated, lit one (schema 2) of the real
     K1 SE empty plate at Z 0.2. The job's own first frame is never a baseline (issue #789)."""
     import time
-
     import bed_refs
-    import bed_state as B
     from printer_ops.bed import bed_config
     from printer_ops.devices import get_device
+    from reference_conditions_fixtures import seed_reference as seed_bank_fixture
 
+    # This test exercises the job watcher reading a declared reference, not hardware
+    # admission. Public capture rejects a historical JPEG without motion/light proof.
     dev = get_device("k1se")
     lit = {"found": True, "switched": True, "on_for_frame": True, "verified_on": True}
-    return B.capture_reference(
-        dev,
-        bed_config(dev),
-        plate=True,
-        frame=(DATA / "empty.jpg").read_bytes(),
-        frame_z=0.2,
-        now=time.time(),
+    return seed_bank_fixture(
+        dev, bed_config(dev), (DATA / "empty.jpg").read_bytes(), .2, time.time(),
         light_check=lambda: lit,
-        provenance=bed_refs.provenance("operator-capture", "from-file"),
+        provenance=bed_refs.provenance("owner-assumed", "synthetic watcher fixture", why="TEST: clear plate"),
     )
 
 

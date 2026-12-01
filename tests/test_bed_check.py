@@ -150,11 +150,14 @@ def test_check_without_a_view_says_out_of_view_not_empty(refs: None) -> None:
 
 
 def test_a_reference_is_taken_from_the_best_view_and_the_bed_goes_back() -> None:
-    printer = FakePrinter("complete", 200.0)
+    from test_bed_light import LightPrinter
+
+    printer = LightPrinter("complete", 200.0)
     r = B.capture_reference_best_view(
         device(),
-        CFG,
+        __import__("dataclasses").replace(CFG, reference_park_xy=(100.0, 100.0)),
         plate=True,
+        confirm_empty="TEST: plate inspected clear",
         part_height=20.0,
         adapter=printer,
         camera=ZCamera(printer, FRAMES),
@@ -176,8 +179,9 @@ def test_a_reference_is_never_taken_while_a_job_runs() -> None:
     with pytest.raises(UsageError, match="printing"):
         B.capture_reference_best_view(
             device(),
-            CFG,
+            __import__("dataclasses").replace(CFG, reference_park_xy=(100.0, 100.0)),
             plate=True,
+        confirm_empty="TEST: plate inspected clear",
             adapter=printer,
             camera=ZCamera(printer, FRAMES),
             sleep=lambda s: None,

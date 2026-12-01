@@ -25,7 +25,6 @@ np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 import bed_part  # noqa: E402
 import bed_refs  # noqa: E402
-import bed_state as B  # noqa: E402
 from bed_ref_fixtures import block, jpeg, paste, plate_frame, u1_device  # noqa: E402
 from printer_ops import jobwatch as J  # noqa: E402
 from printer_ops import jobwatch_run as R  # noqa: E402
@@ -93,18 +92,12 @@ def store(
     **kw: Any,
 ) -> dict[str, Any]:
     dev = get_device(name)
-    return B.capture_reference(
-        dev,
-        bed_config(dev),
-        plate=True,
-        frame=jpg,
-        frame_z=z,
-        now=kw.pop("now", time.time()),
+    from reference_conditions_fixtures import seed_reference
+    return seed_reference(
+        dev, bed_config(dev), jpg, z, kw.pop("now", time.time()),
         light_check=(lambda: LIT) if light else (lambda: COMMANDED),
-        provenance=bed_refs.provenance("operator-capture", "from-file")
-        if provenance
-        else None,
-        **kw,
+        provenance=bed_refs.provenance("operator-capture", "test", why="TEST: plate inspected clear")
+        if provenance else None, **kw,
     )
 
 
@@ -205,7 +198,7 @@ def test_without_a_valid_lit_reference_every_reading_is_blind_with_the_fix_comma
     ("kw", "word"),
     [
         ({"provenance": False}, "unvalidated"),  # nobody vouched the bed was empty
-        ({"light": False}, "unlit"),  # a light that was never read on
+        ({"light": False}, "unvalidated"),  # a light that was never read on
         ({"now": time.time() - 90 * 86400}, "stale"),
     ],
 )

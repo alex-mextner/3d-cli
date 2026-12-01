@@ -55,13 +55,16 @@ def record(**over: Any) -> dict[str, Any]:
             z_settled=10.0,
             z_source="printer-read",
             light_check=check,
-            provenance=R.provenance("operator-capture", "capture"),
-            validation=R.validation_record(True, [], {"luma_p50": 120.0}, NOW - DAY),
+            provenance=R.provenance("operator-capture", "capture", why="TEST: empty plate inspected"),
+            validation=R.validation_record(True, [], {"luma_p50": 120.0, "plate_view": 0.98, "occlusion_checked": True}, NOW - DAY),
             generation=0,
             batch=None,
             now=NOW - DAY,
         ),
     }
+    from reference_conditions_fixtures import proof
+
+    meta["capture_conditions"] = proof(JPEG, 10, NOW - DAY)
     meta.update(over)
     return meta
 
@@ -199,7 +202,7 @@ def test_a_light_that_was_only_commanded_is_recorded_unknown_and_never_job_usabl
     )
     meta = record(light=light, light_check=check)
     a = status(meta)
-    assert a.status == R.VALID and not R.job_usable(
+    assert a.status == R.UNVALIDATED and not R.job_usable(
         meta, a
     )  # valid picture, but not lit for the job watch
     read_off = {**LIT, "verified_on": False}
@@ -248,13 +251,16 @@ def make_store(tmp_path: Path, n: int = 3) -> tuple[Path, list[dict[str, Any]]]:
                 z_settled=z,
                 z_source="printer-read",
                 light_check=R.light_for_record(LIT, True)[1],
-                provenance=R.provenance("operator-capture", "heights"),
-                validation=R.validation_record(True, [], {}, NOW),
+                provenance=R.provenance("operator-capture", "heights", why="TEST: empty plate inspected"),
+                validation=R.validation_record(True, [], {"plate_view": 0.98, "occlusion_checked": True}, NOW),
                 generation=0,
                 batch="b1",
                 now=NOW - DAY,
             ),
         )
+        from reference_conditions_fixtures import proof
+
+        meta["capture_conditions"] = proof(jpeg, z, NOW - DAY)
         stem = R.stem("plate", z)
         (d / f"{stem}.json").write_text(json.dumps(meta), encoding="utf-8")
         (d / f"{stem}.jpg").write_bytes(jpeg)

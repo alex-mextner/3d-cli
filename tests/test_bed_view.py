@@ -83,9 +83,15 @@ class FakePrinter:
 
     def query(self, objects: str) -> dict[str, Any]:
         self.queries += 1
-        return {"webhooks": {"state": "ready" if self.ready else "shutdown"},
+        return {"virtual_sdcard": {"is_active": self.raw == "printing"},
+                "pause_resume": {"is_paused": self.raw == "paused"},
+                "webhooks": {"state": "ready" if self.ready else "shutdown"},
                 "print_stats": {"state": self.raw, "filename": self.filename or ""},
-                "toolhead": {"position": [100.0, 100.0, self.z, 0.0], "homed_axes": self.homed},
+                "toolhead": {"position": [100.0, 100.0, self.z, 0.0], "homed_axes": self.homed,
+                             "print_time": 100., "estimated_print_time": 101.},
+                "idle_timeout": {"state": "Ready"},
+                "motion_report": {"live_position": [100., 100., self.z, 0.],
+                                  "live_velocity": 0., "live_extruder_velocity": 0.},
                 "gcode_move": {"gcode_position": [100.0, 100.0, self.z - self.offset, 0.0]}}
 
     def run_gcode(self, script: str, *, timeout: float = 120.0) -> None:

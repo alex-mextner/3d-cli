@@ -84,7 +84,7 @@ def mode_flags(args: argparse.Namespace) -> set[str]:
     if args.reset:
         return {"reset", "id", "z", "all", "plate", "light", "why", "delete", "yes"}
     if args.capture and args.heights is not None:
-        return {"heights", "no_plate", "part_height"}
+        return {"heights", "no_plate", "part_height", "confirm_empty"}
     return set()
 
 
@@ -125,6 +125,10 @@ def validate(args: argparse.Namespace) -> None:
         _validate_confirm(args)
     if args.reset:
         _validate_reset(args)
+    if args.capture and not str(args.confirm_empty or '').strip():
+        raise _usage('--capture requires --confirm-empty WHY after physically clearing and inspecting the plate; '
+                     'running capture or asking to print is not empty-bed confirmation')
+
 
 
 def _validate_heights(args: argparse.Namespace) -> None:
@@ -151,14 +155,14 @@ def _validate_pick(args: argparse.Namespace) -> None:
 
 
 def _validate_confirm(args: argparse.Namespace) -> None:
-    if not args.check:
-        raise _usage("--confirm-empty goes with --check")
+    if not (args.check or args.capture):
+        raise _usage("--confirm-empty goes with --check or --capture")
     if not args.confirm_empty.strip():
         raise _usage(
             "--confirm-empty needs the reason: why do you say the bed was empty?",
             'e.g. --confirm-empty "I cleared the plate and looked"',
         )
-    if args.id is None and args.z is None:
+    if args.check and args.id is None and args.z is None:
         raise _usage(
             "--confirm-empty vouches for the references you name: pass --id or --z",
             "Your word is never applied to every reference at once.",
@@ -382,6 +386,19 @@ def _provenance_line(prov: dict[str, Any] | None) -> str:
     )
 
 
+def _parking_line(d: dict[str, Any]) -> str:
+    from printer_ops.reference_conditions import proof_problem
+
+    proof = _dict(d.get("capture_conditions"))
+    why = proof_problem(proof)
+    if why:
+        return "  head park:   UNVERIFIED: " + why
+    return (f"  head park:   XY {proof.get('park_xy')}, "
+            f"before {_dict(proof.get('before')).get('position')}, "
+            f"after {_dict(proof.get('after')).get('position')}; "
+            f"frame sha256 {proof.get('frame_sha256')}")
+
+
 def _show_text(d: dict[str, Any], overlay: str | None) -> str:
     val = _dict(d.get("validation")) if isinstance(d.get("validation"), dict) else None
     detail = _dict(d.get("z_detail"))
@@ -397,6 +414,7 @@ def _show_text(d: dict[str, Any], overlay: str | None) -> str:
         f"  Z:           requested {detail.get('requested', '?')}, settled {_or(detail.get('settled'), 'not recorded')}"
         + (f" ({detail['source']})" if detail.get("source") else ""),
         _light_line(d, check),
+        _parking_line(d),
         f"  captured:    {d.get('captured_at') or _stamp(d.get('ts'))}"
         + ("" if d["age_days"] is None else f" ({d['age_days']:.0f} d ago)"),
         _validation_line(val),
@@ -499,7 +517,7 @@ def check_one(
     _, surface, _ = B.build_masks(device, cfg, z, img.shape[:2])
     cam = B.camera_model(device, cfg)
     result = bed_refcheck.frame_validity(
-        img, surface, None if cam is None else B.bed_in_view(cam, z)
+        img, surface, B.z_match(device, cfg).picker_view(z) if cam is not None or cfg.views else None
     )
     lit = float(result.metrics.get("luma_p50", 0.0)) >= bed_refcheck.MIN_MEDIAN_LUMA
     meta = dict(e.meta)
@@ -692,6 +710,7 @@ def cmd_heights(args: argparse.Namespace, device: Device, cfg: BedConfig) -> int
         H.parse_heights(args.heights),
         plate=not args.no_plate,
         part_height=args.part_height,
+        confirm_empty=args.confirm_empty,
     )
     print(json.dumps(res, indent=1, default=str) if args.json else H.text(device, res))
     return 0 if res["published"] and res["view"]["restored"] else 1

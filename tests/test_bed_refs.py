@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 import bed_refs as R
-from errors import InvalidArgument
+from errors import InvalidArgument, UsageError
 from printer_ops import bed as pbed
 from printer_ops import bed_light as BL
 from test_bed_light import PIN, LightPrinter
@@ -28,7 +28,7 @@ import bed_refresh as RF  # noqa: E402  (needs numpy + OpenCV)
 import bed_state as B  # noqa: E402
 from bed_trust import capture_trusted  # noqa: E402
 
-CFG = pbed.BedConfig(enabled=True, auto_view=True)
+CFG = pbed.BedConfig(enabled=True, auto_view=True, reference_park_xy=(100.0, 100.0))
 NOW = 1_800_000_000.0  # a wall-clock time: references are dated against it
 DAY = 86400.0
 CLEAR_AT_70 = {200.0: "u1_occupied_1400.jpg", 70.0: "u1_z10_clear_ref.jpg"}
@@ -490,15 +490,12 @@ def test_the_bed_check_prefers_the_reference_taken_with_the_same_light_state() -
     assert dark["reference_light_mismatch"] is False
 
 
-def test_a_dark_reference_only_is_a_marked_light_mismatch_for_a_lit_frame() -> None:
+def test_a_dark_reference_cannot_vouch_for_a_clear_plate() -> None:
     capture(70.0, "u1_z10_clear_ref.jpg", light="off")
     capture(200.0, "u1_z200_clear_ref.jpg", light="off")
     v = judge(LightPrinter("complete", 200.0, lit=False), CLEAR_AT_70)
-    assert (
-        v["reference_light_mismatch"] is True
-        and "reference_light_mismatch" in v["reason"]
-    )
-    assert v["bed"] == "clear" and v["reference"]["light"] == "off"
+    assert v['bed'] == 'unknown'
+    assert 'light' in v['reason'] and 'unvalidated' in v['reason']
 
 
 # ---- bed reference --refresh -----------------------------------------------------------------------------
@@ -582,7 +579,7 @@ def test_refresh_refuses_a_frame_that_is_not_a_confident_clear_and_stores_nothin
     old_refs()
     before = sorted(p.name for p in pbed.refs_dir("u1").iterdir())
     res = refresh(LightPrinter("complete", 200.0), occupied)
-    assert res["refreshed"] is False and "not clear with the plate on" in res["refused"]
+    assert res["refreshed"] is False and "objects are visible" in res["refused"]
     assert sorted(p.name for p in pbed.refs_dir("u1").iterdir()) == before
     assert journal() == []
 
@@ -596,42 +593,29 @@ def test_refresh_refuses_when_the_light_could_not_be_switched_on() -> None:
     assert len(B.list_references("u1")) == 2
 
 
-def test_refresh_on_a_printer_without_a_light_stores_the_frame_with_an_unknown_light() -> (
-    None
-):
+def test_refresh_without_verified_light_refuses_to_create_a_reference() -> None:
     old_refs(now=NOW - 60 * DAY)
-    res = refresh(FakePrinter("complete", 200.0), CLEAR_AT_70, assume="I looked")
-    assert res["refreshed"] is True and res["new_reference"]["light"] == "unknown"
-    assert [r["ts"] for r in B.list_references("u1") if r["z"] == 75.0] == [NOW]  # at the best view, on the owner's word
-    [new] = [r for r in B.list_references("u1") if r["z"] == 75.0]
-    assert new["status"] == "valid" and new["provenance"]["empty_basis"] == "owner-assumed"  # the owner's word, no light
+    with pytest.raises(UsageError, match="light must be read back ON"):
+        refresh(FakePrinter("complete", 200.0), CLEAR_AT_70, assume="I looked")
+    assert len(B.list_references("u1")) == 2
 
 
 def test_refresh_never_touches_a_printing_printer() -> None:
     old_refs()
     p = LightPrinter("printing", 3.0)
     cam = ZCamera(p, CLEAR_AT_70)
-    res = refresh(p, CLEAR_AT_70, cam=cam)
-    assert res["refreshed"] is False and "is printing" in res["refused"]
+    with pytest.raises(UsageError, match="printing"):
+        refresh(p, CLEAR_AT_70, cam=cam)
     assert cam.grabs == 0 and p.scripts == []
     assert len(B.list_references("u1")) == 2
 
 
-def test_assume_empty_stores_the_frame_on_the_owners_word_and_keeps_the_reason(occupied: dict[float, str]) -> None:
+def test_explicit_empty_confirmation_cannot_override_visible_objects(occupied: dict[float, str]) -> None:
     old_refs()
     p = LightPrinter("complete", 200.0, lit=False)
     res = refresh(p, occupied, assume="plate wiped, I looked at it")
-    assert res["refreshed"] is True
-    new = res["new_reference"]
-    assert (
-        new["assumed_empty"] == "plate wiped, I looked at it" and new["light"] == "on"
-    )
-    meta = json.loads(
-        Path(new["path"]).with_suffix(".json").read_text(encoding="utf-8")
-    )
-    assert meta["assumed_empty"] == "plate wiped, I looked at it"
-    [line] = journal()
-    assert line["mode"] == "assumed" and line["why"] == "plate wiped, I looked at it"
+    assert res['refreshed'] is False and 'objects are visible' in res['refused']
+    assert len(B.list_references('u1')) == 2 and journal() == []
     assert p.z == 200.0 and p.lit is False
 
 
@@ -643,10 +627,9 @@ def test_assume_empty_needs_no_reference_at_the_view_and_still_refuses_a_printin
     )  # no reference at all yet
     assert res["refreshed"] is True and len(B.list_references("u1")) == 1
     p = LightPrinter("printing", 3.0)
-    assert (
-        refresh(p, CLEAR_AT_70, assume="empty")["refreshed"] is False
-        and p.scripts == []
-    )
+    with pytest.raises(UsageError, match="printing"):
+        refresh(p, CLEAR_AT_70, assume="empty")
+    assert p.scripts == []
 
 
 def test_refresh_without_any_reference_cannot_judge_and_names_the_capture() -> None:
@@ -657,7 +640,7 @@ def test_refresh_without_any_reference_cannot_judge_and_names_the_capture() -> N
 # ---- watch.bed.auto_reference ---------------------------------------------------------------------------
 
 
-AUTO = pbed.BedConfig(enabled=True, auto_view=True, auto_reference=True)
+AUTO = pbed.BedConfig(enabled=True, auto_view=True, auto_reference=True, reference_park_xy=(100.0, 100.0))
 
 
 def test_auto_reference_refreshes_after_a_confident_clear_and_journals_it() -> None:

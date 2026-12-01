@@ -90,6 +90,7 @@ def auto_refresh(
             light_check=lambda: verdict.get("light"),
             provenance=R.provenance("verified-clear", "refresh", evidence=_evidence(verdict)),
             z_source="check-verdict",
+            capture_conditions=verdict.get("capture_conditions"),
         )
     except Exception as exc:  # noqa: BLE001 — a failed refresh never changes the verdict it came from
         return {"refreshed": False, "reason": f"{type(exc).__name__}: {exc}"}
@@ -124,12 +125,17 @@ def _take(
     light: LightSession,
     judge: Callable[[], dict[str, Any]],
     now: float | None,
+    capture_guard: Any,
 ) -> dict[str, Any]:
     """Judge a fresh frame (`judge`), then store it as the reference when it may be. The frame that is judged is
     the frame that is stored."""
-    v = {**judge(), "light": light.report.to_dict()}  # what the light did for THIS frame
+    from printer_ops.reference_conditions import observed_frame
+
+    v = {**observed_frame(capture_guard, judge), "light": light.report.to_dict()}  # what the light did for THIS frame
     if v.get("bed") == PRINTING:
         return {**v, **_printing_refusal(device)}
+    if v.get('occupied_confident') is True:
+        return {**v, 'refreshed': False, 'refused': 'objects are visible: no empty-bed reference accepted'}
     refusal = None if assume is not None else R.refresh_refusal(v, cfg.auto_view_min)
     if refusal is None and not (
         v.get("raw_frame") and isinstance(v.get("z"), (int, float))
@@ -144,10 +150,11 @@ def _take(
         frame=Path(str(v["raw_frame"])).read_bytes(),
         frame_z=float(v["z"]),
         now=now,
-        light_check=light.report.to_dict,
+        light_check=light.checked_report,
         provenance=_provenance(assume, v),
         z_source="check-verdict",
         assumed=assume,
+        capture_conditions=v.get("capture_conditions"),
     )
     R.journal_refresh(
         device.name,
@@ -183,8 +190,15 @@ def refresh_reference(
 
     adapter = adapter if adapter is not None else make_adapter(device, timeout=10.0)
     camera = camera if camera is not None else B.camera_for(device)
+    from printer_ops.reference_conditions import CaptureGuard
+
+    guard = CaptureGuard(adapter, cfg.reference_park_xy)
+    guard.sample()
     match = B.z_match(device, cfg)
     refs = B.RefStore(device.name).load()
+    ctx = R.JudgeContext(light="on", plate=cfg.plate, max_age_days=cfg.reference_max_age_days,
+                         now=time.time() if now is None else now)
+    trusted_zs = [r.z for r in refs if r.z is not None and B.distrust(r, ctx) is None]
     light = LightSession(
         adapter,
         cfg.light,
@@ -204,6 +218,7 @@ def refresh_reference(
             assume=assume_empty,
             light=light,
             now=now,
+            capture_guard=guard,
             judge=lambda: B.one_shot(
                 device,
                 cfg,
@@ -229,11 +244,11 @@ def refresh_reference(
             adapter=adapter,
             judge=judge,
             view=view,
-            ref_zs=[r.z for r in refs if r.z is not None],
+            ref_zs=trusted_zs,
             stands=match,
             part_height_mm=part_height,
             sleep=sleep,
-            need_reference=assume_empty is None,
+            need_reference=assume_empty is None or bool(trusted_zs),
             settle_s=AUTO_VIEW_SETTLE_S if settle_s is None else settle_s,
         )
     res["light"] = light.report.to_dict()

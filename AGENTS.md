@@ -468,3 +468,7 @@ Run the full list, not a subset:
 - `dev run test` green (ruff + pytest + mypy); aliases still work; the smoke harness covers every
   command's `--help`.
 - Everything committed atomically, codex-reviewed, and PUSHED to origin.
+
+## Default delivery to printer memory (owner order 2026-11-30)
+
+For every approved, validated print, upload the ready G-code to the selected printer's local memory even when the owner will start it later from the panel. Verify the remote byte length and SHA-256 by reading the file back where supported; report the exact panel filename, materials, time and required filament. Keep thumbnails. An existing identical uploaded file needs verification, not another upload. Uploading does NOT authorize starting or resuming. Never overwrite a running job or upload while the printer is busy; explicitly report a pending upload instead of claiming it is queued. All editable models and print deliverables stay in `~/xp/garage-band/projects/<project>`; versions belong in Git.

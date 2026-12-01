@@ -295,11 +295,12 @@ def fixture_validity(name: str, z: float, dev: Any = None) -> RC.Validity:
         ("k1_z125_clear_later.jpg", 125.0, True),
     ],
 )
-def test_the_real_clear_references_of_the_repo_are_valid(
+def test_reference_visibility_is_checked_separately_from_brightness(
     name: str, z: float, roi: bool
 ) -> None:
     v = fixture_validity(name, z, roi_device() if roi else None)
-    assert v.ok, v.reasons
+    # Historical Z200 views show only 15%; an uncalibrated ROI cannot prove whole-plate visibility.
+    assert v.ok == (z == 10.0 and not roi), v.reasons
     assert (
         v.metrics["luma_p50"] >= RC.MIN_MEDIAN_LUMA
         and v.metrics["clipped_share"] < 0.05

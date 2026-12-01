@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_printer_bed_workflows import GCODE, HAND_ROI, jpeg, u1_after_job, u1_with_light, write_u1
+from .test_printer_bed_workflows import GCODE, HAND_ROI, jpeg, seed_historical_reader_fixture, u1_after_job, u1_with_light, write_u1
 from .workflow_helper import run_cli
 
 pytest.importorskip("numpy")
@@ -26,7 +26,7 @@ def test_the_owners_word_is_recorded_and_the_start_gate_passes_until_a_new_job(t
     (tmp_path / "part.gcode").write_text(GCODE, encoding="utf-8")
     with moon.serve():
         write_u1(tmp_path, moon, bed=BED)
-        assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0
+        seed_historical_reader_fixture(tmp_path, moon)
         assert run_cli(tmp_path, "printer", "upload", "u1", "part.gcode").returncode == 0
         moon.camera = jpeg("u1_occupied_1351.jpg")
         refused = run_cli(tmp_path, "printer", "start", "u1", "part.gcode", "--yes")

@@ -1529,3 +1529,44 @@ or printer unreachable; 2 usage error, unknown printer, bad config or fleet file
 ### Managed agent receivers
 
 `watch.agent_fallback: false` disables automatic temporary-agent creation when a registered subscriber is unavailable; registered subscribers and stdout remain active. The default is true for backwards compatibility. Combine with `watch.tg_fallback: false` when raw external messaging is not authorized (the default `tg_fallback: true` otherwise messages the user when no subscriber is live). Only actual booleans are accepted. A missing subscriber is still a delivery failure, not success.
+
+### Strict reference admission (owner order, 2026-11-30)
+
+Reference capture requires all of these together: a fresh explicit empty-plate confirmation,
+light read back ON, a readable unobstructed image with at least 85% calibrated plate visibility,
+and idle/homed head telemetry at the configured parking XY before and after the exposure.
+The frame hash binds that telemetry to the exact stored JPEG. Failed conditions leave previous
+references unchanged; multi-height capture publishes the whole validated set or nothing.
+
+Configure `watch.bed.reference_park_xy: [X, Y]` only after inspecting a real photo from that pose.
+There is no guessed default and no automatic XY travel. Position tolerance is 0.5 mm; movement
+during exposure above 0.05 mm is refused. With an uncalibrated camera, validated `watch.bed.views`
+for the requested Z are required. A configured ROI alone does not prove whole-plate visibility.
+
+After physically clearing the plate, parking the head using the printer's supported controls
+and checking that its coordinate system is homed:
+
+```sh
+3d printer bed reference u1 --capture --heights 10,30,70 --confirm-empty "I cleared and inspected the plate"
+3d printer bed reference u1 --show --sheet
+3d printer bed reference u1 --check --z 10
+3d printer bed reference u1 --reset --z 10 --why "Replace this reference"
+```
+
+These heights are examples, not travel permission; the camera and motion checks still apply.
+The first empty-plate confirmation is a physical observation by the owner, not a pixel inference
+and not an authorization an agent can invent. `--check --confirm-empty` cannot manufacture
+missing historical light or head-position evidence. Saved JPEG imports cannot be published as
+new trusted captures. Automatic refresh uses the same admission gate and refuses without
+contemporaneous head telemetry. No reference operation is a print-start command.
+
+Reference parking evidence includes `motion_report.live_position`, both live velocities,
+`idle_timeout.state`, and `toolhead.print_time` versus `estimated_print_time` before and after exposure.
+A commanded endpoint alone is insufficient: the queue must have completed and no new move may
+be scheduled during capture. These are firmware estimates, not encoder measurements.
+
+Stationarity uses both the commanded endpoint and `motion_report` live position/velocity,
+`idle_timeout` Ready/Idle, and an MCU estimated clock at least 0.5 s beyond the last scheduled
+move. Motion scheduled between the two exposure samples invalidates the frame even if the
+head returned to the same coordinates. These are firmware estimates, not encoder measurements.
+The admission guard issues GET queries only.

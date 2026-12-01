@@ -529,7 +529,7 @@ def test_capture_refused_while_printing(xdg: Path) -> None:
     from errors import UsageError
 
     with pytest.raises(UsageError, match="is printing"):
-        capture_trusted(device(), pbed.BedConfig(enabled=True), plate=True, camera=FakeCamera("k1_z125_clear_ref.jpg"),
+        B.capture_reference(device(), pbed.BedConfig(enabled=True), plate=True, camera=FakeCamera("k1_z125_clear_ref.jpg"),
                             printer_fn=lambda d: ("printing", 1.0))
 
 
@@ -626,7 +626,7 @@ def test_an_undecodable_frame_is_a_clean_error(xdg: Path) -> None:
     dev, cfg = device(), pbed.BedConfig(enabled=True)
     with pytest.raises(UsageError, match="a finite number"):
         capture_trusted(dev, cfg, plate=True, frame=b"x", frame_z=float("nan"))
-    with pytest.raises(UsageError, match="--from frame is unusable"):
+    with pytest.raises(UsageError, match="frame is unusable"):
         capture_trusted(dev, cfg, plate=True, frame=b"not a jpeg", frame_z=200.0)
     capture_trusted(dev, cfg, plate=True, camera=FakeCamera("u1_z200_clear_ref.jpg"),
                         printer_fn=lambda d: ("idle", 200.0))

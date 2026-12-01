@@ -17,10 +17,10 @@ surface at 480 px width:
   k1_z125_clear_ref.jpg             43194   (roi)    39 / 120 / 192      0.1 %          0.1 %
   k1_z125_clear_later.jpg (dark)    43194   (roi)    27 / 110 / 193      0.2 %          2.7 %
 
-so a reference needs a plate view of at least the bed check's own `view_min` (0.10: the U1 at Z 200 passes with
-0.149), 2000 plate pixels, a plate median of at least 25 (the darkest legitimate reference is 35; a black frame
-is 0), and at most 25 % clipped pixels (the brightest is 1.2 %; a blown-out frame is ~100 %). A frame taken in
-the DARK is the failure that matters: the picture says nothing about the plate whatever the light switch said.
+A reference now requires at least 85% verified plate visibility, 2000 plate pixels, a plate median
+of at least 25 and at most 25% clipped pixels. Legacy Z200 views above remain diagnostic images
+and are not admissible references. Unknown visibility, a flat image and detected head occlusion
+are rejected. These thresholds are conservative design choices; the head detector is heuristic.
 
 JOB FRAMES are judged looser: the 2026-11-30 u1 frames of a white, clipped part on the plate have 27-30 % of the
 plate clipped and 15-31 % dark while the plate is plainly readable, so a frame is `unreadable` only when more
@@ -51,8 +51,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import numpy as np
 
-VALIDATOR_VERSION = 1
-MIN_REF_VIEW = 0.10  # share of the plate in the frame: bed_state.Thresholds.view_min
+VALIDATOR_VERSION = 2
+MIN_REF_VIEW = 0.85  # a reference must show most of the plate, not just an empty corner
 MIN_PLATE_PX = 2000
 MIN_MEDIAN_LUMA = 25.0
 MAX_REF_CLIPPED = 0.25
@@ -114,7 +114,9 @@ def frame_validity(
     m = plate_stats(img, surface)
     m["plate_view"] = None if view is None else round(float(view), 4)
     why: list[str] = []
-    if view is not None and view < MIN_REF_VIEW:
+    if view is None:
+        why.append("plate visibility is unverified: calibrate this camera/view before taking a reference")
+    elif not MIN_REF_VIEW <= view <= 1:
         why.append(
             f"only {view:.0%} of the plate is in the camera's view (needs {MIN_REF_VIEW:.0%}): the plate is not visible"
         )
@@ -132,6 +134,14 @@ def frame_validity(
             why.append(
                 f"over-exposed: {m['clipped_share']:.0%} of the plate is clipped white (at most {MAX_REF_CLIPPED:.0%})"
             )
+    spread = float(luma(img).std())
+    m['contrast_std'] = round(spread, 3)
+    m['occluder_share'] = round(smooth_blob_share(img), 4)
+    m['occlusion_checked'] = True
+    if spread < LOW_CONTRAST_STD:
+        why.append('low contrast: covered or unreadable reference camera')
+    if m['occluder_share'] >= OCCLUDER_MIN_SHARE:
+        why.append('possible head occlusion: park the head away and inspect the whole plate')
     return Validity(not why, why, m)
 
 

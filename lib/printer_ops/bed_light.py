@@ -337,6 +337,11 @@ class LightSession:
             return
         self.report.restored = True
 
+    def checked_report(self) -> dict[str, Any]:
+        """Read the light immediately after a reference exposure, before restoring it."""
+        self.verify()
+        return self.report.to_dict()
+
     def verify(self) -> bool | None:
         """Read the light object again and record whether it IS on now (`report.verified_on`): a successful
         light command alone proves nothing (a macro that does nothing succeeds). None: no light, or the state

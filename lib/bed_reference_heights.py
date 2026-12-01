@@ -10,7 +10,7 @@ light was read on. If ANY height fails nothing is published and the report says 
 otherwise the whole set is published together (staged beside the others and renamed in; a failure while publishing puts
 the replaced references back) and the ledger records the batch.
 
-Provenance is `operator-capture`: running this command says the plate is clear. Nothing infers emptiness from pixels.
+Provenance requires explicit --confirm-empty after physical inspection. Running capture alone does not establish emptiness.
 
 The printer and the camera are injected so the tests never touch a real one. Numpy + OpenCV via `bed_state`.
 """
@@ -89,6 +89,7 @@ def _trip(
     part_height: float | None,
     sleep: Callable[[float], None],
     settle_s: float,
+    guard: Any,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """(one frame per height, the light report, how the trip went). Nothing is stored."""
     import bed_view
@@ -124,7 +125,10 @@ def _trip(
                 sleep(settle_s)
                 light.verify()  # read the light object again: a command alone proves nothing
                 settled = bed_view.read_motion(adapter).z
+                before = guard.sample()
                 jpeg, frozen = B._fresh_frame(device, camera, sleep, cfg)
+                conditions = guard.finish(before, jpeg)
+                light.verify()
                 shots.append(
                     {
                         "z": z,
@@ -132,6 +136,7 @@ def _trip(
                         "jpeg": jpeg,
                         "frozen": frozen,
                         "light": dict(light.report.to_dict()),
+                        "conditions": conditions,
                     }
                 )
         restore_error = trip.restore_error
@@ -153,6 +158,7 @@ def _stage(
     plate: bool,
     batch: str,
     now: float,
+    confirm_empty: str,
 ) -> tuple[list[B.Staged | None], list[dict[str, Any]]]:
     """Check every height: (the staged reference or None, the per-height report)."""
     staged: list[B.Staged | None] = []
@@ -164,7 +170,7 @@ def _stage(
         st: B.Staged | None = None
         if not why and shot is not None:
             try:
-                st = _prepare(device, cfg, d, shot, plate, batch, now)
+                st = _prepare(device, cfg, d, shot, plate, batch, now, confirm_empty)
             except UsageError as exc:
                 why = [exc.message]
             else:
@@ -206,6 +212,7 @@ def _prepare(
     plate: bool,
     batch: str,
     now: float,
+    confirm_empty: str,
 ) -> B.Staged:
     return B.prepare_reference(
         device,
@@ -219,14 +226,17 @@ def _prepare(
         from_file=False,
         z_source="printer-read",
         light_check=lambda: shot["light"],
-        provenance=bed_refs.provenance("operator-capture", "heights"),
+        provenance=bed_refs.provenance("owner-assumed", "heights", why=confirm_empty),
+        capture_conditions=shot["conditions"],
         batch=batch,
     )
 
 
 def _record_problem(st: B.Staged) -> list[str]:
     """Why a prepared reference may not be published: the picture does not validate, or the light was not READ on."""
-    out: list[str] = []
+    from printer_ops.reference_conditions import record_problems
+
+    out = record_problems(st.extras)
     val = st.extras["validation"]
     if not val["ok"]:
         out += [str(r) for r in val["reasons"]] or ["the picture failed validation"]
@@ -285,6 +295,8 @@ def _refusal(
     view: dict[str, Any], clashes: Sequence[str], report: Sequence[dict[str, Any]]
 ) -> str | None:
     """Why nothing may be published (None when the whole set may be)."""
+    if not view["restored"]:
+        return "bed restoration failed; no reference batch published"
     if view["stopped"]:
         return str(view["stopped"])
     if clashes:
@@ -307,15 +319,22 @@ def capture_heights(
     now: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
     settle_s: float | None = None,
+    confirm_empty: str | None = None,
 ) -> dict[str, Any]:
     """Capture one reference per toolhead Z in `heights` in one trip; all or nothing. -> {batch, published, heights
     [{z_requested, z_settled, ok, reasons, id}], refused, light, view, paths}. The bed ends where it was found."""
     from printer_ops import make_adapter
 
+    if not str(confirm_empty or '').strip():
+        raise UsageError('reference capture needs explicit --confirm-empty WHY', command='printer bed')
+    from printer_ops.reference_conditions import CaptureGuard
+
     now = time.time() if now is None else now
     zs = list(heights)
     _refuse_hidden(device, cfg, zs)
     adapter = adapter if adapter is not None else make_adapter(device, timeout=10.0)
+    guard = CaptureGuard(adapter, cfg.reference_park_xy)
+    guard.sample()
     camera = camera if camera is not None else B.camera_for(device, cfg)
     batch = "b" + hashlib.sha256(f"{device.name}:{now}:{zs}".encode()).hexdigest()[:10]
     shots, light, view = _trip(
@@ -327,10 +346,11 @@ def capture_heights(
         part_height,
         sleep,
         AUTO_VIEW_SETTLE_S if settle_s is None else settle_s,
+        guard,
     )
     d = B.refs_dir(device.name)
     d.mkdir(parents=True, exist_ok=True)
-    staged, report = _stage(device, cfg, d, shots, zs, plate, batch, now)
+    staged, report = _stage(device, cfg, d, shots, zs, plate, batch, now, str(confirm_empty))
     clashes = _clashes(staged)
     refused = _refusal(view, clashes, report)
     ids: list[str] = []
@@ -373,7 +393,7 @@ def text(device: Device, res: dict[str, Any]) -> str:
     if res["light"].get("text"):
         lines.append(f"  light: {res['light']['text']}")
     lines.append(
-        "  provenance: operator-capture (you said the plate was clear; nothing was inferred from the pictures)"
+        "  provenance: explicit empty-plate confirmation; light and parked-head telemetry stored per frame"
     )
     return "\n".join(lines)
 

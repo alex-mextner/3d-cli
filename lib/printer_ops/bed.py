@@ -78,7 +78,7 @@ BED_VIEW_EVENT = "bed_free"   # the event of the one-shot `3d printer subscribe 
 
 BED_KEYS = ("enabled", "interval_s", "roi", "plate_mask", "volume_height_mm", "z_tol_mm", "stale_s", "clear_ack",
             "thresholds", "auto_view", "auto_view_min", "auto_view_part_mm", "light", "plate", "reference_max_age_days",
-            "auto_reference", "views", "camera")
+            "auto_reference", "views", "camera", "reference_park_xy")
 
 # The per-printer overrides of bed_state.Thresholds (tuned on the U1 and K1 SE frames of tests/data/bed;
 # another camera may need other values): every field of that dataclass, a test keeps the two in step.
@@ -120,6 +120,7 @@ class BedConfig:
     reference_max_age_days: float = 30.0  # an older reference never makes a verdict `occupied`
     auto_reference: bool = False          # refresh the reference after a confident clear check (bed_refresh.py)
     views: tuple[tuple[float, float], ...] = ()  # (toolhead Z, share of the plate in the frame): the owner's override
+    reference_park_xy: tuple[float, float] | None = None  # visually verified head-away pose; no guessed default
     camera: str | None = None             # snapshot URL of the bed camera (else watch.vision.camera / the model's)
 
 
@@ -312,7 +313,10 @@ def bed_config(device: Device) -> BedConfig:
     unknown = sorted(set(raw) - set(BED_KEYS))
     if unknown:
         raise InvalidArgument(where, ", ".join(unknown), BED_KEYS, command="printer", extra=f"Fix {device.source}.")
+    from printer_ops.reference_conditions import parse_park
+
     cfg = BedConfig(
+        reference_park_xy=parse_park(raw.get("reference_park_xy")),
         enabled=_flag(raw.get("enabled", False), f"{where}.enabled"),
         interval_s=_num(raw.get("interval_s", 1.0), f"{where}.interval_s", 0.2),
         roi=_roi_config(raw, where),

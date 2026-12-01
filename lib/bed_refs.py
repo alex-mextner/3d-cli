@@ -273,7 +273,7 @@ PRECEDENCE = (
     UNVALIDATED,
 )  # the status shown when several apply
 EMPTY_BASES = ("verified-clear", "owner-assumed", "operator-capture")
-VALIDATOR_VERSION = 1
+VALIDATOR_VERSION = 2
 LEDGER_SCHEMA = 1
 REFERENCE_FILE = re.compile(r"^(plate|noplate)-z.+\.json$")
 
@@ -705,6 +705,19 @@ def _age_problems(meta: Mapping[str, Any], live: LiveIdentity) -> list[tuple[str
     return []
 
 
+def _provenance_problems(meta: Mapping[str, Any]) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    prov = _mapping(meta.get("provenance"))
+    basis = prov.get("empty_basis")
+    if basis not in EMPTY_BASES:
+        out.append(
+            (UNVALIDATED, "no empty-bed provenance (who vouched the bed was clear)")
+        )
+    elif basis == "owner-assumed" and not str(prov.get("why") or "").strip():
+        out.append((UNVALIDATED, "owner-assumed without the owner's reason"))
+    return out
+
+
 def _record_problems(meta: Mapping[str, Any]) -> list[tuple[str, str]]:
     if meta.get("schema") != SCHEMA:
         return [
@@ -714,6 +727,8 @@ def _record_problems(meta: Mapping[str, Any]) -> list[tuple[str, str]]:
                 "(`reference --check --confirm-empty WHY`)",
             )
         ]
+    from printer_ops.reference_conditions import record_problems
+
     out: list[tuple[str, str]] = []
     val = meta.get("validation")
     if not isinstance(val, Mapping):
@@ -726,14 +741,8 @@ def _record_problems(meta: Mapping[str, Any]) -> list[tuple[str, str]]:
             else ["validation failed"]
         )
         out += [(INVALID, r) for r in failed]
-    prov = _mapping(meta.get("provenance"))
-    basis = prov.get("empty_basis")
-    if basis not in EMPTY_BASES:
-        out.append(
-            (UNVALIDATED, "no empty-bed provenance (who vouched the bed was clear)")
-        )
-    elif basis == "owner-assumed" and not str(prov.get("why") or "").strip():
-        out.append((UNVALIDATED, "owner-assumed without the owner's reason"))
+    out.extend(_provenance_problems(meta))
+    out.extend((UNVALIDATED, why) for why in record_problems(meta))
     return out
 
 
@@ -792,6 +801,7 @@ def receipt(
         "light_verified": verified,
         "ts": meta.get("ts"),
         "captured_at": meta.get("captured_at"),
+        "capture_conditions": meta.get("capture_conditions"),
         "plate": str(meta.get("plate") or DEFAULT_PLATE),
         "provenance": None if prov is None else dict(prov),
         "validation_ok": val.get("ok"),
@@ -852,7 +862,8 @@ def job_usable(meta: Mapping[str, Any], a: Assessment) -> bool:
 
 def fix_command(printer: str, z: float | None = None) -> str:
     heights = "Z1,Z2" if z is None else f"{z:.0f}"
-    return f"3d printer bed reference {printer} --capture --heights {heights}"
+    return (f"3d printer bed reference {printer} --capture --heights {heights} "
+            '--confirm-empty "I cleared and inspected the plate"')
 
 
 def _split_plate_records(

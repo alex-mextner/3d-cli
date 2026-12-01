@@ -15,7 +15,7 @@ import pytest
 
 from printer_fakes import FakeMoonraker, u1_status
 
-from .workflow_helper import agent_spawns, run_cli, run_cli_with_hatch
+from .workflow_helper import agent_spawns, isolated_env, run_cli, run_cli_with_hatch
 
 pytest.importorskip("numpy")
 pytest.importorskip("cv2")
@@ -58,13 +58,36 @@ def write_u1(tmp_path: Path, moon: FakeMoonraker, bed: str = "{enabled: true, in
 """, encoding="utf-8")
 
 
+def seed_historical_reader_fixture(tmp_path: Path, moon: FakeMoonraker) -> None:
+    """Declare a synthetic trusted bank for legacy Z200 classifier workflows.
+
+    The photographs deliberately show only 15% of the plate. They cannot be newly
+    captured under the admission rule. Capture safety is tested through the real CLI
+    separately; these workflows exercise status, occupied handling and start guards.
+    """
+    from bed_trust import capture_trusted
+    from printer_ops.bed import bed_config
+    from printer_ops.devices import get_device
+
+    env = isolated_env(tmp_path)
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME'):
+            patch.setenv(name, env[name])
+        patch.chdir(tmp_path)
+        dev = get_device('u1')
+        capture_trusted(dev, bed_config(dev), plate=True, frame=moon.camera,
+                        frame_z=float(moon.status['toolhead']['position'][2]))
+
+
 def test_reference_then_status_sees_parts_and_the_cleared_bed(tmp_path: Path) -> None:
-    """The user captures the empty-bed reference once; later `bed status` tells parts from a clear bed."""
+    """The user cannot capture a low-view reference; status still distinguishes declared historical fixture images."""
     moon = u1_with_light(lit=True)
     with moon.serve():
-        write_u1(tmp_path, moon)
+        write_u1(tmp_path, moon, bed="{enabled: true, interval_s: 0.2, light: {settle_s: 0}, reference_park_xy: [5, 5]}")
         none = run_cli(tmp_path, "printer", "bed", "status", "u1")
-        cap = run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture")
+        cap = run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture",
+                      "--confirm-empty", "TEST: cleared plate; inadequate visibility must still refuse")
+        seed_historical_reader_fixture(tmp_path, moon)
         listed = run_cli(tmp_path, "printer", "bed", "reference", "u1")
         moon.camera = jpeg("u1_occupied_1400.jpg")
         occupied = run_cli(tmp_path, "printer", "bed", "status", "u1", "--json")
@@ -73,8 +96,7 @@ def test_reference_then_status_sees_parts_and_the_cleared_bed(tmp_path: Path) ->
 
     assert none.returncode == 0, none.stderr
     assert "bed unknown" in none.stdout and "3d printer bed reference u1 --capture" in none.stdout
-    assert cap.returncode == 0, cap.stderr
-    assert "plate reference of u1 at Z 200.0" in cap.stdout and "camera calibration" in cap.stdout
+    assert cap.returncode != 0 and "85%" in cap.stderr, cap.stdout + cap.stderr
     assert "plate" in listed.stdout and "Z  200.0" in listed.stdout
     v = json.loads(occupied.stdout)
     assert v["bed"] == "occupied" and v["source"] == "camera now" and Path(v["frame"]).is_file()
@@ -90,7 +112,7 @@ def test_start_is_refused_while_parts_are_on_the_bed(tmp_path: Path) -> None:
     (tmp_path / "part.gcode").write_text(GCODE, encoding="utf-8")
     with moon.serve():
         write_u1(tmp_path, moon, bed=f"{{enabled: true, interval_s: 0.2, light: {{settle_s: 0}}, roi: {HAND_ROI}}}")
-        assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0
+        seed_historical_reader_fixture(tmp_path, moon)
         assert run_cli(tmp_path, "printer", "upload", "u1", "part.gcode").returncode == 0
         moon.camera = jpeg("u1_occupied_1351.jpg")
         refused = run_cli(tmp_path, "printer", "start", "u1", "part.gcode", "--yes")
@@ -111,7 +133,7 @@ def test_a_poor_view_of_parts_is_a_warn_with_the_command_not_a_refusal(tmp_path:
     (tmp_path / "part.gcode").write_text(GCODE, encoding="utf-8")
     with moon.serve():
         write_u1(tmp_path, moon)
-        assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0
+        seed_historical_reader_fixture(tmp_path, moon)
         assert run_cli(tmp_path, "printer", "upload", "u1", "part.gcode").returncode == 0
         moon.camera = jpeg("u1_occupied_1351.jpg")
         pre = run_cli(tmp_path, "printer", "start", "u1", "part.gcode", "--yes")
@@ -150,6 +172,12 @@ class LightMoonraker(FakeMoonraker):
 
 def u1_with_light(lit: bool = False) -> LightMoonraker:
     moon = u1_after_job()
+    moon.status['toolhead'].update(homed_axes='xyz', print_time=100., estimated_print_time=101.)
+    moon.status['idle_timeout'] = {'state': 'Ready'}
+    moon.status['motion_report'] = {'live_position': [5., 5., 200., 0.],
+                                     'live_velocity': 0., 'live_extruder_velocity': 0.}
+    moon.status['virtual_sdcard']['is_active'] = False
+    moon.status['pause_resume'] = {'is_paused': False}
     return LightMoonraker(status=moon.status, camera=moon.camera, lit=lit)
 
 
@@ -159,9 +187,13 @@ LIGHT_ON, LIGHT_OFF = "SET_PIN PIN=chamber_light VALUE=1", "SET_PIN PIN=chamber_
 def test_reference_status_and_check_switch_the_chamber_light_on_and_put_it_back(tmp_path: Path) -> None:
     """#723: every frame is taken with the printer's light on; it is back off after each command."""
     moon = u1_with_light()
+    moon.status['toolhead']['position'][2] = 10.
+    moon.status['motion_report']['live_position'][2] = 10.
+    moon.camera = jpeg('u1_z10_clear_ref.jpg')
     with moon.serve():
-        write_u1(tmp_path, moon, bed="{enabled: true, interval_s: 0.2, light: {settle_s: 0}}")
-        ref = run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture")
+        write_u1(tmp_path, moon, bed="{enabled: true, interval_s: 0.2, light: {settle_s: 0}, reference_park_xy: [5, 5]}")
+        ref = run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture",
+                      "--confirm-empty", "TEST: full visible plate inspected clear")
         after_ref = list(moon.scripts)
         status = run_cli(tmp_path, "printer", "bed", "status", "u1", "--json")
         after_status = list(moon.scripts)
@@ -230,7 +262,7 @@ def test_monitor_reports_occupied_then_clear_when_the_parts_are_taken(tmp_path: 
     moon = u1_with_light(lit=True)
     with moon.serve():
         write_u1(tmp_path, moon)
-        assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0
+        seed_historical_reader_fixture(tmp_path, moon)
         moon.camera = jpeg("u1_occupied_1351.jpg")
         swap = _swap_after(moon, 3.0, "u1_z200_clear_1412.jpg")
         mon = run_cli(tmp_path, "printer", "bed", "monitor", "u1", "--duration", "7")
@@ -249,7 +281,7 @@ def test_watch_runs_the_bed_monitor_and_emits_its_events(tmp_path: Path) -> None
     moon = u1_with_light(lit=True)
     with moon.serve():
         write_u1(tmp_path, moon)
-        assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0
+        seed_historical_reader_fixture(tmp_path, moon)
         moon.camera = jpeg("u1_occupied_1400.jpg")
         swap = _swap_after(moon, 5.0, "u1_z200_clear_1405.jpg")
         watch = run_cli(tmp_path, "printer", "watch", "u1", "--duration", "11",
