@@ -10,7 +10,7 @@ STATE (JSON, version 1) — one printer:
   heads: [{label, index, usable, reason, nozzle: {diameter_mm, material, type} | None}]
   tools: [{tool, slot, head, spool}] G-code tool index → slot ("T3", or "ams-lite/2" on a
                                      single-head printer with an AMS) and the spool bound there
-                                     (Spoolman `printops_slot` = "<printer>/<slot>"), or None
+                                     (Spoolman `location` = "slot:<printer>/<slot>"), or None
   bindings: "ledger" | "unknown"     "unknown" = no 3d-api behind this state (fleet only): a None
                                      spool then means "not known", not "nothing loaded"
   source, taken_at                   "3d-api" | "fleet"; ISO-8601 UTC

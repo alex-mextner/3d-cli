@@ -210,7 +210,8 @@ def sm(fake_spoolman: FakeSpoolman) -> FakeSpoolman:
 
 
 def make_spool(sm: FakeSpoolman, *, vendor: str = "Elegoo", material: str = "PLA+", name: str = "Green",
-               lot: str | None = "L2409", extra: dict[str, Any] | None = None) -> dict[str, Any]:
+               lot: str | None = "L2409", extra: dict[str, Any] | None = None,
+               location: str | None = None) -> dict[str, Any]:
     v = next((x for x in sm.find("vendor") if x["name"] == vendor), None) or sm.create("vendor", {"name": vendor})
     f = next((x for x in sm.find("filament") if x["name"] == name and x["vendor"]["id"] == v["id"]), None) or sm.create(
         "filament", {"name": name, "vendor_id": v["id"], "material": material, "density": 1.24, "diameter": 1.75,
@@ -218,6 +219,8 @@ def make_spool(sm: FakeSpoolman, *, vendor: str = "Elegoo", material: str = "PLA
     data: dict[str, Any] = {"filament_id": f["id"], "extra": {k: encode_extra(x) for k, x in (extra or {}).items()}}
     if lot:
         data["lot_nr"] = lot
+    if location:
+        data["location"] = location
     return sm.create("spool", data)
 
 
@@ -261,7 +264,7 @@ def test_context_from_fake_u1_status_and_gcode_fills_job_layer_temps_spool_lot_d
     g.write_text(text)
     remote = hashed_name(g)
     dried = (datetime.datetime.now(UTC) - datetime.timedelta(days=3)).isoformat()
-    spool = make_spool(sm, extra={"printops_slot": "u1/T3", "last_dried_at": dried})
+    spool = make_spool(sm, location="slot:u1/T3", extra={"last_dried_at": dried})
     status = printing_u1(remote, size=g.stat().st_size, position=byte_of(text, "G1 X30 Y30 E0.6", nth=3) + 1, layer=3)
     history = [{"job_id": "00005A", "filename": remote, "status": "in_progress"}]
     rd, calls = readers_for(status, (g.parent,), history=history)
@@ -291,7 +294,7 @@ def test_context_on_real_babushkin_dom_gcode(tmp_path: Path, fleet: Path, sm: Fa
     tools = {ln.strip() for ln in lines if ln.strip() in (b"T0", b"T1", b"T2", b"T3")}
     assert tools == {b"T3"}
     make_spool(sm, vendor="Snapmaker", material="PLA", name="PLA Basic Green", lot="SM-2410",
-               extra={"printops_slot": "u1/T4"})
+               location="slot:u1/T4")
     status = printing_u1(REAL_GCODE.name, size=len(raw), position=None, layer=5)
     rd, _ = readers_for(status, (REAL_GCODE.parent,))
     ctx = resolve(printops_db, sm, printer="u1", readers=rd)  # head: from the G-code's active tool
@@ -333,7 +336,7 @@ def test_context_head_from_the_gcode_active_tool_and_rh_from_the_dry_box(
     g = tmp_path / "plate.gcode"
     g.write_text(text)
     box = locations.add(printops_db, "DRY:box1", "dry_box", actor="t", humidity_sensor_entity="sensor.box1_rh")
-    spool = make_spool(sm, lot=None, extra={"printops_location_id": box.id})
+    spool = make_spool(sm, lot=None, location=box.path)
     status = printing_u1("plate.gcode", size=len(text.encode()), position=None, layer=2)
     rd, _ = readers_for(status, (tmp_path,), humidity=StubHA("http://ha", "t"))
     ctx = resolve(printops_db, sm, printer="u1", spool_id=spool["id"], readers=rd)
@@ -809,7 +812,7 @@ def test_api_report_with_auto_context_list_show_resolve(
     po, use = api
     text = orca_gcode()
     (tmp_path / "plate.gcode").write_text(text)
-    spool = make_spool(fake_spoolman, lot="L42", extra={"printops_slot": "u1/T3"})
+    spool = make_spool(fake_spoolman, lot="L42", location="slot:u1/T3")
     use(printing_u1("plate.gcode", size=len(text.encode()), position=None, layer=2), (tmp_path,))
 
     out = po.post("/v1/incidents", {"kind": "oozing", "severity": "cosmetic", "printer": "u1", "head": "T3",
