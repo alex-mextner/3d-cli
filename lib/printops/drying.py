@@ -10,7 +10,8 @@ MODEL:
   - Finishing writes Spoolman spool extras `last_dried_at` = end time and `dry_state` = fresh,
     and records optional before/after weights as ledger NOTES — water loss is not filament
     usage, so it never reaches Spoolman `/use` and never anchors the remaining weight.
-  - The exposure clock of a spool runs from `last_dried_at`, else `opened_at` (Spoolman extras);
+  - The exposure clock of a spool runs from extra `last_dried_at`, else native `first_used` (Spoolman's first-use stamp, which `load` and
+    `receive --opened` also set when the spool is opened before it is used);
     the class limit (days) and the storage RH (location humidity sensor, read from Home Assistant)
     give its state: fresh → ok → due → wet. Never opened and never dried → `unknown` (sealed).
 
@@ -647,11 +648,10 @@ def assess(
         a.state = "drying"
         a.reasons.append("in an open drying session")
         return a
-    for key, clock, limit in (
-        ("last_dried_at", "dried", limits.max_days_since_dried),
-        ("opened_at", "opened", limits.max_days_opened),
+    for key, clock, limit, raw in (
+        ("last_dried_at", "dried", limits.max_days_since_dried, extra.get("last_dried_at")),
+        ("first_used", "opened", limits.max_days_opened, spool.get("first_used")),
     ):
-        raw = extra.get(key)
         if not raw:
             continue
         try:
@@ -670,7 +670,7 @@ def assess(
         computed = "due" if rh_high else "unknown"
         if not rh_high:
             a.reasons.append(
-                "never opened or dried as far as Spoolman knows (no opened_at / last_dried_at)"
+                "never opened or dried as far as Spoolman knows (no first_used / last_dried_at)"
             )
     elif a.age_days >= a.limit_days * policy.wet_factor:
         computed = "wet"
@@ -700,9 +700,7 @@ def assess(
 def _spool_location(
     conn: sqlite3.Connection, spool: Mapping[str, Any], notes: list[str]
 ) -> locations.Location | None:
-    ref: str | int | None = decoded_extra(spool).get("printops_location_id")
-    if not isinstance(ref, int) or isinstance(ref, bool):
-        ref = spool.get("location") or None
+    ref: str | None = spool.get("location") or None
     if ref is None:
         return None
     try:
