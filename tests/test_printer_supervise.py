@@ -90,6 +90,16 @@ def test_the_vision_unit_differs_only_in_command_description_and_restart() -> No
     ]
 
 
+def test_the_vision_unit_carries_the_memory_caps_and_a_bounded_stop_the_watch_unit_does_not() -> None:
+    """#715: a runaway scorer is stopped by the cgroup, not by the host's swap; the poller is a few tens of MB."""
+    vision, watch = su.render_template("vision", LAYOUT), su.render_template("watch", LAYOUT)
+    service = vision.split("[Service]", 1)[1].split("[Install]", 1)[0].splitlines()
+    for directive in ("MemoryHigh=2G", "MemoryMax=3G", "MemorySwapMax=256M", "TimeoutStopSec=20"):
+        assert directive in service
+    assert "Restart=always" in service  # the poller is always on: an OOM stop by MemoryMax brings it back
+    assert not any(ln.startswith(("Memory", "TimeoutStopSec")) for ln in watch.splitlines())
+
+
 @pytest.mark.parametrize("kind", su.KINDS)
 def test_no_unit_can_hold_alerts_gate_on_a_marker_or_depend_on_ha_or_an_agent_session(
     kind: str,
@@ -761,3 +771,93 @@ def test_the_default_tg_runner_refuses_to_run_under_pytest(
 def test_the_default_systemctl_runner_refuses_to_run_under_pytest() -> None:
     with pytest.raises(RuntimeError, match="refusing to run systemctl from a test"):
         su.real_runner(["systemctl", "--user", "daemon-reload"])
+
+
+# ---- #715: the memory of the vision unit ---------------------------------------------------------------
+
+
+def _proc(root: Path, pid: int, rss_kb: int, swap_kb: int) -> None:
+    (root / "proc" / str(pid)).mkdir(parents=True, exist_ok=True)
+    (root / "proc" / str(pid) / "status").write_text(
+        f"Name:\tpython\nVmRSS:\t{rss_kb} kB\nVmSwap:\t{swap_kb} kB\nThreads:\t3\n", encoding="utf-8"
+    )
+
+
+def _cgroup(root: Path, group: str, pids: list[int]) -> None:
+    (root / "sys" / group.lstrip("/")).mkdir(parents=True, exist_ok=True)
+    (root / "sys" / group.lstrip("/") / "cgroup.procs").write_text(
+        "".join(f"{p}\n" for p in pids), encoding="utf-8"
+    )
+
+
+def test_unit_memory_is_rss_plus_swap_of_every_process_of_the_cgroup(tmp_path: Path) -> None:
+    _proc(tmp_path, 100, 26_000, 1_220_000)  # the idle poller of 2026-11-03: 25 MB resident, 1.2 GB parked in swap
+    _proc(tmp_path, 101, 4_096, 0)  # a child of the unit
+    _cgroup(tmp_path, "/user.slice/vision.service", [100, 101])
+    fields = {"MainPID": "100", "ControlGroup": "/user.slice/vision.service"}
+    mb = sv.unit_memory_mb(fields, tmp_path / "proc", tmp_path / "sys")
+    assert mb == pytest.approx((26_000 + 1_220_000 + 4_096) / 1024)
+    only_main = sv.unit_memory_mb({"MainPID": "100"}, tmp_path / "proc", tmp_path / "sys")
+    assert only_main == pytest.approx((26_000 + 1_220_000) / 1024)
+    assert sv.unit_memory_mb({"MainPID": "0"}, tmp_path / "proc", tmp_path / "sys") is None
+    assert sv.unit_memory_mb({"MainPID": "999"}, tmp_path / "proc", tmp_path / "sys") is None
+
+
+def _vision_unit(pid: int, group: str = "/user.slice/vision.service", cap: str = "3221225472") -> str:
+    return unit_show(args="printer vision p1") + f"MainPID={pid}\nControlGroup={group}\nMemoryMax={cap}\n"
+
+
+def _memory_status(
+    tmp_path: Path, rss_kb: int, swap_kb: int, *, supervising: bool = False, scorer_loaded: bool | None = None,
+    job: dict[str, Any] | None = None,
+) -> tuple[sv.Assessment, str]:
+    import functools
+
+    _proc(tmp_path, 100, rss_kb, swap_kb)
+    _cgroup(tmp_path, "/user.slice/vision.service", [100])
+    systemd = healthy()
+    systemd.units["3d-printer-vision@p1.service"] = _vision_unit(100)
+    env = env_for(tmp_path, systemd, state="idle")
+    env.memory = functools.partial(sv.unit_memory_mb, proc_root=tmp_path / "proc", cgroup_root=tmp_path / "sys")
+    write_watch_beat(env.states(), "p1")
+    write_vision_beat(env.states(), "p1", supervising=supervising)
+    path = env.states() / "vision" / "p1.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc.update(scorer_loaded=scorer_loaded, job=job)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    layout = su.Layout(LAYOUT.repo, LAYOUT.python, env.units_dir(), None)
+    a = sv.gather(plan(), env, live=True, layout=layout, linger=True)
+    return a, sv.render([a])
+
+
+def test_an_idle_vision_unit_under_the_ceiling_is_ok_and_prints_its_memory_and_cap(tmp_path: Path) -> None:
+    a, text = _memory_status(tmp_path, 30_000, 0)
+    assert a.level == sv.OK and a.units["vision"].memory_mb == pytest.approx(30_000 / 1024)
+    assert "memory 29 MB (cap 3 GB)" in text
+    unit = a.to_json()["units"]["vision"]
+    assert unit["memory_mb"] == pytest.approx(29.3, abs=0.1) and unit["memory_max"] == "3221225472"
+
+
+def test_an_idle_vision_unit_holding_the_models_warns_with_the_restart_fix(tmp_path: Path) -> None:
+    """The 2026-11-03 finding: RSS 26 MB, VmSwap 1.2 GB, nothing printing."""
+    a, text = _memory_status(tmp_path, 26_656, 1_220_032)
+    assert a.level == sv.WARN
+    warn = next(f for f in a.findings if "holds" in f.text)
+    assert "1217 MB" in warn.text and "150 MB" in warn.text
+    assert warn.fix == "systemctl --user restart 3d-printer-vision@p1.service"
+    assert "memory 1217 MB" in text
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"supervising": True},  # printing: the models belong in memory
+        {"scorer_loaded": True},  # a print just ended: the grace period before the release
+        {"job": {"file": "a.gcode", "started": NOW - 60}},  # paused: the print is not over
+    ],
+)
+def test_a_vision_unit_with_a_print_or_its_grace_period_is_not_warned_about_its_models(
+    tmp_path: Path, kw: dict[str, Any]
+) -> None:
+    a, _ = _memory_status(tmp_path, 700_000, 0, **kw)
+    assert not any("holds" in f.text for f in a.findings)

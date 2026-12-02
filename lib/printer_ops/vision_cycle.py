@@ -21,6 +21,12 @@ A PRINTER THAT DOES NOT ANSWER (#640): a `PrinterCommError` from `adapter.status
   a half-open camera stream must not raise "camera stale" for a printer that is off). The first answer after
   a start or an outage clears the marker (`clear_quiet`).
 
+THE HEAVY SCORER IS LAZY (#715): the long-lived process is only this poller (tens of MB). `scorer_hold`
+  (printer_ops/vision_scorer_slot.py) is told once per cycle what the printer does: it builds the Obico / CLIP /
+  tier (b) models on the first poll that reports printing, BEFORE that poll's frame is grabbed, and releases them
+  once the print is over plus a grace period (or the printer was unreachable that long). One state-change line per
+  transition goes to `log_state`; an outage settled for OUTAGE_SETTLED_S is polled every UNREACHABLE_MAX_S.
+
 INVARIANTS: stdlib only (no numpy / cv2 / onnxruntime: the scorer behind `monitor` and `reset_print` is
   injected); every error but a `PrinterCommError` propagates; nothing here pauses, cancels or changes a
   printer: events go to the dispatcher, whose AutoPauser alone may pause.
@@ -49,6 +55,7 @@ UNREACHABLE_MAX_S = (
     30.0  # poll an unreachable printer at least this often: supervision resumes fast
 )
 MIN_DELAY_S = 0.5
+OUTAGE_SETTLED_S = 300.0  # unreachable this long (a printer switched off, not a blip): poll every UNREACHABLE_MAX_S
 
 
 class Camera(Protocol):
@@ -67,6 +74,16 @@ class NpuTap(Protocol):
 
 class Processor(Protocol):
     def process(self, batch: list[Any]) -> object: ...
+
+
+class ScorerHold(Protocol):
+    """The lazily built heavy scorer (printer_ops/vision_scorer_slot.py, #715): told once per cycle what the
+    printer does, it builds on the printing edge and releases after the grace period."""
+
+    @property
+    def built(self) -> bool: ...
+
+    def poll(self, *, active: bool, printing: bool, now: float) -> None: ...
 
 
 @dataclass
@@ -132,11 +149,14 @@ class VisionCycle:
         log: Callable[[str], None] = _stderr,
         force_frame: bool = False,
         after_keepalive: Callable[[], None] | None = None,
+        scorer_hold: ScorerHold | None = None,
+        log_state: Callable[[str], None] | None = None,
     ) -> None:
         """`force_frame`: grab a frame even when nothing prints or the printer is silent (`--once`);
         `after_keepalive`: called when a keepalive was sent in such a cycle (`--once` waits for the first
         fresh frame of a sleeping camera). `quiet` / `clear_quiet` default to the printer's
-        intentional-off marker (printer_ops.intentional_off)."""
+        intentional-off marker (printer_ops.intentional_off). `scorer_hold`: the lazy scorer (None: always
+        resident, as in the tests and `--once`); `log_state`: gets one line per printer state change."""
         self.printer = printer
         self.adapter = adapter
         self.camera = camera
@@ -162,6 +182,9 @@ class VisionCycle:
         self.last_frame_ts: float | None = None
         self.job_file: str | None = None
         self.job_started: float | None = None
+        self.scorer_hold = scorer_hold
+        self.log_state = log_state
+        self._logged_state: str | None = None
 
     def cycle(self) -> CycleReport:
         t0 = self.clock()
@@ -174,11 +197,12 @@ class VisionCycle:
         else:
             self._answered(t0)
             rep.new_print = self.monitor.set_job(st.state, st.filename, st.progress, t0)
-            if rep.new_print:
-                self.reset_print()  # the same file printed again is a new print too
             rep.state, rep.file = st.state, st.filename
             self._track_job(st.state, st.filename, rep.new_print, t0)
         printing = rep.reachable and self.monitor.printing
+        self._hold_scorer(rep, bool(printing), t0)
+        if rep.new_print:
+            self.reset_print()  # the same file printed again is a new print too
         if printing or self.force_frame:
             self._grab(rep, t0)
         if rep.reachable:
@@ -187,11 +211,7 @@ class VisionCycle:
         self._write_status(rep, printing=bool(printing))
         if rep.events and self.dispatcher is not None:
             self.dispatcher.process(rep.events)
-        interval = (
-            self.interval_s
-            if rep.reachable
-            else min(self.interval_s, UNREACHABLE_MAX_S)
-        )
+        interval = self.interval_s if rep.reachable else self._outage_interval(t0)
         rep.next_delay_s = max(MIN_DELAY_S, interval - (self.clock() - t0))
         return rep
 
@@ -208,6 +228,14 @@ class VisionCycle:
                 f"{self.printer}: printer does not answer ({why}); polling every <= {UNREACHABLE_MAX_S:g} s"
             )
 
+    def _outage_interval(self, now: float) -> float:
+        """A blip is retried at the normal interval (supervision resumes fast); a settled outage (a printer that
+        is switched off) every UNREACHABLE_MAX_S, never faster than the interval allows."""
+        since = self.unreachable_since if self.unreachable_since is not None else now
+        if now - since >= OUTAGE_SETTLED_S:
+            return UNREACHABLE_MAX_S
+        return min(self.interval_s, UNREACHABLE_MAX_S)
+
     def _answered(self, now: float) -> None:
         was, since = self.reachable, self.unreachable_since
         self.reachable, self.unreachable_since, self.last_poll_ok = True, None, now
@@ -218,6 +246,20 @@ class VisionCycle:
                 f"{self.printer}: printer answers again (unreachable for {now - since:.0f} s)"
             )
         self.clear_quiet()  # the first answer after a start or an outage: "switched off on purpose" is over
+
+    def _hold_scorer(self, rep: CycleReport, printing: bool, now: float) -> None:
+        """Build the scorer BEFORE the frame is grabbed (the model load must not age the frame), release it
+        after the grace period; log one line per state change."""
+        if rep.state is not None and rep.state != self._logged_state:
+            if self.log_state is not None:
+                self.log_state(
+                    f"{self.printer}: state {self._logged_state or 'unknown'} -> {rep.state}"
+                    + (f" ({rep.file})" if rep.file and rep.state in (PRINTING, PAUSED) else "")
+                )
+            self._logged_state = rep.state
+        if self.scorer_hold is not None:
+            active = bool(rep.reachable) and rep.state in (PRINTING, PAUSED)
+            self.scorer_hold.poll(active=active, printing=printing, now=now)
 
     def _track_job(
         self, state: str, filename: str | None, new_print: bool, now: float
@@ -284,4 +326,5 @@ class VisionCycle:
             supervising=printing,
             job=job,
             interval_s=self.interval_s,
+            scorer_loaded=None if self.scorer_hold is None else self.scorer_hold.built,
         )

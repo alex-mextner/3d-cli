@@ -69,7 +69,8 @@ def systemctl_show(unit: str) -> str:
     r = subprocess.run(
         ["systemctl", "--user", "show", unit, "-p", "LoadState", "-p", "ActiveState", "-p", "SubState",
          "-p", "UnitFileState", "-p", "NRestarts", "-p", "ActiveEnterTimestamp",
-         "-p", "ExecStart", "-p", "EnvironmentFiles"],
+         "-p", "ExecStart", "-p", "EnvironmentFiles", "-p", "MainPID", "-p", "ControlGroup",
+         "-p", "MemoryMax", "-p", "MemorySwapMax"],
         capture_output=True, text=True, timeout=15, check=False,
     )
     return r.stdout if r.returncode == 0 else ""

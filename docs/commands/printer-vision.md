@@ -7,7 +7,7 @@ from the device's `watch:` block in `printer-devices.yaml`).
 ## Usage
 
 ```text
-3d printer vision NAME [--interval S] [--once] [--save OUT.jpg] [--dry-run] [--min-severity LEVEL]
+3d printer vision NAME [--interval S] [--once] [--scorer-grace S] [--save OUT.jpg] [--dry-run] [--min-severity LEVEL]
                        [--snapshot URL|PATH] [--no-keepalive] [--no-npu] [--evidence DIR] [--verbose]
                        [--no-verify] [--no-geometry] [--scene] [--no-detach] [--model | --no-model]
 3d printer vision eval --pos PATH... --neg PATH... [--every N] [--warmup N] [--interval S]
@@ -27,6 +27,14 @@ from the device's `watch:` block in `printer-devices.yaml`).
 - `--interval` — seconds between frames (default 10; the thresholds were tuned for 10 s).
 - `--once` — score the current frame, print one JSON verdict and exit; `--save` also writes the
   frame (with detection boxes when there are any).
+- `--scorer-grace SECONDS` — how long after a print ends (or after the printer went silent) the models stay in
+  memory in case another print follows (default 300; `0` releases at once). The loop builds the Obico detector, the
+  CLIP verifier and tier (b) on the first poll that says `printing` and releases them after the grace period, so an
+  idle loop holds ~40 MB instead of 1.2 GB (see [the lazy scorer](printer.md#the-idle-footprint-and-the-lazy-scorer-715)).
+  Example: `3d printer vision u1 --scorer-grace 60`. Only the live loop has it; `--once` loads the models at once.
+- One live loop per printer: a second `3d printer vision NAME` exits 1 naming the holder (`flock` on
+  `<state>/vision/NAME.lock`, released by the kernel when the holder dies); `--once` is never blocked. `SIGTERM`
+  stops the loop with exit 0 and one `vision exit reason=…` line in the journal.
 - `--snapshot` — camera URL or Moonraker path, overriding the printer's `watch.vision.camera`.
 - `--no-keepalive` — do not send `camera.start_monitor` (only `moonraker-monitor` cameras need it; see U1 camera below).
 - `--no-npu` — do not read the printer's own detector verdicts from klippy.log (read only where the printer has one: `watch.vision.npu`, default on for a `moonraker-monitor` camera).
@@ -438,6 +446,25 @@ started from the touchscreen, Fluidd, a slicer upload, Home Assistant or a macro
 resets the tracker and the detached-part baseline at each print start (also after a power cycle with the same file
 name) and polls a switched-off printer at most every 30 s without an alarm. The rest of this section is the
 `--dry-run` trap and the deployment doctor.
+
+**Idle footprint and caps** ([#715](https://github.com/alex-mextner/3d-cli/issues/715)). The always-on loop is a light
+poller (~40 MB, about 90 MB once a print has loaded and released the numpy / OpenCV / onnxruntime libraries): the three
+ONNX sessions (1.2 GB resident, 1.6 GB peak) are loaded when the printer first reports `printing` and released
+`--scorer-grace` seconds (default 300) after the print ends, so printers that idle all day no longer pin gigabytes of swap
+and the number does not grow with every owned printer. The shipped vision unit also sets `MemoryHigh=2G`,
+`MemoryMax=3G`, `MemorySwapMax=256M` and `TimeoutStopSec=20`; `3d printer supervise status` prints each unit's memory
+and cap and WARNs above 150 MB while nothing prints. Check a running unit:
+
+```bash
+3d printer supervise status u1                       # "memory 39 MB (cap 3 GB)", WARN when an idle unit holds the models
+systemctl --user show 3d-printer-vision@u1 -p MemoryMax -p MemorySwapMax -p MainPID
+grep -E 'VmRSS|VmSwap' /proc/$(systemctl --user show 3d-printer-vision@u1 -p MainPID --value)/status
+```
+
+A unit started before #715 keeps holding its models until it is restarted (when the printer is idle):
+`systemctl --user restart 3d-printer-vision@u1`. The units of the owner's workstation come from the dotfiles
+repository (`ubuntu/machines/ubuntu-pc/files/.config/systemd/user/`), which must carry the shipped template, see
+[Always-on supervision](printer.md#the-idle-footprint-and-the-lazy-scorer-715).
 
 `vision` and `watch` print what they would send when started with `--dry-run`; a service started that way
 looks alive (a JSON verdict line every 10 s) while no event ever reaches the agent, `tg` or a subscriber. On

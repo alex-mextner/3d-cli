@@ -372,6 +372,9 @@ skills (`atomic-commits`, `ai-review-before-commit`, `pre-commit-gate`,
   units are SHIPPED from the repo (no hand-made unit, no `--dry-run`, no gate on a marker; `watch --install-service`
   is gone), `Restart=always`, linger, waiting for a switched-off printer, catching a print start from any route, with
   a heartbeat that `status`/doctor judge and an `ExecStopPost` one-line tg when a supervisor dies during a print.
+  The vision unit loads its models (`printer_ops/vision_scorer_slot.py`) only while a print runs plus `--scorer-grace`
+  seconds, idles at ~40 MB, carries `MemoryHigh/Max/SwapMax`, handles SIGTERM with an exit-reason line and holds a
+  per-printer flock (#715; `docs/notes/2026-11-03-vision-lazy-scorer.md`).
   The owner's requirement (2026-10-24): AI control of printers must ALWAYS work while a print runs, also when the
   printer is powered off between prints, however a print was started, with Home Assistant and without it
   (`tests/test_printer_supervision_ha_free.py`, `tests/test_printer_supervision_e2e.py`). The `NAME.intentional-off`

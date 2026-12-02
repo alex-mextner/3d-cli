@@ -25,6 +25,7 @@ check is byte-level in printer_ops/vision.py.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -36,6 +37,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+VERBOSE_REPEAT_S = 600.0  # an unchanged idle/offline `--verbose` line is repeated this often at most
 
 LIB = Path(__file__).resolve().parent
 if str(LIB) not in sys.path:
@@ -49,6 +52,7 @@ from printer_ops.vision import (  # noqa: E402
     PrintContext,
     TrackerParams,
 )
+from printer_ops.vision_scorer_slot import DEFAULT_GRACE_S as DEFAULT_SCORER_GRACE_S  # noqa: E402
 
 if TYPE_CHECKING:
     import numpy as np
@@ -584,27 +588,20 @@ def fixed_bed_detach(setting: Any, bed_roi: Any) -> Any:
     return FixedBedDetach(poly, **extra)
 
 
-def build_scorer(
-    cfg: dict[str, Any],
-    *,
-    verify: bool = True,
-    camera: Any = None,
-    scene: bool = False,
-    detach: bool = True,
-    model: bool | None = False,
-    bed_roi: Any = None,
-) -> FrameScorer:
-    """The per-frame pipeline from a device's `watch: vision:` settings: `verify: false` turns
-    stage 2 off, `ignore:` lists polygons (normalised [x, y] points) whose boxes are dropped,
-    `geometry: false` ignores the camera calibration `camera` (vision_geometry.CameraModel).
-    `scene: true` (or `scene=True`, the --scene flag) adds the bed-change detectors
-    (foreign_object, part_moved, no_growth); off by default because on the U1 they still raise
-    ~139 and ~50 false findings per healthy printing day (docs/research/printer-vision-tuning.md).
-    The part-detached check (vision_detach.py) is on whenever the calibration is: `detach: false`
-    (or `detach=False`, --no-detach) turns it off, `detach: {gap_abs: 0.3, ...}` tunes it.
-    `model`: tier (b), the whole-frame vision model (vision_model.py), driven by
-    `watch.vision.model` — False (default) = not built, True = build it (downloads the weights if
-    needed), None = build it only when its weights are already cached."""
+def _require_geometry_for_scene(bed_change: bool, geometry_on: Any) -> None:
+    from errors import UsageError
+
+    if bed_change and not geometry_on:
+        raise UsageError(
+            "the bed-change detectors (--scene / watch.vision.scene) need the camera "
+            "calibration and `geometry: true`",
+            command="printer vision",
+            remediation=["Drop --scene, or see docs/research/printer-vision-geometry.md."],
+        )
+
+
+def _ignore_polygons(cfg: dict[str, Any]) -> list[list[tuple[float, float]]]:
+    """`watch.vision.ignore`, validated: polygons of >= 3 [x, y] points in 0..1."""
     from errors import UsageError
 
     try:
@@ -627,12 +624,38 @@ def build_scorer(
             f"watch.vision.ignore polygons need >= 3 points with x, y in 0..1; got {bad[0]}",
             command="printer vision",
         )
+    return polys
+
+
+def build_scorer(
+    cfg: dict[str, Any],
+    *,
+    verify: bool = True,
+    camera: Any = None,
+    scene: bool = False,
+    detach: bool = True,
+    model: bool | None = False,
+    bed_roi: Any = None,
+) -> FrameScorer:
+    """The per-frame pipeline from a device's `watch: vision:` settings: `verify: false` turns
+    stage 2 off, `ignore:` lists polygons (normalised [x, y] points) whose boxes are dropped,
+    `geometry: false` ignores the camera calibration `camera` (vision_geometry.CameraModel).
+    `scene: true` (or `scene=True`, the --scene flag) adds the bed-change detectors
+    (foreign_object, part_moved, no_growth); off by default because on the U1 they still raise
+    ~139 and ~50 false findings per healthy printing day (docs/research/printer-vision-tuning.md).
+    The part-detached check (vision_detach.py) is on whenever the calibration is: `detach: false`
+    (or `detach=False`, --no-detach) turns it off, `detach: {gap_abs: 0.3, ...}` tunes it.
+    `model`: tier (b), the whole-frame vision model (vision_model.py), driven by
+    `watch.vision.model` — False (default) = not built, True = build it (downloads the weights if
+    needed), None = build it only when its weights are already cached."""
+    polys = _ignore_polygons(cfg)
     verifier = None
     if verify and cfg.get("verify", True):
         from vision_verify import ClipVerifier, ensure_clip
 
         verifier = ClipVerifier(ensure_clip(), threads=_threads())
     bed_change = scene or bool(cfg.get("scene", False))
+    _require_geometry_for_scene(bed_change, camera is not None and cfg.get("geometry", True))
     geometry = (
         PrintGeometry(
             camera,
@@ -644,13 +667,6 @@ def build_scorer(
         if camera is not None and cfg.get("geometry", True)
         else None
     )
-    if bed_change and geometry is None:
-        raise UsageError(
-            "the bed-change detectors (--scene / watch.vision.scene) need the camera "
-            "calibration and `geometry: true`",
-            command="printer vision",
-            remediation=["Drop --scene, or see docs/research/printer-vision-geometry.md."],
-        )
     fixed_bed = (
         fixed_bed_detach(cfg.get("fixed_bed"), bed_roi)
         if geometry is None and detach
@@ -666,6 +682,41 @@ def build_scorer(
     )
 
 
+def preflight_scorer(
+    cfg: dict[str, Any],
+    *,
+    verify: bool = True,
+    camera: Any = None,
+    scene: bool = False,
+    detach: bool = True,
+    model: bool | None = False,
+    bed_roi: Any = None,
+) -> None:
+    """What `build_scorer` would reject or download, without loading a single model: the live loop builds its
+    scorer only when a print starts (#715), so a bad `watch.vision` block or missing weights must fail at process
+    start, not at the first print days later. Same arguments as `build_scorer`."""
+    _ignore_polygons(cfg)
+    _require_geometry_for_scene(
+        scene or bool(cfg.get("scene", False)), camera is not None and cfg.get("geometry", True)
+    )
+    geometry_on = camera is not None and cfg.get("geometry", True)
+    if geometry_on:
+        geometry_params(cfg.get("head"))
+        if detach:
+            detach_params(cfg.get("detach", True))
+    elif detach:
+        fixed_bed_detach(cfg.get("fixed_bed"), bed_roi)
+    ensure_model()
+    if verify and cfg.get("verify", True):
+        from vision_verify import ensure_clip
+
+        ensure_clip()
+    if model is not False:
+        from vision_model import parse_config
+
+        parse_config(cfg.get("model"), flag=model)
+
+
 def _calibration(device: Any, args: argparse.Namespace) -> Any:
     if args.no_geometry:
         return None
@@ -674,17 +725,77 @@ def _calibration(device: Any, args: argparse.Namespace) -> Any:
     return load_calibration(device.name)
 
 
+class _Sigterm(BaseException):
+    """Raised by the SIGTERM handler only while the loop sleeps between cycles (see _Terminator)."""
+
+
+class _Terminator:
+    """`systemctl stop` = SIGTERM. A cycle in progress is finished (a half-sent alert is worse than a late stop);
+    the sleep between cycles is cut short, so the stop returns within a poll's worth of network time."""
+
+    def __init__(self) -> None:
+        self.requested = False
+        self.sleeping = False
+
+    def _handle(self, signum: int, frame: Any) -> None:
+        self.requested = True
+        if self.sleeping:
+            self.sleeping = False
+            raise _Sigterm
+
+    def install(self) -> None:
+        import signal
+        import threading
+
+        if threading.current_thread() is threading.main_thread():  # signal() raises anywhere else
+            signal.signal(signal.SIGTERM, self._handle)
+
+    def sleep(self, seconds: float) -> None:
+        try:
+            self.sleeping = True
+            if not self.requested:
+                time.sleep(seconds)
+        except _Sigterm:
+            pass
+        finally:
+            self.sleeping = False
+
+
+def _log(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)
+
+
+class _VerboseThrottle:
+    """A `--verbose` line is worth a journal entry when something is scored or changed; an idle printer or one that
+    stays off repeats itself every 10 s for days (K1 SE: 39 h offline), so an unchanged repeat is thinned to one
+    per VERBOSE_REPEAT_S."""
+
+    def __init__(self) -> None:
+        self.key: tuple[Any, ...] | None = None
+        self.at = 0.0
+
+    def show(self, line: dict[str, Any], now: float) -> bool:
+        key = (line.get("state"), line.get("file"), "error" in line)
+        shown = line.get("p") is not None or key != self.key or now - self.at >= VERBOSE_REPEAT_S
+        self.key = key
+        if shown:
+            self.at = now
+        return shown
+
+
 def run_live(args: argparse.Namespace) -> int:
     from cli.paths import cache_dir
     from printer_ops import make_adapter
     from printer_ops.devices import get_device
     from printer_ops.vision import ContextTap, KlippyLogTap, VisionMonitor
     from printer_ops.vision_cycle import VisionCycle
+    from printer_ops.vision_scorer_slot import ScorerSlot
     from printer_ops.vision_status import VisionStatus
     from printer_ops.watch import severity_rank
     from printer_ops.watch_sinks import Dispatcher
 
     device = get_device(args.printer)
+    instance_lock = None if args.once else _take_instance_lock(device.name)  # held until the process ends
     camera = _device_camera(device, args)
     adapter = make_adapter(device)
     from printer_ops.vision_config import monitor_limits, npu_enabled
@@ -692,25 +803,36 @@ def run_live(args: argparse.Namespace) -> int:
     # the printer's own detector only where it has one (watch.vision.npu; default: a Snapmaker monitor camera)
     tap = KlippyLogTap(device.host, device.port) if npu_enabled(device) and not args.no_npu else None
     cfg = (getattr(device, "watch", None) or {}).get("vision") or {}
+    cfg = cfg if isinstance(cfg, dict) else {}
     cam = _calibration(device, args)
-    scorer = build_scorer(
-        cfg if isinstance(cfg, dict) else {},
-        verify=not args.no_verify,
-        camera=cam,
-        scene=args.scene,
-        detach=not args.no_detach,
-        model=args.model,
-        bed_roi=((getattr(device, "watch", None) or {}).get("bed") or {}).get("roi"),
+    scorer_args: dict[str, Any] = {
+        "verify": not args.no_verify,
+        "camera": cam,
+        "scene": args.scene,
+        "detach": not args.no_detach,
+        "model": args.model,
+        "bed_roi": ((getattr(device, "watch", None) or {}).get("bed") or {}).get("roi"),
+    }
+    if not args.once:  # a one-shot look builds the scorer right below and fails there
+        preflight_scorer(cfg, **scorer_args)
+    # The heavy half (three ONNX sessions, ~1.2 GB) exists only while a print runs plus the grace period (#715);
+    # a one-shot look builds it at once and keeps it.
+    slot = ScorerSlot(
+        lambda: build_scorer(cfg, **scorer_args),
+        printer=device.name,
+        grace_s=float("inf") if args.once else args.scorer_grace,
+        log=(lambda line: None) if args.once else _log,
     )
+    scorer = slot.ensure() if args.once else None
     context_tap = (
-        ContextTap(device.host, device.port) if scorer.geometry else None
+        ContextTap(device.host, device.port) if cam is not None and cfg.get("geometry", True) else None
     )
     evidence = (
         Path(args.evidence) if args.evidence else cache_dir() / "vision" / "evidence"
     )
     monitor = VisionMonitor(
-        device.name, scorer, annotate=annotate, evidence_dir=evidence,
-        limits=monitor_limits(cfg if isinstance(cfg, dict) else {}),
+        device.name, slot, annotate=annotate, evidence_dir=evidence,
+        limits=monitor_limits(cfg),
     )
     status = None if args.once else VisionStatus(device.name)  # the file 3d-api serves to Home Assistant
     dispatcher = None
@@ -721,9 +843,6 @@ def run_live(args: argparse.Namespace) -> int:
             severity_rank(args.min_severity)
             dispatcher.min_severity[device.name] = args.min_severity
 
-    def set_context(ctx: Any) -> None:
-        scorer.context = ctx
-
     # a one-shot look is not a supervision run: it neither logs outage lines nor clears the marker
     once_quiet: dict[str, Any] = (
         {"log": lambda line: None, "clear_quiet": lambda: None} if args.once else {}
@@ -733,81 +852,127 @@ def run_live(args: argparse.Namespace) -> int:
         adapter=adapter,
         camera=camera,
         monitor=monitor,
-        reset_print=scorer.reset_print,
+        reset_print=slot.reset_print,
         interval_s=args.interval,
         context_tap=context_tap,
-        set_context=set_context,
+        set_context=slot.set_context,
         npu_tap=tap,
         status=status,
         dispatcher=dispatcher,
         force_frame=args.once,
+        scorer_hold=slot,
+        log_state=None if args.once else _log,
         **once_quiet,
         after_keepalive=lambda: time.sleep(WAKE_S),  # a sleeping monitor writes its first fresh frame within ~4 s
     )
-    while True:
-        rep = cycle.cycle()
-        frame, score, events = rep.frame, rep.score, rep.events
-        report = rep.as_json(device.name)
-        if args.once:
-            if score is None and frame is not None:
-                score = scorer(
-                    frame.jpeg
-                )  # not printing: still show what the model sees
-            if score is not None:
-                report.update(
-                    p=round(score.p, 3),
-                    q=None if score.q is None else round(score.q, 3),
-                    luma=round(score.luma, 1),
-                    masked=score.masked,
-                    boxes=[
-                        {
-                            **{k: round(v, 3) for k, v in vars(b).items()},
-                            "verified": round(score.probs[i], 3)
-                            if i < len(score.probs)
-                            else None,
-                        }
-                        for i, b in enumerate(score.boxes)
-                    ],
-                    findings=[f.kind for f in score.findings],
-                )
-            detach = scorer.geometry.detach if scorer.geometry is not None else None
-            if detach is None and scorer.fixed_bed is not None:
-                detach = scorer.fixed_bed.judge
-                detach.last_gap = scorer.fixed_bed.last_gap
-            if detach is not None:
-                # one frame cannot satisfy the persistence rule, so --once reports the raw reading
-                gap = detach.last_gap
-                report["detach_gap"] = None if gap is None else round(gap, 3)
-                report["part_detached"] = gap is not None and gap >= detach.params.gap_abs
-            if scorer.model is not None and scorer.model.last_scores:
-                report["model"] = scorer.model.report()
-            report["trend"] = round(monitor.tracker.adjusted, 3)
-            report["events"] = [e.to_json() for e in events]
-            if frame is not None and args.save:
-                out = Path(args.save).expanduser()
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_bytes(
-                    annotate(frame.jpeg, score) if score and score.boxes else frame.jpeg
-                )
-                report["frame"] = str(out)
-            print(json.dumps(report, ensure_ascii=False))
-            return 0
-        if args.verbose:
-            print(
-                json.dumps(
-                    {
-                        **report,
-                        "p": None if score is None else round(score.p, 3),
-                        "q": None
-                        if score is None or score.q is None
-                        else round(score.q, 3),
-                        "trend": round(monitor.tracker.adjusted, 3),
-                    }
-                ),
-                file=sys.stderr,
-                flush=True,
+    term = _Terminator()
+    started = time.time()
+    reason = "loop-end"
+    if not args.once:
+        term.install()
+        _log(
+            f"{device.name}: vision started (pid {os.getpid()}, every {args.interval:g} s; the models load when a "
+            f"print starts and are released {args.scorer_grace:g} s after it ends)"
+        )
+    throttle = _VerboseThrottle()
+    try:
+        while not term.requested:
+            rep = cycle.cycle()
+            score = rep.score
+            report = rep.as_json(device.name)
+            if args.once:
+                return _print_once(rep, report, scorer, monitor, args)
+            if args.verbose:
+                shown = {
+                    **report,
+                    "p": None if score is None else round(score.p, 3),
+                    "q": None if score is None or score.q is None else round(score.q, 3),
+                    "trend": round(monitor.tracker.adjusted, 3),
+                }
+                if throttle.show(shown, time.monotonic()):
+                    print(json.dumps(shown), file=sys.stderr, flush=True)
+            with contextlib.suppress(_Sigterm):  # the handler fired between the sleep's own guards
+                term.sleep(rep.next_delay_s)
+        reason = "sigterm"
+        return 0
+    except KeyboardInterrupt:
+        reason = "sigint"
+        raise
+    except BaseException as exc:
+        reason = f"crash {type(exc).__name__}" + (f": {exc}" if str(exc) else "")
+        raise
+    finally:
+        if not args.once:
+            slot.release("process exit")
+            _log(
+                f"{device.name}: vision exit reason={reason} uptime_s={time.time() - started:.0f}"
             )
-        time.sleep(rep.next_delay_s)
+        del instance_lock
+
+
+def _take_instance_lock(printer: str) -> Any:
+    from errors import GateFailure
+    from printer_ops.vision_lock import VisionAlreadyRunning, acquire
+
+    try:
+        return acquire(printer)
+    except VisionAlreadyRunning as exc:
+        raise GateFailure(
+            str(exc),
+            command="printer vision",
+            remediation=[
+                f"systemctl --user status 3d-printer-vision@{printer}   # the always-on unit already supervises it",
+                f"3d printer vision {printer} --once   # a one-shot look is never blocked",
+            ],
+        ) from exc
+
+
+def _print_once(
+    rep: Any, report: dict[str, Any], scorer: Any, monitor: Any, args: argparse.Namespace
+) -> int:
+    """`--once`: the cycle's report plus what the model sees in the frame, as one JSON line."""
+    frame, score, events = rep.frame, rep.score, rep.events
+    if score is None and frame is not None:
+        score = scorer(frame.jpeg)  # not printing: still show what the model sees
+    if score is not None:
+        report.update(
+            p=round(score.p, 3),
+            q=None if score.q is None else round(score.q, 3),
+            luma=round(score.luma, 1),
+            masked=score.masked,
+            boxes=[
+                {
+                    **{k: round(v, 3) for k, v in vars(b).items()},
+                    "verified": round(score.probs[i], 3)
+                    if i < len(score.probs)
+                    else None,
+                }
+                for i, b in enumerate(score.boxes)
+            ],
+            findings=[f.kind for f in score.findings],
+        )
+    detach = scorer.geometry.detach if scorer.geometry is not None else None
+    if detach is None and scorer.fixed_bed is not None:
+        detach = scorer.fixed_bed.judge
+        detach.last_gap = scorer.fixed_bed.last_gap
+    if detach is not None:
+        # one frame cannot satisfy the persistence rule, so --once reports the raw reading
+        gap = detach.last_gap
+        report["detach_gap"] = None if gap is None else round(gap, 3)
+        report["part_detached"] = gap is not None and gap >= detach.params.gap_abs
+    if scorer.model is not None and scorer.model.last_scores:
+        report["model"] = scorer.model.report()
+    report["trend"] = round(monitor.tracker.adjusted, 3)
+    report["events"] = [e.to_json() for e in events]
+    if frame is not None and args.save:
+        out = Path(args.save).expanduser()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(
+            annotate(frame.jpeg, score) if score and score.boxes else frame.jpeg
+        )
+        report["frame"] = str(out)
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
 
 
 def _frame_score_errors() -> tuple[type[Exception], ...]:
@@ -1338,6 +1503,14 @@ def main(argv: list[str]) -> int:
     live.add_argument("--dry-run", action="store_true")
     live.add_argument("--min-severity")
     live.add_argument("--verbose", action="store_true")
+    live.add_argument(
+        "--scorer-grace",
+        type=float,
+        default=DEFAULT_SCORER_GRACE_S,
+        metavar="SECONDS",
+        help="seconds after a print ends (or the printer goes silent) before the models are released from memory "
+        f"(default {DEFAULT_SCORER_GRACE_S:g}; 0 = at once); they load again when the next print starts",
+    )
     ev = sub.add_parser("eval")
     ev.add_argument("--pos", nargs="*", default=[])
     ev.add_argument("--neg", nargs="*", default=[])

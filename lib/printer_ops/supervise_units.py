@@ -22,6 +22,9 @@ OWNERSHIP: a file whose first line is MANAGED_MARK is ours: it is rewritten free
   deleted: a pure `ConditionPathExists=!...intentional-off` gate (the retired marker semantics) is
   renamed to `.conf.retired-<time>` with `--yes`; every other drop-in is only reported.
 
+THE VISION UNIT'S CEILING (#715): MemoryHigh / MemoryMax / MemorySwapMax / TimeoutStopSec (VISION_LIMITS). The
+  poller loads its models only while a print runs, so idle it is ~40-90 MB; the cap bounds the printing peak.
+
 INVARIANTS: stdlib only; every systemctl/loginctl call goes through an injected runner (tests never reach
   systemd); no function here writes outside the unit directory it is given.
 """
@@ -48,6 +51,18 @@ MANAGED_MARK = (
 KINDS = ("watch", "vision")
 WATCH_ADAPTERS = frozenset({"moonraker", "creality-stock"})
 RESTART_SEC = {"watch": 15, "vision": 30}
+# The vision unit's resource ceiling (#715). Measured peak of one loaded scorer (Obico + CLIP verifier + tier (b)):
+# 1.6 GB; the idle poller is ~40 MB (~90 MB once a print has loaded and released the numpy / OpenCV / onnxruntime
+# libraries). MemoryHigh throttles and reclaims first, MemoryMax kills a runaway scorer (Restart=always brings the
+# poller back and ExecStopPost tells the owner), MemorySwapMax keeps the cgroup from parking GBs in swap, and
+# TimeoutStopSec bounds a stop that SIGTERM did not end. Documented in docs/commands/printer.md.
+VISION_LIMITS = {
+    "MemoryHigh": "2G",
+    "MemoryMax": "3G",
+    "MemorySwapMax": "256M",
+    "TimeoutStopSec": "20",
+}
+LIMITS = {"watch": {}, "vision": VISION_LIMITS}
 RUNNING = frozenset({"active", "activating", "reloading"})
 
 # A systemctl/loginctl call: argv -> CompletedProcess. The default refuses to run under pytest.
@@ -187,6 +202,7 @@ def render_template(kind: str, layout: Layout) -> str:
         if layout.xdg_config
         else ""
     )
+    limits = "".join(f"{key}={value}\n" for key, value in LIMITS[kind].items())
     return f"""{MANAGED_MARK}
 [Unit]
 Description={DESCRIPTIONS[kind]}
@@ -202,7 +218,7 @@ Environment=PYTHONUNBUFFERED=1
 UMask=0077
 ExecStart={shlex.join(layout.exec_argv(kind))}
 ExecStopPost=-{shlex.join(layout.stop_post_argv(kind))}
-Restart=always
+{limits}Restart=always
 RestartSec={RESTART_SEC[kind]}
 
 [Install]

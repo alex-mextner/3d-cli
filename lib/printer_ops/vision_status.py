@@ -72,6 +72,7 @@ class VisionStatus:
         supervising: bool = False,
         job: dict[str, Any] | None = None,
         interval_s: float | None = None,
+        scorer_loaded: bool | None = None,
     ) -> dict[str, Any]:
         """Record one cycle and write the file; `score` is the frame's FrameScore (None: no frame).
 
@@ -79,7 +80,8 @@ class VisionStatus:
         last answered status poll), `unreachable_since` (epoch of the first unanswered poll of the current
         outage, None while it answers), `reachable`, `last_frame_ts` (epoch of the last grabbed camera
         frame), `supervising` (printing and the camera loop is fetching frames), `job` (`{"file", "started"}`
-        while a job prints or is paused, else None) and `interval_s` (the loop's poll interval)."""
+        while a job prints or is paused, else None) and `interval_s` (the loop's poll interval); `pid` (this process) and `scorer_loaded` (the models are resident:
+        only while a print runs plus the grace period, #715; None for a process that keeps them always)."""
         now = time.time() if now is None else now
         if score is not None:
             self.frames += 1
@@ -123,6 +125,8 @@ class VisionStatus:
             if job is None
             else {"file": job.get("file"), "started": _epoch(job.get("started"))},
             "interval_s": _num(interval_s),
+            "pid": os.getpid(),
+            "scorer_loaded": scorer_loaded,
         }
         self._write(doc)
         return doc
