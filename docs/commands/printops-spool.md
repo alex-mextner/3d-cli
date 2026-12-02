@@ -37,7 +37,10 @@ A weighing needs the spool's tare. The chain, first hit wins:
 
 1. the tare 3d-api wrote into the spool's Spoolman `spool_weight` (with its recorded source);
 2. a `spool_weight` someone typed into Spoolman (unsourced, ±15 g);
-3. Spoolman `filament.spool_weight`, vendor extra `spool_tare_g`, vendor `empty_spool_weight` (±15 g);
+3. Spoolman `filament.spool_weight`, then the vendor's native `empty_spool_weight` (±15 g) — the same
+   native fields Spoolman's own `/measure` reads. The old vendor extra field `spool_tare_g` is no longer
+   read: a Spoolman that still has vendors holding it must run `3d printops fields migrate-native` once
+   ([native-fields.md](../printops/native-fields.md); `3d printops health` reports the leftover field as degraded);
 4. the **tare DB**: rows for the spool's vendor, narrowed by spool kind and label net. Seeded
    from [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) — every distinct
    manufacturer / spool type / net / spool weight (151 rows, ±10 g) — plus your own entries
@@ -77,7 +80,7 @@ Every action takes `--json` (the API answer), `--api URL`, `--token TOKEN`.
 - `receive` — a new spool. The vendor is matched case/punctuation-insensitively, the filament
   by vendor + material + name + colour (+ net), else created (density defaults per material:
   PLA 1.24, PETG 1.27, ABS 1.04, …; diameter 1.75). The location must be storage, not a
-  printer slot. `--opened` sets `opened_at` now (drying policy reads it).
+  printer slot. `--opened` sets Spoolman's native `first_used` now (the drying policy's opened clock).
   `3d printops spool receive --vendor Elegoo --material PLA+ --name "RAPID PLA+ Green" --color #4FE44D --net 1000 --price 1499 --location WH:default`
 - `receive --from-photo IMG` — the same, filled from the spool label (see
   [Label photos](#label-photos)): every flag you pass overrides what was read. The proposal is
@@ -100,8 +103,8 @@ Every action takes `--json` (the API answer), `--api URL`, `--token TOKEN`.
   Spoolman filament, for every spool of it; the spool's own value wins; `--clear` empties it).
   `3d calibrate gen --printer P` uses it as the default `--filament-preset`. The printed value is the
   effective one (the spool's own, else its filament's). `3d printops spool preset 7 'Orange PLA @K1SE' --filament`
-- `load` — bind to a printer head (`u1/T3`) or AMS slot (`p1s/ams1/2`): Spoolman extra
-  `printops_slot` = `u1/T3`, location `slot:u1/T3`, `opened_at` if unset. Refused: an unknown
+- `load` — bind to a printer head (`u1/T3`) or AMS slot (`p1s/ams1/2`): Spoolman
+  `location` = `slot:u1/T3` (that text IS the binding) and `first_used` if unset. Refused: an unknown
   printer/slot, a head [`fleet/printers.yaml`](../../fleet/printers.yaml) marks unusable (with
   its reason, e.g. U1 T2), a head with open faults (`3d printops maint fault open PRINTER/HEAD`;
   the refusal lists them, and loads work again once all are closed with `maint fault close`;
@@ -264,7 +267,7 @@ label.jpg  (OCR, turned 0°, score 87.8)
 | Method | Path | Scope | Body / query |
 |---|---|---|---|
 | GET | `/v1/spools` | read | `material, color, vendor, location, loaded, archived` |
-| POST | `/v1/spools` | write | receive fields (`vendor, material, name, color_hex, net_g, remaining_g, tare_g, spool_kind, lot_nr, price, location, opened, …`) |
+| POST | `/v1/spools` | write | receive fields (`vendor, material, name, color_hex, net_g, remaining_g, tare_g, spool_kind, lot_nr, price, location, opened, max_speed_mm_s, …` (`max_speed_mm_s`: filament max print speed, mm/s, for a filament this receive creates; default 300, PLA+ 600)) |
 | POST | `/v1/spools/import` | write | `{items: [receive fields + external_key], dry_run}` |
 | GET | `/v1/spools/{id}` | read | `ledger=N` |
 | GET | `/v1/spools/{id}/ledger`, `/v1/spools/{id}/tare` | read | |
