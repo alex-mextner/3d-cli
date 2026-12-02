@@ -18,6 +18,10 @@ WHAT: the G-code's per-tool facts (slicer footer + body temperatures) checked ag
                            `3d slice-warnings`) has only the profile's default colour in the footer:
                            the colour is UNVERIFIED, never graded against the spool
     slot_binding_known     every used slot has a spool in the ledger (WARN: usage not booked)
+    spool_in_sync          Spoolman and PrintOps agree about the bound spool (printops.spool_sync):
+                           the ledger's remaining = Spoolman's ± 0.5 g, the spool is where both say,
+                           no other spool in the slot. A disagreement that makes the spool untrustworthy
+                           (weight, slot clash, unknown location, …) is hard; bookkeeping only is WARN
     filament_sufficient    `; filament used [g]` + purge + margin vs the ledger interval: FAIL
                            above its high end, WARN "weigh" inside it
     drying_due             the bound spool's drying assessment (drying.assess): wet = hard, due = WARN
@@ -322,7 +326,9 @@ class PrintopsContext:
     offline: bool = False
     snapshot: Path | None = None
     state: Mapping[str, Any] | None = None
-    accept: frozenset[str] = frozenset()  # checks whose FAIL is accepted (ACCEPTABLE); needs `reason`
+    accept: frozenset[str] = (
+        frozenset()
+    )  # checks whose FAIL is accepted (ACCEPTABLE); needs `reason`
     reason: str = ""
     client: Any = None  # an ApiClient for record lookups (tests, in-process 3d-api); else built from `api`
 
@@ -368,7 +374,8 @@ def context_from_options(
         raise UsageError("--accept needs a check name", command=command)
     if accepted and not (reason or "").strip():
         raise UsageError(
-            "--accept needs --reason TEXT: why this mismatch is printed on purpose", command=command
+            "--accept needs --reason TEXT: why this mismatch is printed on purpose",
+            command=command,
         )
     if reason is not None and not accepted:
         raise UsageError("--reason belongs to --accept CHECK", command=command)
@@ -483,9 +490,13 @@ class _Ctx:
     slicer: Mapping[str, str] = field(default_factory=dict)  # fleet `slicer:` presets
     model: str = ""  # the fleet printer's model (resolves its vendor's Orca presets)
     colourless: bool = False  # the slicer found no filament colour in the project (footer = profile default)
-    project: Path | None = None  # the plate's project 3MF (which mixes it prints), when there is one
+    project: Path | None = (
+        None  # the plate's project 3MF (which mixes it prints), when there is one
+    )
     client: Any = None  # printops.client.ApiClient for lookups the state does not carry (mix records)
-    accept: frozenset[str] = frozenset()  # checks whose hard findings the owner accepted (--accept)
+    accept: frozenset[str] = (
+        frozenset()
+    )  # checks whose hard findings the owner accepted (--accept)
     reason: str = ""  # the written reason of --accept
 
     @property
@@ -573,7 +584,9 @@ def _abrasive(
         ("G-code type", c.job.text("filament_type", t)),
     ):
         if value is not None and not isinstance(value, str):
-            invalid.append(f"invalid {src} (expected text or null, got {type(value).__name__})")
+            invalid.append(
+                f"invalid {src} (expected text or null, got {type(value).__name__})"
+            )
         elif c.policy.is_abrasive_material(value):
             return True, f"{src} {value!r}"
     if flag is not None and not isinstance(flag, bool):
@@ -625,9 +638,7 @@ def check_nozzle(c: _Ctx) -> list[Finding]:
         hardness_note = ""
         if required_hrc is not None and required_hrc > 0:
             hardness = (
-                NOZZLE_HARDNESS_HRC.get(material)
-                if isinstance(material, str)
-                else None
+                NOZZLE_HARDNESS_HRC.get(material) if isinstance(material, str) else None
             )
             if hardness is None:
                 out.append(
@@ -814,7 +825,9 @@ def project_has_no_filament_colour(origin: Path, gcode: Path) -> bool:
             return False
     except (sw.SidecarError, OSError):
         return False
-    return any(sw.normalise(w.message) == _NO_FILAMENT_COLOURS for w in sw.warnings_of(data))
+    return any(
+        sw.normalise(w.message) == _NO_FILAMENT_COLOURS for w in sw.warnings_of(data)
+    )
 
 
 def check_loaded(c: _Ctx) -> list[Finding]:
@@ -936,6 +949,61 @@ def check_binding(c: _Ctx) -> list[Finding]:
     return out
 
 
+_SYNC_WEIGHT_KINDS = ("remaining", "spoolman_rolled_back")
+
+
+def _sync_findings(spool: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
+    """The spool's sync findings, None when the state does not carry them (an older 3d-api)."""
+    sync = spool.get("sync")
+    if not isinstance(sync, dict) or not isinstance(sync.get("findings"), list):
+        return None
+    return [f for f in sync["findings"] if isinstance(f, dict)]
+
+
+def check_spool_sync(c: _Ctx) -> list[Finding]:
+    name = "spool_in_sync"
+    out: list[Finding] = []
+    for t, slot, entry, _head in c.tools():
+        spool = (entry or {}).get("spool")
+        if spool is None:
+            continue  # nothing bound: slot_binding_known says so
+        found = _sync_findings(spool)
+        label = str(spool.get("label"))
+        if found is None:
+            out.append(
+                _f(
+                    name,
+                    "unknown",
+                    f"{label}: this PrintOps state does not say whether Spoolman agrees (older 3d-api)",
+                    t,
+                    slot,
+                )
+            )
+        elif not found:
+            out.append(_f(name, "ok", label, t, slot))
+        else:
+            fix = (
+                " — `3d printops spool drift --heal`"
+                if all(f.get("healable") for f in found)
+                else " — `3d printops spool drift`"
+            )
+            what = "; ".join(str(f.get("summary")) for f in found[:3]) + (
+                f" (+{len(found) - 3} more)" if len(found) > 3 else ""
+            )
+            hard = any(f.get("blocks") for f in found)
+            out.append(
+                _f(
+                    name,
+                    "hard" if hard else "soft",
+                    f"Spoolman and PrintOps disagree: {what}{fix}",
+                    t,
+                    slot,
+                    "drift",
+                )
+            )
+    return out
+
+
 def check_sufficient(c: _Ctx) -> list[Finding]:
     name = "filament_sufficient"
     p = c.policy
@@ -959,6 +1027,22 @@ def check_sufficient(c: _Ctx) -> list[Finding]:
         if spool is None or not isinstance(rem, dict):
             out.append(
                 _f(name, "unknown", f"needs {need:.0f} g; {c.unbound_reason}", t, slot)
+            )
+            continue
+        weight = [
+            f
+            for f in _sync_findings(spool) or []
+            if f.get("kind") in _SYNC_WEIGHT_KINDS
+        ]
+        if weight:  # two numbers for one spool: this check never picks one (spool_in_sync grades it)
+            out.append(
+                _f(
+                    name,
+                    "unknown",
+                    f"needs {need:.0f} g; remaining not trustworthy: {weight[0].get('summary')}",
+                    t,
+                    slot,
+                )
             )
             continue
         lo, hi = float(rem.get("lo_g") or 0), float(rem.get("hi_g") or 0)
@@ -1243,7 +1327,13 @@ def _filament_findings(c: _Ctx) -> list[Finding]:
         got = c.job.text("filament_settings_id", t)
         if not got:
             out.append(
-                _f(name, "unknown", "the G-code has no `; filament_settings_id`", t, slot)
+                _f(
+                    name,
+                    "unknown",
+                    "the G-code has no `; filament_settings_id`",
+                    t,
+                    slot,
+                )
             )
             continue
         if got != want:
@@ -1408,6 +1498,7 @@ CHECKS = {
     "filament_temp_range": check_temps,
     "loaded_filament_match": check_loaded,
     "slot_binding_known": check_binding,
+    "spool_in_sync": check_spool_sync,
     "filament_sufficient": check_sufficient,
     "drying_due": check_drying,
     "maintenance_due": check_maintenance,
@@ -1518,7 +1609,9 @@ def run_checks(
             )
             for f in raw
         ]
-        if not findings:  # nothing to judge (e.g. mix_calibration on a plate without mixes)
+        if (
+            not findings
+        ):  # nothing to judge (e.g. mix_calibration on a plate without mixes)
             continue
         result.findings.extend(findings)
         result.checks.append(_summarise(name, findings))
