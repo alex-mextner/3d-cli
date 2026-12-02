@@ -27,7 +27,7 @@ Epic: [#90](https://github.com/alex-mextner/3d-cli/issues/90).
 3d printer supervise install [NAME...|--all] [--yes] [--plan] [--repo DIR] [--unit-dir DIR]
 3d printer supervise uninstall [NAME...|--all] [--yes] [--unit-dir DIR]
 3d printer supervise quiet NAME [--reason TEXT] | --clear
-3d printer vision NAME [--interval S] [--once] [--dry-run] [--scene] [--no-detach] ...  |  vision eval ...  |  vision record NAME DIR [--timeout S]  |  vision fetch-model
+3d printer vision NAME [--interval S] [--once] [--scorer-grace S] [--dry-run] [--scene] [--no-detach] ...  |  vision eval ...  |  vision record NAME DIR [--timeout S]  |  vision fetch-model
 3d printer bed status NAME [--json] [--max-age S] [--best-view | --no-move] [--part-height MM]  |  bed reference NAME [--capture [--no-plate]]  |  bed monitor NAME
 3d printer subscribe --session ID [--printer P,P] [--kinds K,K] [--min-severity LEVEL] ...
 3d printer subscribe --session ID --printer P --once --on bed-free
@@ -516,7 +516,7 @@ G-code macro: the watcher sees only the printer's own state edge, never who caus
 | Process | What it does | Needs | Never needs |
 |---|---|---|---|
 | `3d-printer-watch@NAME` (systemd user unit) | websocket to the printer (Moonraker, creality-stock ws:9999): errors, pauses, progress, `print_started`; waits for a printer that is off (retries every ≤ 30 s, silent) | the printer's own API | Home Assistant, an omp session, a login |
-| `3d-printer-vision@NAME` (only with a camera) | polls the printer's state, fetches camera frames only while it prints, resets the per-print baselines at every print start, finds spaghetti / a detached part | the printer's own camera URL (`watch.vision.camera`) | Home Assistant, go2rtc, an omp session |
+| `3d-printer-vision@NAME` (only with a camera) | polls the printer's state (a light poller, ~40 MB idle); loads the spaghetti models only while a print runs ([idle footprint](#the-idle-footprint-and-the-lazy-scorer-715)), fetches camera frames only while it prints, resets the per-print baselines at every print start, finds spaghetti / a detached part | the printer's own camera URL (`watch.vision.camera`) | Home Assistant, go2rtc, an omp session |
 | the alert chain, inside both | live omp subscriber → temporary omp agent → `tg` → autonomous pause (`watch.pause_without_agent`: once per job, only PAUSE, never resume or cancel) | `tg`; `tmux`+`omp` for the agent | Home Assistant |
 | `loginctl enable-linger` | the units start at boot and survive logout | — | — |
 
@@ -546,9 +546,10 @@ checkout: the units run from the checkout it is started in (it warns when that i
 
 ### The printer is switched off between prints
 
-An unreachable printer is the normal state, not an incident. The watcher and the vision loop poll it at most every
-30 s (2 s, 4 s, … capped at 30 s), log one line when it goes away and one when it is back, raise **no** alert for a
-printer that was idle (a `connection` warning only when a job was active when the link dropped), and supervise it
+An unreachable printer is the normal state, not an incident. The watcher polls it at most every 30 s (2 s, 4 s, …
+capped at 30 s); the vision loop polls it at its interval for the first 5 minutes, then every 30 s. Both log one line
+when it goes away and one when it is back, raise **no** alert for a printer that was idle (a `connection` warning only
+when a job was active when the link dropped), and supervise it
 the moment it answers. A print that starts after a power cycle is a new print even when it is the same file name
 (see below).
 
@@ -595,6 +596,50 @@ every exit. The hook is silent for a clean stop (`SERVICE_RESULT=success`, `syst
 heartbeat says no job was running, and sends one line per unit per 30 min through the delivery ledger (a crash loop
 does not repeat it; a refused `tg` frees the slot). A *hung* process that is alive but stopped writing is not restarted
 by systemd; it is what the stale-heartbeat FAIL is for.
+
+### The idle footprint and the lazy scorer ([#715](https://github.com/alex-mextner/3d-cli/issues/715), 2026-11-03)
+
+**Decision.** The vision unit must run all the time (a print can start from the touchscreen, Fluidd, a slicer or Home
+Assistant, and is supervised from its first poll), but only the *pixel half* of it may cost memory, and only while a
+print runs. So the long-lived process is a light poller (adapter status, job tracking, status file, heartbeat: ~40 MB
+resident, no numpy / OpenCV / onnxruntime imported yet), and the scorer (Obico ONNX session, CLIP verifier, tier (b)
+model: 1.2 GB resident, 1.6 GB peak) lives in it only between a printing edge and the end of the print plus a grace
+period. The alternatives were a second tiny watcher that starts and stops a `3d-printer-vision@NAME` unit (a second
+state machine, a start race that loses the first frames, a unit that must not restart on exit) or a child process per
+print (frame IPC). Loading in-process costs one more thing to get right, the release of the memory, and that is
+measured (below). Rationale and rejected options: `docs/notes/2026-11-03-vision-lazy-scorer.md`.
+
+| Printer does | Scorer | Process memory (RSS + swap) |
+|---|---|---|
+| idle, complete, cancelled, error, switched off | none | ~40 MB (about 90 MB after the first print: the numpy / OpenCV / onnxruntime libraries stay mapped; ceiling 150 MB) |
+| `printing` (or `paused`) | built on the first poll that says `printing`, **before** that poll's frame is grabbed; first scored frame within 30 s of the edge, model load included (~8 s measured) | ~0.75 GB measured with Obico + CLIP; up to 1.6 GB with tier (b) |
+| print over | kept for `--scorer-grace SECONDS` (default 300) in case another print follows; released at the end of it, or when the printer has been unreachable that long | back to the idle figure within seconds (`gc.collect()` + `malloc_trim(0)`) |
+
+A `paused` print is not over: the scorer stays while it is paused (its detached-part baseline lives there). A new print
+inside the grace period reuses the scorer and resets its per-print references exactly as before; a new print after it
+builds a fresh one. `3d printer vision NAME --scorer-grace 0` releases at once, `--once` builds immediately and keeps it.
+The status file carries `scorer_loaded` and the process `pid`.
+
+**What else keeps the unit small and honest**
+
+| Rule | Where |
+|---|---|
+| `MemoryHigh=2G`, `MemoryMax=3G`, `MemorySwapMax=256M`, `TimeoutStopSec=20` on the vision unit only (the measured peak is 1.6 GB; a runaway scorer is stopped by the cgroup and `Restart=always` brings the poller back, `ExecStopPost` tells the owner) | `printer_ops/supervise_units.py` `VISION_LIMITS` |
+| `SIGTERM` (`systemctl --user stop`) finishes the cycle in progress, releases the scorer and exits 0 with one line `NAME: vision exit reason=sigterm uptime_s=N` (`sigint`, `crash ExceptionType: message`, `loop-end` for the others) | `vision_detect.run_live` |
+| one live loop per printer: an exclusive non-blocking `flock` on `<state>/vision/NAME.lock`; a second `3d printer vision NAME` exits 1 within a second naming the holder (`pid N, since …`); the kernel drops the lock when the holder dies, `kill -9` included; `--once` never takes it | `printer_ops/vision_lock.py` |
+| a bad `watch.vision` block or missing weights fails at process start (preflight, no models loaded), not at the first print | `vision_detect.preflight_scorer` |
+| an unreachable printer: one line when it goes away, one when it is back; polled at the interval for the first 5 min (a blip), then every 30 s; the `--verbose` JSON line is thinned to one per 10 min while nothing changes | `vision_cycle.py`, `vision_detect.py` |
+| one line per printer state change (`u1: state idle -> printing (file.gcode)`) and per scorer load / release | `vision_cycle.py`, `vision_scorer_slot.py` |
+
+`3d printer supervise status` and the doctor check `printer-supervision` print the memory of each vision unit (VmRSS +
+VmSwap of every process in its cgroup, not the cgroup's page cache) with the unit's cap, put it into the status JSON
+(`units.vision.memory_mb`, `units.vision.memory_max`) and **WARN** above 150 MB while no print runs, no print is paused and
+no scorer is in its grace period (a process started before this change, or a scorer that did not release):
+
+```text
+OK   u1: printer idle
+       vision 3d-printer-vision@u1.service: active/running (enabled), heartbeat 4 s ago, idle, memory 39 MB (cap 3 GB)
+```
 
 ### Migrating the hand-made units (2026-10-24)
 

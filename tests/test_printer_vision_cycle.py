@@ -134,6 +134,8 @@ class Rig:
         quiet: Callable[[], bool] | None = None,
         reset_print: Callable[[], None] | None = None,
         clock: Clock | None = None,
+        scorer_hold: Any = None,
+        log_state: Callable[[str], None] | None = None,
     ) -> None:
         self.clock = clock or Clock()
         self.printer = FakePrinter()
@@ -165,6 +167,8 @@ class Rig:
             quiet=quiet or (lambda: self.quiet_flag),
             clear_quiet=clear,
             log=self.logs.append,
+            scorer_hold=scorer_hold,
+            log_state=log_state,
         )
 
     def tick(self, seconds: float = 10.0) -> Any:
@@ -629,6 +633,184 @@ def test_a_verified_critical_for_an_unregistered_job_pauses_once_and_sends_one_t
     assert len(list((tmp_path / "claims").iterdir())) == 1
 
 
+# ---- #715: the heavy scorer exists only while a print runs -----------------------------------------------
+
+
+class LazyRig(Rig):
+    """A Rig whose scorer is a ScorerSlot over a counting factory: building it costs `build_s` of fake time."""
+
+    def __init__(self, tmp_path: Path, *, grace_s: float = 300.0, build_s: float = 6.0) -> None:
+        from printer_ops.vision_scorer_slot import ScorerSlot
+
+        clock = Clock()
+        self.built: list[_CountingScorer] = []
+        self.released = 0
+        self.state_lines: list[str] = []
+
+        def build() -> _CountingScorer:
+            clock.advance(build_s)  # loading three ONNX sessions takes time; the frame must still be fresh
+            scorer = _CountingScorer()
+            self.built.append(scorer)
+            return scorer
+
+        def release() -> None:
+            self.released += 1
+
+        self.slot = ScorerSlot(
+            build, printer="u1", grace_s=grace_s, log=lambda line: None, release_hook=release
+        )
+        super().__init__(
+            tmp_path,
+            score=self.slot,
+            clock=clock,
+            reset_print=self.slot.reset_print,
+            scorer_hold=self.slot,
+            log_state=self.state_lines.append,
+        )
+        self.cycle.set_context = self.slot.set_context
+
+
+class _CountingScorer:
+    def __init__(self) -> None:
+        self.context: Any = None
+        self.resets = 0
+        self.scored = 0
+
+    def reset_print(self) -> None:
+        self.resets += 1
+
+    def __call__(self, jpeg: bytes) -> FrameScore:
+        self.scored += 1
+        return FrameScore(0.0, [], 90.0)
+
+
+def test_no_scorer_exists_before_the_printing_edge_and_a_frame_is_scored_within_30_seconds(
+    tmp_path: Path,
+) -> None:
+    """Touchscreen/Fluidd/upload starts a print: the first poll that says `printing` builds the models (6 s of
+    fake load time) and scores the first frame in the same cycle, well inside the 30 s of the ticket."""
+    rig = LazyRig(tmp_path, build_s=6.0)
+    for _ in range(6):  # idle: standby for a minute, nothing built, nothing scored
+        rig.tick()
+    assert rig.built == [] and not rig.slot.built
+    assert rig.doc()["scorer_loaded"] is False
+    edge = rig.clock.now + 10.0
+    rig.print_file()
+    rep = rig.tick()
+    assert rep.new_print and rep.score is not None and rep.frame is not None
+    assert len(rig.built) == 1 and rig.built[0].scored == 1
+    assert rep.frame.ts - edge <= 30.0 and rig.clock.now - edge <= 30.0
+    assert rig.built[0].resets == 1  # the new print reset the freshly built scorer, as before
+    assert rig.doc()["scorer_loaded"] is True
+    rig.tick()
+    assert len(rig.built) == 1 and rig.built[0].scored == 2  # built once, reused every frame
+
+
+def test_the_scorer_is_released_after_the_grace_period_and_rebuilt_by_the_next_print(
+    tmp_path: Path,
+) -> None:
+    rig = LazyRig(tmp_path, grace_s=300.0)
+    rig.print_file()
+    rig.tick()
+    rig.tick()
+    rig.printer.state = "complete"
+    for _ in range(29):  # 290 s after the last printing poll: still inside the grace period
+        rig.tick()
+    assert rig.slot.built and rig.released == 0
+    rig.tick()  # 300 s: the grace period is over
+    assert not rig.slot.built and rig.released == 1
+    assert rig.doc()["scorer_loaded"] is False
+    for _ in range(6):  # idle for a minute more: nothing comes back
+        rig.tick()
+    assert len(rig.built) == 1
+    rig.print_file(progress=0.01)  # the next print: a NEW scorer, born clean, reset once
+    rep = rig.tick()
+    assert rep.new_print and rep.score is not None
+    assert len(rig.built) == 2 and rig.built[1] is not rig.built[0]
+    assert rig.built[1].resets == 1 and rig.built[1].scored == 1
+
+
+def test_a_new_print_inside_the_grace_period_keeps_the_scorer_and_resets_its_references(
+    tmp_path: Path,
+) -> None:
+    rig = LazyRig(tmp_path, grace_s=300.0)
+    rig.print_file()
+    rig.tick()
+    rig.printer.state = "complete"
+    for _ in range(5):
+        rig.tick()
+    rig.print_file(progress=0.0)
+    rep = rig.tick()
+    assert rep.new_print and len(rig.built) == 1 and rig.released == 0
+    assert rig.built[0].resets == 2  # the detached-part baseline etc. restart with every new print
+
+
+def test_a_paused_print_keeps_the_scorer_for_as_long_as_it_is_paused(tmp_path: Path) -> None:
+    rig = LazyRig(tmp_path, grace_s=60.0)
+    rig.print_file()
+    rig.tick()
+    rig.printer.state = "paused"
+    for _ in range(30):  # 5 minutes paused: the print is not over
+        rig.tick()
+    assert rig.slot.built and rig.released == 0
+    rig.printer.state = "printing"
+    rep = rig.tick()
+    assert not rep.new_print and len(rig.built) == 1
+
+
+def test_a_printer_gone_longer_than_the_grace_period_releases_the_scorer(tmp_path: Path) -> None:
+    rig = LazyRig(tmp_path, grace_s=120.0)
+    rig.print_file()
+    rig.tick()
+    rig.printer.down = True
+    for _ in range(11):  # 110 s unreachable: held (a power blip / Wi-Fi drop mid-print)
+        rig.tick()
+    assert rig.slot.built
+    rig.tick()
+    rig.tick()
+    assert not rig.slot.built and rig.released == 1
+    assert rig.cycle.reachable is False
+
+
+def test_the_model_context_set_before_the_scorer_exists_reaches_it(tmp_path: Path) -> None:
+    rig = LazyRig(tmp_path)
+    rig.slot.set_context("ctx")  # type: ignore[arg-type]
+    rig.print_file()
+    rig.tick()
+    assert rig.built[0].context == "ctx"
+
+
+def test_state_changes_are_logged_once_each_and_not_every_cycle(tmp_path: Path) -> None:
+    rig = LazyRig(tmp_path)
+    for _ in range(4):
+        rig.tick()
+    rig.print_file()
+    for _ in range(4):
+        rig.tick()
+    rig.printer.state = "complete"
+    for _ in range(4):
+        rig.tick()
+    assert rig.state_lines == [
+        "u1: state unknown -> standby",
+        f"u1: state standby -> printing ({FILE})",
+        "u1: state printing -> complete",
+    ]
+
+
+def test_a_settled_outage_is_polled_every_30_seconds_a_fresh_blip_at_the_interval(
+    tmp_path: Path,
+) -> None:
+    rig = Rig(tmp_path, interval=10.0)
+    rig.printer.down = True
+    assert rig.tick().next_delay_s == 10.0  # just lost: retry fast, supervision resumes quickly
+    for _ in range(30):  # 5 minutes of it
+        rep = rig.tick()
+    assert rep.next_delay_s == UNREACHABLE_MAX_S
+    rig.printer.down = False
+    assert rig.tick().next_delay_s == 10.0
+    assert len(rig.logs) == 2  # one "does not answer", one "answers again": never one per poll
+
+
 # ---- stdlib only; run_live around the cycle -------------------------------------------------------------
 
 
@@ -690,6 +872,7 @@ def _patch_live(
     monkeypatch.setattr(vision_detect, "_device_camera", lambda dev, args: camera)
     monkeypatch.setattr(vision_detect, "_calibration", lambda dev, args: None)
     monkeypatch.setattr(vision_detect, "build_scorer", lambda *a, **k: scorer)
+    monkeypatch.setattr(vision_detect, "preflight_scorer", lambda *a, **k: None)
     monkeypatch.setattr(
         watch_sinks.Dispatcher,
         "for_devices",
@@ -729,6 +912,7 @@ def _live_args(**over: Any) -> argparse.Namespace:
         "evidence": None,
         "dry_run": False,
         "min_severity": None,
+        "scorer_grace": 300.0,
     }
     base.update(over)
     return argparse.Namespace(**base)
@@ -833,3 +1017,61 @@ def test_run_live_loops_the_cycle_and_hands_events_to_the_dispatcher(
     )
     doc = read_status("u1")
     assert doc is not None and doc["reachable"] is False and doc["job"] is None
+
+
+def test_run_live_builds_no_scorer_while_the_printer_idles_and_one_when_it_prints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import vision_detect
+
+    clock = Clock()
+    printer, camera = FakePrinter(), FakeCamera(clock)
+    scorer = _patch_live(monkeypatch, tmp_path, printer, camera)
+    builds: list[int] = []
+
+    def counting_build(*args: Any, **kwargs: Any) -> _FakeScorer:
+        builds.append(1)
+        return scorer
+
+    monkeypatch.setattr(vision_detect, "build_scorer", counting_build)
+    sleeps: list[float] = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 3:
+            assert builds == []  # three idle cycles: no models
+            printer.state, printer.filename, printer.progress = "printing", FILE, 0.1
+        if len(sleeps) == 6:
+            raise Stop
+
+    monkeypatch.setattr(vision_detect.time, "sleep", fake_sleep)
+    with pytest.raises(Stop):
+        vision_detect.run_live(_live_args())
+    assert builds == [1] and scorer.resets == 1 and camera.grabs == 3
+    err = capsys.readouterr().err
+    assert "scorer loaded" in err and "exit reason=crash Stop" in err and "state unknown -> standby" in err
+
+
+def test_the_preflight_rejects_a_bad_config_and_fetches_weights_without_building_a_scorer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scorer is built when a print starts (#715): what would fail then must fail when the process starts."""
+    import vision_detect
+    from errors import UsageError
+
+    fetched: list[str] = []
+    monkeypatch.setattr(vision_detect, "ensure_model", lambda *a, **k: fetched.append("obico"))
+    monkeypatch.setattr(
+        vision_detect, "build_scorer", lambda *a, **k: pytest.fail("the preflight must not load models")
+    )
+    vision_detect.preflight_scorer({}, verify=False)
+    assert fetched == ["obico"]
+    with pytest.raises(UsageError, match="watch.vision.ignore"):
+        vision_detect.preflight_scorer({"ignore": [[[0, 0], [2, 2], [0, 1]]]}, verify=False)
+    with pytest.raises(UsageError, match="bed-change detectors"):
+        vision_detect.preflight_scorer({"scene": True}, verify=False)
+    with pytest.raises(UsageError, match="watch.vision.detach"):
+        vision_detect.preflight_scorer({"detach": "yes"}, verify=False, camera=object())

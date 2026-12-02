@@ -123,13 +123,56 @@ class UnitState:
     dry_run: bool = False
     restarts: int | None = None
     since: str = ""
+    memory_mb: float | None = None  # VmRSS + VmSwap of every process of the unit (/proc); None = not read
+    memory_max: str = ""  # the cgroup cap as systemd reports it ("3221225472", "infinity")
 
     @property
     def running(self) -> bool:
         return self.known and self.active in RUNNING
 
 
-def probe_unit(unit: str, show: Show) -> UnitState:
+IDLE_MEMORY_CEILING_MB = 150.0  # a vision unit with no print (and no scorer in its grace period) holds at most this
+
+
+def process_memory_mb(status: str) -> float | None:
+    """VmRSS + VmSwap of one `/proc/PID/status` text in MB (a kernel thread has neither: None)."""
+    kb = {
+        key: int(rest.split()[0])
+        for key, _, rest in (ln.partition(":") for ln in status.splitlines())
+        if key in ("VmRSS", "VmSwap") and rest.split()[:1] and rest.split()[0].isdigit()
+    }
+    return sum(kb.values()) / 1024 if kb else None
+
+
+def unit_memory_mb(
+    fields: Mapping[str, str], proc_root: Path = Path("/proc"), cgroup_root: Path = Path("/sys/fs/cgroup")
+) -> float | None:
+    """Resident + swapped memory of everything the unit runs: the processes of its cgroup (else the main pid).
+    Not the cgroup's MemoryCurrent: that includes page cache of the model files, which the kernel reclaims and
+    which says nothing about what the process pins."""
+    pids: list[str] = []
+    group = fields.get("ControlGroup", "")
+    if group:
+        try:
+            pids = (cgroup_root / group.lstrip("/") / "cgroup.procs").read_text().split()
+        except OSError:
+            pids = []
+    if not pids and fields.get("MainPID", "0") not in ("", "0"):
+        pids = [fields["MainPID"]]
+    total: float | None = None
+    for pid in pids:
+        try:
+            part = process_memory_mb((proc_root / pid / "status").read_text())
+        except OSError:
+            continue
+        if part is not None:
+            total = (total or 0.0) + part
+    return total
+
+
+def probe_unit(
+    unit: str, show: Show, memory: Callable[[Mapping[str, str]], float | None] | None = None
+) -> UnitState:
     from printer_ops.deploy_check import _fields, check_unit
 
     text = show(unit)
@@ -148,6 +191,8 @@ def probe_unit(unit: str, show: Show) -> UnitState:
         verdict.dry_run,
         int(restarts) if restarts.isdigit() else None,
         f.get("ActiveEnterTimestamp", ""),
+        memory(f) if memory is not None and f.get("ActiveState") in RUNNING else None,
+        f.get("MemoryMax", ""),
     )
 
 
@@ -310,6 +355,8 @@ class Assessment:
                     "dry_run": u.dry_run,
                     "restarts": u.restarts,
                     "since": u.since,
+                    "memory_mb": None if u.memory_mb is None else round(u.memory_mb, 1),
+                    "memory_max": u.memory_max,
                 }
                 for k, u in self.units.items()
             },
@@ -322,6 +369,14 @@ class Assessment:
             "job": job,
             "findings": [f.to_json() for f in self.findings],
         }
+
+
+def _cap(value: str) -> str:
+    """systemd's byte count as MB/GB for the status line; `infinity` stays `none`."""
+    if not value.isdigit() or int(value) >= 1 << 62:
+        return "none"
+    mb = int(value) / (1 << 20)
+    return f"{mb / 1024:g} GB" if mb >= 1024 else f"{mb:g} MB"
 
 
 def _age(seconds: float | None) -> str:
@@ -510,6 +565,19 @@ def assess(
                         )
                     )
 
+    if vision_unit is not None and vision_unit.running and vision is not None and vision_unit.memory_mb is not None:
+        busy = vision.doc.get("supervising") is True or vision.doc.get("job") is not None
+        if not busy and vision.doc.get("scorer_loaded") is not True and vision_unit.memory_mb > IDLE_MEMORY_CEILING_MB:
+            add(
+                Finding(
+                    WARN,
+                    f"the idle vision unit {vision_unit.unit} holds {vision_unit.memory_mb:.0f} MB "
+                    f"(ceiling {IDLE_MEMORY_CEILING_MB:.0f} MB) with no print running: the models are resident "
+                    "(a process started before the lazy scorer of #715, or a scorer that was not released)",
+                    f"systemctl --user restart {vision_unit.unit}",
+                )
+            )
+
     if duplicates:
         add(
             Finding(
@@ -578,6 +646,10 @@ def render(assessments: Sequence[Assessment]) -> str:
                 extra += ", " + ("supervising a print" if a.vision.doc.get("supervising") else "idle")
                 if frame is not None:
                     extra += f", last frame {_age(frame)} ago"
+            if u.memory_mb is not None:
+                extra += f", memory {u.memory_mb:.0f} MB" + (
+                    f" (cap {_cap(u.memory_max)})" if u.memory_max else ""
+                )
             flags = ("enabled" if u.enabled else "not enabled") + (
                 ", --dry-run" if u.dry_run else ""
             )
@@ -609,6 +681,7 @@ class Env:
     alive: Callable[[int], bool] = pid_alive
     plans: Callable[[], list[PrinterPlan]] | None = None
     ledger: DeliveryState | None = None
+    memory: Callable[[Mapping[str, str]], float | None] | None = None  # None = read /proc
 
     def runner(self) -> Runner:
         return self.run or real_runner
@@ -646,7 +719,11 @@ def gather(
 
     now = env.clock()
     show = env.shower()
-    units = {k: probe_unit(unit_name(k, plan.name), show) for k in plan.kinds}
+    memory = env.memory or unit_memory_mb
+    units = {
+        k: probe_unit(unit_name(k, plan.name), show, memory if k == "vision" else None)
+        for k in plan.kinds
+    }
     states = env.states()
     watch = watch_beat(plan.name, states, now)
     state: str | None = None

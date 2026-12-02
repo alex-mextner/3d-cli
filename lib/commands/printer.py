@@ -76,6 +76,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        `vision eval --pos P.. --neg N..`, `vision record NAME DIR [--timeout S]`,
                                        `vision fetch-model [--tier a|b|all]`, `vision fit-head ..`,
                                        `vision doctor` (read-only: does any service run --dry-run?)
+                                       (the models load only while a print runs and are released `--scorer-grace S`
+                                       seconds after it, default 300; `vision NAME` runs once per printer)
                                        (see docs/commands/printer-vision.md)
   bed status|reference|monitor NAME    bed state from the camera: clear/occupied, build plate
                                        present/missing; `reference NAME --capture` takes the
