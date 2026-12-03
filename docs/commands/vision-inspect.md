@@ -1,0 +1,56 @@
+# Recoverable camera inspection
+
+`3d vision-inspect NAME --offsets 10,40,80,100 --out DIR` plans only.
+Add `--yes` to execute. A running print is never moved: `--pause --job EXACT_FILENAME --yes`
+explicitly requests a native pause first, waits for its acknowledgement, then checks the
+inspection preconditions. It never resumes or cancels a print.
+
+## Requirements
+
+Install `assets/klipper/vision-inspection.cfg` on an idle supported Klipper printer,
+with an existing `[save_variables]` and persistent storage. At the very start of the
+printer's RESUME and START_PRINT macros (and alternative resume paths), install:
+
+```jinja
+{% if printer.save_variables.variables.vi_pending|default(0)|int or printer['gcode_macro _VI_STATE'].active|int %}
+    {action_raise_error("Camera inspection/recovery pending; verified return required")}
+{% endif %}
+```
+
+The CLI verifies executable guards, not comments, and requires transaction-aware firmware.
+The K1 installation additionally guards FIRST_FLOOR_RESUME. These guards cover those native
+entry points, not arbitrary raw G-code, RESUME_BASE or a deliberately bypassing operator.
+Never modify/restart the firmware of a running job to install them.
+
+## Motion and failure contract
+
+All XYZ must be homed and Klipper ready. Offsets are positive Z only, at most 100 mm;
+the entire plan is checked against original Z and physical travel before any movement.
+There is no homing, XY sweep, extrusion or tool switch. A dedicated saved G-code state
+preserves parser/extrusion modes and feed overrides; PAUSE_STATE is never overwritten.
+Every firmware movement/check/return is bound to a random transaction identity, so a
+competing process cannot return somebody else's inspection.
+
+The host fsyncs a journal before movement and verifies job/progress, offsets, tool and
+returned coordinates. The firmware persists its pending flag before saving state and moving.
+A camera error still attempts return. A failed/ambiguous return retains a recovery-required
+journal. A 45-second firmware watchdog latches a fault and does not automatically clear
+or resume. A controller restart retains the persistent pending flag.
+
+On a healthy controller, with the same job/coordinates and no watchdog fault, the owner may
+request `VI_RETURN TOKEN=<journal transaction_token>` to finish an interrupted excursion.
+After lost homing, controller restart or a watchdog fault, do not fabricate coordinates or
+clear vi_pending to bypass the guard: inspect the machine and use an explicitly verified
+recovery procedure. There is no blind automatic recovery command.
+
+A successful report proves agreement with firmware telemetry, not encoder-measured physical
+position. The printers are not equipped here with an independent position-verification system.
+Unseen objects, mechanical skipped steps and arbitrary third-party raw moves cannot be ruled
+out by saved G-code state. An unhomed U1 startup dirty-bed pause remains ineligible for motion.
+
+## Evidence
+
+DIR contains original JPEG frames and journal.json with positions, transaction identity,
+modal state, errors and restore result. Frames are diagnostics, not empty-bed references.
+The optional geometric library only accepts calibrated, sufficiently separated observations
+with positive depth and bounded reprojection error; a sparse cloud never certifies empty space.

@@ -247,7 +247,9 @@ class FrameScorer:
         model: Any = None,
         fixed_bed: Any = None,
         quality: Any = None,
+        min_luma: float = 20.0,
     ) -> None:
+        self.min_luma = min_luma
         self.quality = (
             quality  # vision_quality.QualityTier: print-quality Findings, never p/q
         )
@@ -288,6 +290,16 @@ class FrameScorer:
         return not any(_inside(cx, cy, poly) for poly in self.ignore)
 
     def score_bgr(self, bgr: np.ndarray) -> FrameScore:
+        # Cheap BGR luminance admission; no OpenCV/model call or adaptive-state update yet.
+        channels = bgr[::8, ::8].mean(axis=(0, 1))
+        brightness = float(
+            0.114 * channels[0] + 0.587 * channels[1] + 0.299 * channels[2]
+        )
+        if brightness < self.min_luma:
+            # Do not train geometric/quality references on an unreadable frame.
+            return FrameScore(
+                p=0.0, q=0.0 if self.verifier is not None else None, luma=brightness
+            )
         findings = self._bed_findings(bgr)
         s = self.detector.score_bgr(bgr)
         kept = [b for b in s.boxes if self._allowed(b)]
@@ -678,6 +690,7 @@ def build_scorer(
         tier_b,
         fixed_bed,
         quality,
+        min_luma=float((cfg.get("limits") or {}).get("dark_luma", 20.0)),
     )
 
 

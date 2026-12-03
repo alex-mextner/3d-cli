@@ -25,6 +25,10 @@ change detector settings from here; the user or the agent decides on the events.
 
 from __future__ import annotations
 
+from collections import deque
+
+from printer_ops.vision_evidence import FastEvidence, fresh_timestamp
+
 import ast
 import email.utils
 import http.client
@@ -68,6 +72,22 @@ class Frame:
 EOI_TAIL_MAX = 64
 
 
+def _jpeg_marker(data: bytes, i: int, scanned: bool) -> tuple[int, bool, bool]:
+    marker = data[i + 1]
+    if marker == 0xFF:  # fill before a marker
+        return i + 1, scanned, False
+    if marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD7:  # stuffed FF / TEM / RSTn
+        return i + 2, scanned, False
+    if marker == 0xD9:
+        return i + 2 if scanned else -1, scanned, True
+    if i + 3 >= len(data):
+        return -1, scanned, True
+    end = i + 2 + int.from_bytes(data[i + 2 : i + 4], "big")
+    if end > len(data):
+        return -1, scanned, True
+    return end, scanned or marker == 0xDA, False
+
+
 def _jpeg_end(data: bytes) -> int | None:
     """Index just past the EOI that closes the image, walking the marker segments by length
     (so FFD9/FFDA bytes inside APP/COM payloads or an EXIF thumbnail never count), or None when
@@ -81,21 +101,9 @@ def _jpeg_end(data: bytes) -> int | None:
             if i == -1:
                 return None
             continue
-        marker = data[i + 1]
-        if marker == 0xFF:  # fill byte before a marker
-            i += 1
-        elif marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD7:  # stuffed 0xFF / TEM / RSTn
-            i += 2
-        elif marker == 0xD9:
-            return i + 2 if scanned else None
-        elif i + 3 >= n:
-            return None
-        else:
-            seg_end = i + 2 + int.from_bytes(data[i + 2 : i + 4], "big")
-            if seg_end > n:
-                return None
-            scanned = scanned or marker == 0xDA
-            i = seg_end
+        i, scanned, done = _jpeg_marker(data, i, scanned)
+        if done:
+            return i if i >= 0 else None
     return None
 
 
@@ -177,7 +185,9 @@ class MoonrakerCamera:
         # A camera streamer (mjpg-streamer, ustreamer, go2rtc) sends whole in-memory frames, so
         # encoder padding is safe there; a file under Moonraker's /server/files/ (the U1
         # monitor.jpg) is rewritten in place, so a tail could belong to the previous frame.
-        in_place = "/server/files/" in urlsplit(self.url).path  # also behind a proxy prefix
+        in_place = (
+            "/server/files/" in urlsplit(self.url).path
+        )  # also behind a proxy prefix
         self.tail_max = 0 if in_place else EOI_TAIL_MAX
         self._last_keepalive = float("-inf")
 
@@ -285,36 +295,42 @@ def _line_ts(h: str, m: str, s: str, frac: str, now: float) -> float:
     return t.timestamp()
 
 
+def _verdict_line(line: str, now: float) -> list[NpuVerdict]:
+    out: list[NpuVerdict] = []
+    m = _VERDICT.match(line)
+    if not m:
+        return []
+    try:
+        info = ast.literal_eval(m.group(5))
+    except (ValueError, SyntaxError):
+        return []
+    result = info.get("result") if isinstance(info, dict) else None
+    if not isinstance(result, dict):
+        return []
+    ts = _line_ts(m.group(1), m.group(2), m.group(3), m.group(4), now)
+    for label, v in result.items():
+        if not isinstance(v, dict) or "obj_probs" not in v:
+            continue
+        try:  # firmware-controlled values: a malformed one skips the entry, not the loop
+            out.append(
+                NpuVerdict(
+                    ts,
+                    str(label).strip().lower(),  # compared against fixed label names
+                    float(v.get("obj_probs") or 0.0),
+                    float(v.get("obj_areas") or 0.0),
+                    int(v.get("obj_cnts") or 0),
+                )
+            )
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def parse_klippy_verdicts(text: str, now: float | None = None) -> list[NpuVerdict]:
     now = time.time() if now is None else now
     out: list[NpuVerdict] = []
     for line in text.splitlines():
-        m = _VERDICT.match(line)
-        if not m:
-            continue
-        try:
-            info = ast.literal_eval(m.group(5))
-        except (ValueError, SyntaxError):
-            continue
-        result = info.get("result") if isinstance(info, dict) else None
-        if not isinstance(result, dict):
-            continue
-        ts = _line_ts(m.group(1), m.group(2), m.group(3), m.group(4), now)
-        for label, v in result.items():
-            if not isinstance(v, dict) or "obj_probs" not in v:
-                continue
-            try:  # firmware-controlled values: a malformed one skips the entry, not the loop
-                out.append(
-                    NpuVerdict(
-                        ts,
-                        str(label).strip().lower(),  # compared against fixed label names
-                        float(v.get("obj_probs") or 0.0),
-                        float(v.get("obj_areas") or 0.0),
-                        int(v.get("obj_cnts") or 0),
-                    )
-                )
-            except (TypeError, ValueError):
-                continue
+        out.extend(_verdict_line(line, now))
     # The log is chronological; only the date is guessed. A line dated after a later line is
     # from an earlier day (a tail spanning midnight or a day of silence), not "just now".
     later = None
@@ -368,6 +384,19 @@ class KlippyLogTap:
             raise PrinterCommError(
                 f"klippy.log from {self.host}: HTTP {status}", command="printer vision"
             )
+        complete = self._consume(status, data, headers)
+        # klippy.log times are the printer's clock; the monitor compares them with the host's.
+        # Date the lines by the printer's own `Date:` header and shift them onto the host clock,
+        # so a skewed printer clock neither hides nor replays verdicts.
+        host_now = time.time() if now is None else now
+        printer_now = _http_date(headers.get("date"))
+        skew = 0.0 if printer_now is None or now is not None else printer_now - host_now
+        verdicts = parse_klippy_verdicts(
+            complete.decode("utf-8", "replace"), host_now + skew
+        )
+        return [replace(v, ts=v.ts - skew) for v in verdicts] if skew else verdicts
+
+    def _consume(self, status: int, data: bytes, headers: dict[str, str]) -> bytes:
         start = (
             0 if status == 200 else (_content_start(headers.get("content-range")) or 0)
         )
@@ -380,16 +409,7 @@ class KlippyLogTap:
             data = data.split(b"\n", 1)[1] if b"\n" in data else b""
         self.offset = end
         complete, _, self._partial = (self._partial + data).rpartition(b"\n")
-        # klippy.log times are the printer's clock; the monitor compares them with the host's.
-        # Date the lines by the printer's own `Date:` header and shift them onto the host clock,
-        # so a skewed printer clock neither hides nor replays verdicts.
-        host_now = time.time() if now is None else now
-        printer_now = _http_date(headers.get("date"))
-        skew = 0.0 if printer_now is None or now is not None else printer_now - host_now
-        verdicts = parse_klippy_verdicts(
-            complete.decode("utf-8", "replace"), host_now + skew
-        )
-        return [replace(v, ts=v.ts - skew) for v in verdicts] if skew else verdicts
+        return complete
 
 
 @dataclass(frozen=True)
@@ -594,14 +614,24 @@ class NpuLabel(NamedTuple):
 
 
 NPU_LABELS: dict[str, NpuLabel] = {
-    "noodle": NpuLabel(True, "loose filament (spaghetti)", "the U1 pauses itself after several hits"),
-    "residue": NpuLabel(True, "residue on the print", "the U1 pauses itself after several hits"),
-    "item": NpuLabel(True, "a foreign object on the bed", "the U1 pauses the start (dirty bed)"),
+    "noodle": NpuLabel(
+        True, "loose filament (spaghetti)", "the U1 pauses itself after several hits"
+    ),
+    "residue": NpuLabel(
+        True, "residue on the print", "the U1 pauses itself after several hits"
+    ),
+    "item": NpuLabel(
+        True, "a foreign object on the bed", "the U1 pauses the start (dirty bed)"
+    ),
     "nozzle": NpuLabel(False, "the nozzle itself", "no action"),
-    "legend_text": NpuLabel(False, "the markings printed on the build plate", "no action"),
+    "legend_text": NpuLabel(
+        False, "the markings printed on the build plate", "no action"
+    ),
     "extrusion_line": NpuLabel(False, "a purge/extrusion line on the bed", "no action"),
 }
-UNKNOWN_NPU_LABEL = NpuLabel(True, "a label this firmware version did not document", "check the camera")
+UNKNOWN_NPU_LABEL = NpuLabel(
+    True, "a label this firmware version did not document", "check the camera"
+)
 
 
 @dataclass(frozen=True)
@@ -658,6 +688,10 @@ class VisionMonitor:
     last_npu: NpuVerdict | None = (
         None  # the strongest recent hit of the printer's detector
     )
+    _recent_frames: deque[int] = field(default_factory=lambda: deque(maxlen=64))
+    _timestamp: _Edge = field(default_factory=_Edge)
+    _fast: FastEvidence = field(default_factory=FastEvidence)
+    _fast_edge: _Edge = field(default_factory=_Edge)
     _spaghetti: _Edge = field(default_factory=_Edge)
     _vetoed: _Edge = field(default_factory=_Edge)
     _stale: _Edge = field(default_factory=_Edge)
@@ -707,6 +741,10 @@ class VisionMonitor:
         if started:
             self.tracker.reset_print()
             self.raw_tracker.reset_print()
+            self._fast.reset()
+            self._fast_edge.rise(None)
+            self._recent_frames.clear()
+            self.last_change = self.last_digest = None
         if state not in (PRINTING, PAUSED):
             self.progress = None
         elif progress is not None or started:
@@ -724,22 +762,61 @@ class VisionMonitor:
         """Score one frame (None = the grab failed); returns (score, events). Spaghetti and
         camera checks run only while printing; idle frames just update the stale clock."""
         now = (frame.ts if frame is not None else time.time()) if now is None else now
+        independent = self._observe_frame(frame, now)
+        events: list[Any] = []
+        if not self.printing:
+            self._reset_camera_edges()
+            return None, events
+        events += self._stale_events(frame, now)
+        if self._stale.active or frame is None:
+            self._fast.reset()
+            return None, events
+        timestamp_ok = fresh_timestamp(frame.ts, frame.modified, now)
+        if self._timestamp.rise(WARNING if not timestamp_ok else None):
+            events.append(
+                self._event(
+                    "vision_camera_timestamp",
+                    WARNING,
+                    self._timestamp,
+                    "camera timestamp is stale or inconsistent; print inspection is blind",
+                    frame,
+                    None,
+                    {"captured": frame.ts, "modified": frame.modified, "now": now},
+                )
+            )
+        if not independent or not timestamp_ok:
+            return None, events
+        return self._score_frame(frame, now, events)
+
+    def _observe_frame(self, frame: Frame | None, now: float) -> bool:
+        independent = False
         if frame is not None:
             digest = hash(frame.jpeg)
-            if digest != self.last_digest or self.last_change is None:
+            independent = digest not in self._recent_frames
+            if independent:
+                self._recent_frames.append(digest)
+            if independent or self.last_change is None:
                 self.last_change, self.last_digest = now, digest
         elif self.last_change is None:
             self.last_change = now
+        return independent
+
+    def _reset_camera_edges(self) -> None:
+        self._fast.reset()
+        self._fast_edge.rise(None)
+        self._timestamp.rise(None)
+        self._recent_frames.clear()
+        for edge in (self._stale, self._dark, self._spaghetti, self._vetoed):
+            edge.rise(None)
+        for edge in self._findings.values():
+            edge.rise(None)
+        self.last_change = self.last_digest = (
+            None  # idle frames are not fetched: restart the clock
+        )
+
+    def _stale_events(self, frame: Frame | None, now: float) -> list[Any]:
+        assert self.last_change is not None
         events: list[Any] = []
-        if not self.printing:
-            for edge in (self._stale, self._dark, self._spaghetti, self._vetoed):
-                edge.rise(None)
-            for edge in self._findings.values():
-                edge.rise(None)
-            self.last_change = self.last_digest = (
-                None  # idle frames are not fetched: restart the clock
-            )
-            return None, events
         stale_for = now - self.last_change
         if self._stale.rise(WARNING if stale_for >= self.limits.stale_s else None):
             events.append(
@@ -754,8 +831,11 @@ class VisionMonitor:
                     {"stale_s": round(stale_for)},
                 )
             )
-        if self._stale.active or frame is None:
-            return None, events
+        return events
+
+    def _score_frame(
+        self, frame: Frame, now: float, events: list[Any]
+    ) -> tuple[FrameScore | None, list[Any]]:
         s = self.score(frame.jpeg)
         if self._dark.rise(WARNING if s.luma < self.limits.dark_luma else None):
             events.append(
@@ -770,9 +850,16 @@ class VisionMonitor:
                     {"luma": round(s.luma, 1)},
                 )
             )
-        level = self.tracker.update(s.signal)
-        raw = self.raw_tracker.update(s.p) if s.q is not None else None
-        data = {
+        if self._dark.active:
+            self._fast.reset()
+            self._fast_edge.rise(None)
+            return s, events
+        events += self._early_warning(frame, s, now)
+        events += self._defect_events(frame, s)
+        return s, events
+
+    def _score_data(self, s: FrameScore) -> dict[str, Any]:
+        return {
             "p": round(s.p, 3),
             "q": None if s.q is None else round(s.q, 3),
             "trend": round(self.tracker.adjusted, 3),
@@ -786,6 +873,12 @@ class VisionMonitor:
                 )
             ],
         }
+
+    def _defect_events(self, frame: Frame, s: FrameScore) -> list[Any]:
+        events: list[Any] = []
+        level = self.tracker.update(s.signal)
+        raw = self.raw_tracker.update(s.p) if s.q is not None else None
+        data = self._score_data(s)
         if self._spaghetti.rise(level) and level is not None:
             what = (
                 "print looks like spaghetti"
@@ -831,7 +924,29 @@ class VisionMonitor:
                 )
             )
         events += self._finding_events(frame, s)
-        return s, events
+        return events
+
+    def _early_warning(self, frame: Frame, score: FrameScore, now: float) -> list[Any]:
+        active = self._fast.update(hash(frame.jpeg), now, score.q)
+        if not self._fast_edge.rise(WARNING if active else None):
+            return []
+        return [
+            self._event(
+                "vision_spaghetti_fast",
+                WARNING,
+                self._fast_edge,
+                "strong verified loose-filament evidence in two distinct recent frames; "
+                "inspect now (early warning only, not automatic pause authorization)",
+                frame,
+                score,
+                {
+                    "q": score.q,
+                    "confirmed_frames": 2,
+                    "window_s": self._fast.window_s,
+                    "automatic_action": "none",
+                },
+            )
+        ]
 
     def _finding_events(self, frame: Frame, s: FrameScore) -> list[Any]:
         """One event per episode of each Finding kind; a kind absent from this frame clears."""
@@ -861,7 +976,11 @@ class VisionMonitor:
     def npu(self, verdicts: list[NpuVerdict], now: float) -> list[Any]:
         """The printer's own detector: one warning per noodle episode, while printing."""
         ignored = self.limits.npu_ignored_labels
-        hits = [v for v in verdicts if v.label not in ignored and v.prob >= self.limits.npu_threshold]
+        hits = [
+            v
+            for v in verdicts
+            if v.label not in ignored and v.prob >= self.limits.npu_threshold
+        ]
         if hits:
             self.last_npu = max(hits, key=lambda v: v.prob)
         recent = (
