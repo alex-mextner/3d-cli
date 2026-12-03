@@ -30,7 +30,8 @@ from the device's `watch:` block in `printer-devices.yaml`).
 - `--snapshot` — camera URL or Moonraker path, overriding the printer's `watch.vision.camera`.
 - `--no-keepalive` — do not send `camera.start_monitor` (only `moonraker-monitor` cameras need it; see U1 camera below).
 - `--no-npu` — do not read the printer's own detector verdicts from klippy.log (read only where the printer has one: `watch.vision.npu`, default on for a `moonraker-monitor` camera).
-- `--evidence` — where event frames are saved (default `~/.cache/3d-cli/vision/evidence/`).
+- `--evidence` — where camera evidence is saved (default `~/.local/share/3d-cli/vision/evidence/`,
+  respecting `XDG_DATA_HOME`). It is durable private data, not a re-downloadable cache.
 - `--no-verify` — skip stage 2 (the CLIP verifier); the trend then runs on the raw Obico score,
   which on the U1 fires on speckled walls. For debugging only.
 - `--no-geometry` — ignore the camera calibration (no bed-volume mask, no bed-change or part-detached detectors).
@@ -96,8 +97,10 @@ from the device's `watch:` block in `printer-devices.yaml`).
 | kind | severity | when |
 |---|---|---|
 | `vision_spaghetti` | warning, then critical | the trend of the verified score q crosses the alert / the escalated threshold while printing |
-| `vision_spaghetti_vetoed` | info | the raw detector's trend would warn, but the verifier confirms less than 0.3 of it (texture, not filament) |
-| `vision_part_detached` | warning, then critical | the printed part looks lifted/peeled off the plate: bare build plate shows where the near wall of the part should be (details below); on by default with the camera calibration; never pauses |
+| `vision_spaghetti_vetoed` | info | the raw detector's trend would warn, but the verifier confirms less than 0.3 of it; this is unresolved disagreement, not proof of a healthy print |
+| `vision_detector_disagreement` | warning | strong raw detections remain at the existing critical level while the verifier disagrees for 30 s and at least three distinct frames; requires independent visual review, never authorizes a pause |
+| `vision_early_layer_unverified` | warning | the existing quality measurement has not verified visible material during the first layers despite three distinct captures with increasing extrusion; requests OMP review and retains the concern beyond the early phase, never directly authorizes a pause |
+| `vision_part_detached` | warning, then critical | the printed part looks lifted/peeled off the plate: bare build plate shows where the near wall of the part should be (details below); on by default with the camera calibration; a confident critical finding can qualify for the configured pause policy |
 | `vision_model_spaghetti` | warning | tier (b): the whole-frame model scores loose filament >= 0.5 on 3 model runs (30 s apart) in a row; a second opinion next to `vision_spaghetti`, never a pause |
 | `vision_model_part_detached`, `vision_model_empty_bed` | warning | tier (b), **off by default** (no skill zero-shot): only with a fitted head (`fit-head`) or a `threshold` in `watch.vision.model`; `vision_model_empty_bed` is only judged once the print is at least `min_z` (10 mm) high |
 | `quality_stringing_warning`, `quality_stringing_severe` | warning | the print-quality tier: white stringing debris on the plate, against the print's own first layers (below); a WARNING event with the marked frame, once per issue and level, **never a pause** |
@@ -111,8 +114,123 @@ from the device's `watch:` block in `printer-devices.yaml`).
 
 Each event fires once per episode. Camera events (`vision_*`) carry the saved frame path in
 `data.frame` (with boxes); `printer_noodle_verdict` comes from the log and has no frame.
-Nothing is sent to the printer except `camera.start_monitor`: vision never pauses or cancels.
-Decide on the event (`3d printer status`, Fluidd), then pause yourself.
+The camera and detection code itself only sends `camera.start_monitor` to the printer.
+Its events enter the shared dispatcher: the [configured critical pause policy](#pause-without-an-agent)
+may pause a verified failure after ownership and current-job checks. Review other findings with
+`3d printer status` or Fluidd and pause manually when needed.
+
+### When the detector and verifier disagree
+
+A verifier veto is not confirmation that the print is healthy. If the raw detector remains at
+its existing critical level, the verified score remains below 30% of it, and at least three
+distinct bright frames span 30 seconds, `vision_detector_disagreement` requests independent
+review. The event is a warning with `review_required: true` and `confirmation: unresolved`.
+It never changes the verified score or authorizes a hardware pause. Brief spikes, the existing
+U1 texture regression, unchanged camera bytes and dark frames do not confirm this request.
+The confirmation resets on a new print, missing camera evidence or resolved disagreement.
+
+Saved camera evidence includes `raw_frame`, the unmodified JPEG bytes, alongside `frame`,
+the marked image, `evidence_manifest` (JSON) and `replay_dir`. The first six distinct frames
+observed by a monitor are retained as `monitor_warmup` baselines, including zero scores.
+An observed new print, including a native total-duration reset with the same filename,
+starts a separate archive and warm-up. A process restart creates a new observation segment;
+it does not claim that the monitor saw the actual print start.
+They are not labelled healthy and are not necessarily the print's first minute: a worker may
+adopt a job that is already running. Every later distinct frame at the existing raw warning
+floor, with a detector finding, with pending early-layer uncertainty, or with a camera alarm is
+retained before notification edge or cooldown suppression. Early uncertainty also retains
+zero-score captures. Recording does not change the existing detector or pause thresholds.
+
+Each observed job segment has a private directory and `meta.jsonl` index. The manifest retains
+capture/source timestamps, raw and annotated SHA-256 hashes, original scores, tracker state,
+available print position/footprints, pipeline configuration/source hashes, expected model
+weight hashes and emitted events.
+The local `observed_job_id` is explicitly not a native printer job ID. Live captures also record
+read-only native history observations immediately before and after camera acquisition: exact
+job ID, filename and native start time, plus host observation timestamps. The two identities
+must agree and bracket the actual camera acquisition timestamp. An unavailable or changed
+binding stays explicit as `native_binding_error`; it cannot authorize OMP or camera-event
+PAUSE. The ordinary alarm remains available even if binding or disk persistence fails.
+Host acquisition timestamps are not compared with the printer's native clock as a substitute
+for job identity. Missing context stays unknown. Worker restarts and repeated attempts of the
+same filename create separate segments; native identity changes also reset the observation.
+Repeated JPEG bytes reuse the saved image; `last_observed_at`, observation count and latest
+observation are recorded separately without refreshing the original capture time or making
+the picture count as new visual evidence.
+
+The raw path is also listed in `frames` so subscriber messages include it when numerical data
+is truncated. Images and manifests are published atomically; files and containing directories
+are synced before success is reported. New directories use mode 0700 and image, manifest and
+index files use mode 0600. A storage failure
+keeps the original alarm with `evidence_error`, records that error in the same cycle status,
+emits `vision_evidence_unavailable`, and never
+advertises an unwritten path. The loop reports a storage failure/recovery once per change.
+If an index append or sync fails, the segment is marked incomplete and the next successful
+capture starts a new segment. Its metadata links the incomplete predecessor and the lost
+capture with `restored: false`; it does not claim to recover missing bytes. Indexed replay
+rejects an explicitly incomplete segment instead of silently using a corrupt sequence.
+There is no automatic pruning of retained incidents; pending investigations are not deleted.
+Old cache evidence is left readable, but cannot acquire missing original JPEGs retroactively.
+
+Reanalyse one retained segment with the existing pixel evaluator:
+
+```bash
+3d printer vision eval --pos ~/.local/share/3d-cli/vision/evidence/PRINTER-SEGMENT --printer PRINTER --json
+```
+
+Here `--pos` is a label supplied for that evaluation, not an automatic confirmation that the
+print failed. The evaluator takes only indexed raw images, verifies their capture hashes,
+and uses their saved timestamps and available print context with the model and configuration
+selected by the current command. Original pipeline metadata is retained for comparison; it is
+not silently substituted for the requested current configuration. It never scores overlays as extra
+camera frames and rejects missing or changed indexed inputs. Legacy raw/overlay directories
+select the raw files; older annotation-only footage has no recoverable original input.
+Selected frames and warm-up baselines are not the full video, so this does not reproduce all
+omitted healthy frames or establish the original temporal decision. No replay controls hardware.
+
+The K1 incident regression replays recorded numerical scores and timestamps with synthetic,
+distinct frame bytes. Under that assumption the policy requests review, but the recorded
+sequence still produces no critical event and does not itself authorize native PAUSE.
+The raw incident JPEGs were not retained, so the replay cannot establish their uniqueness,
+improved model accuracy or reliable early adhesion detection. A printer without calibrated
+geometry still has no default dedicated detach check.
+
+Early adhesion remains a separate detection limit: the calibrated detached-part check needs
+usable camera geometry and starts at Z 1.5 mm; the uncalibrated fixed-bed fallback needs a
+verified fixed camera/bed relationship. The whole-frame model leaves `part_detached` and
+`empty_bed` classes disabled by default because their measured zero-shot results were
+unreliable. The K1 quality profile has no absolute first-layer warning floor by default.
+Saved monitor baselines make future early frames available for investigation; they do not
+establish detection accuracy for the missing first-layer footage of this incident.
+
+
+### Early layers that have not been visually verified
+
+With the existing quality tier enabled, the live monitor now records whether presence was
+actually measured during the first layers (`first_layer_z`, normally 0.8 mm), unavailable
+because that measurement was blind, or merely assumed after that phase. While the printer
+is printing, three distinct, increasing-time raw captures with increasing native
+`filament_used` confirm an early *uncertainty*. They produce
+`vision_early_layer_unverified`, a warning eligible for the configured OMP review.
+This confirmation is independent of the six-frame spaghetti warm-up: at the default 10-second
+cadence the three active captures can span 20 seconds. It uses the existing quality
+measurement and does not claim that missing or detached material has been proved.
+
+Once observed, pending uncertainty survives the end of the first-layer phase. An assumed
+presence above that phase cannot clear it. Zero-score captures continue to be archived while
+it is pending. Actual measured presence, a fresh native-job-bound OMP `CLEAR` or
+`CONFIRMED_FAILURE` resolution, or a new native job ends the local early concern. An
+`UNRESOLVED` review does not. A restored unresolved early incident also requires actual
+presence evidence before a low detector score can clear its durable review budget.
+Repeated JPEG bytes, missing extrusion, idle state and unavailable print context cannot
+create a new confirmed early warning. If monitoring first starts after the early phase,
+it cannot reconstruct missing early observations; previously persisted unresolved review
+context can be restored with fresh captures from the same native job.
+
+This path is disabled with `--no-quality` or `watch.quality: false`. It does not enable the
+uncalibrated fixed-bed detector, alter the existing ML thresholds or directly pause a printer.
+The historical incident's missing raw first-layer frames still prevent an accuracy claim
+about that specific detachment.
 
 ### The part-detached check (`vision_part_detached`)
 
@@ -122,7 +240,9 @@ and the newest layer. The plate colour is learnt from the bed pixels outside the
 `gap` is the share of the eroded wall band with that colour. Warning: `gap ≥ 0.25`, or `gap` ≥ 0.12 above the
 lowest gap of this print, for 3 frames in a row; critical: the rise stays ≥ 0.25 for 12 frames. It abstains
 (no event) on a grey plate (chroma < 25), without enough visible plate, below 1.5 mm, or without footprints.
-Never pauses: [`printer guard`](#one-job-automatic-pause) acts on confirmed spaghetti only. The U1 incident it
+The detector itself emits an event. A critical, non-low-confidence result can qualify for the
+[configured critical pause policy](#pause-without-an-agent); the separate
+[`printer guard`](#one-job-automatic-pause) acts on confirmed spaghetti only. The U1 incident it
 was written for, the numbers on the real frame (gap 0.52), its limits and its unmeasured false-positive rate:
 [printer-vision-detached-part.md](../research/printer-vision-detached-part.md). Tuning:
 
@@ -134,7 +254,7 @@ watch:
 
 **Without a calibration** (the K1 SE and any printer without `lib/data/vision/<model>-camera.yaml`) there is no
 footprint prism, so the check above is off. A lower-confidence **fallback** exists for printers whose camera and
-bed do not move against each other (gantry-moves-Z, e.g. the K1 SE webcam): `fixed_bed` learns the footprint
+bed do not move against each other (a verified gantry-moves-Z camera arrangement): `fixed_bed` learns the footprint
 instead. In the first minutes of the print it takes 6 frames 20 s apart and keeps what is not plate colour inside the
 plate polygon in *all* of them (the moving toolhead is not), then reports `vision_part_detached` when that learnt
 footprint turns into bare plate. It is **opt-in, warning only (never critical), flagged `confidence: low` in the
@@ -151,9 +271,9 @@ learnt footprint slides in the picture with every layer) and it abstains on a gr
 
 ## One-job automatic pause
 
-`watch`, `vision` and alert delivery are observation paths. Receiving a critical alert does
-not prove a printer was paused. The separate `guard` command explicitly authorizes an
-automatic native PAUSE of one current Moonraker job:
+Receiving a critical alert from `watch` or `vision` does not prove a printer was paused;
+check the configured policy and its recorded outcome. The separate `guard` command explicitly
+authorizes an automatic native PAUSE of one current Moonraker job:
 
 ```bash
 3d printer guard u1 --job-id 00006D --yes
@@ -271,10 +391,26 @@ Labels of the U1's own detector (unisrv `camera.detect_capture`), from Snapmaker
 
 ## Pause without an agent
 
-Alert delivery (`printer watch`, `printer vision`) tries live subscribed sessions, then the
-temporary agent. When both failed, or the agent did not acknowledge within its window (default
-90 s), the watcher itself pauses the print for a small set of findings and tells you over `tg`.
-It only calls the adapter's native pause, never cancel, resume, G-code or start.
+For a qualifying critical finding, `printer watch` and `printer vision` apply the configured
+pause policy before delivering alerts. A subscriber's acknowledgement does not suppress this
+safety action: a read-only observer cannot stop the printer itself. The watcher only calls the
+adapter's native pause, never cancel, resume, G-code or start. The outcome is included in stdout,
+the local event journal and subscriber delivery. It is also attached to its original alert's text and
+structured data, so `vision_*` and critical-only subscriptions receive the result without changing
+their filters. A receipt for that trigger also covers its outcome. Telegram remains optional.
+An observer must report a confirmed pause, an unverified request or a failed attempt through
+its already authorized user-facing channel even when the visual finding is a false alarm.
+Registered local observers report locally. If no registered session took the outcome, the
+existing Telegram route, when enabled, sends that fact before a private temporary agent;
+its ACK alone is not delivery to the user. Successful notices carry a receipt so agents and
+late hand-backs do not repeat them. This grants no additional messaging or printer authority.
+
+The native pause and its verification are synchronous. Alert delivery and the next vision
+cycle wait for their result; a batch from `printer watch --all` can also delay later printers in
+that batch. Moonraker's default 10-second timeout applies to individual requests, and the
+8-second verification interval is not an overall wall-clock deadline: an outstanding request
+can finish later. Separate per-printer watch and vision services keep this wait out of other
+printers' processes, but do not remove the affected printer's notification latency.
 
 It fires only for one of these events (a single table, `QUALIFYING` in
 `lib/printer_ops/auto_pause.py`), at most 10 minutes old:
@@ -300,21 +436,39 @@ Unset means `critical-only` only for a printer that is in the fleet registry wit
 `owner: own` and `access: full`, uses the `moonraker` adapter, and has a camera; everything else
 is `off`. An explicit `critical-only` for another owner's printer, a read-only/offline one or a
 non-Moonraker adapter is refused at startup (exit 2): the watcher never pauses somebody else's
-printer. Set `off` to turn it off.
+printer. Set `off` to turn it off. For compatibility, an existing quiet installation with
+`tg_fallback: false` and no explicit pause policy stays off. To enable protection with local
+reporting only, set `pause_without_agent: critical-only` while keeping `tg_fallback: false`.
 
-The `tg` message is one short message per incident (≤ 5 lines): the worst event as the headline,
+The immediate `tg` message is one short message per incident (≤ 5 lines): the worst event as the headline,
 at most one `+N related: kind, kind` line, and one line about the pause — what job was paused and
 how to resume (Resume on the printer's touchscreen or in Fluidd/Mainsail, `http://HOST` of the
 printer), or `Watcher could NOT pause the print — check the printer.` The watcher never resumes
-or cancels by itself. The pause itself is never limited; only the messages are
-(`watch.message_cooldown_minutes`, default 10: later alerts of the same or lower severity fold
-into one `+N more` line).
+or cancels by itself. An unverified request says that PAUSE was requested but not confirmed.
+Native action notices bypass detector-message cooldowns; ordinary later alerts of the same or
+lower severity still fold into one `+N more` line
+(`watch.message_cooldown_minutes`, default 10). A failed native notice retains its full text and
+frame paths in a private local outbox until actual transport success. Maintenance retries it outside
+that cooldown, with one extra line naming the original event time and job. This delayed message
+reports a historical action, not the current printer state; an unavailable frame falls back to text.
+A successful immediate notice starts the ordinary-alert cooldown; a delayed historical notice
+does not hold back a fresh incident.
 
-The pause is the step before the emergency `tg` message, so it needs `watch.tg_fallback` (on by
-default): with `tg_fallback: false` the default policy is `off` and an explicit `critical-only` is
-refused (a pause nobody is told about). The acknowledgement window is `watch.agent_ack_seconds`
-(default 90). Every outcome is counted (`auto_pause_*` in `3d printer agent list`) and recorded as
-an `auto_pause` event in `printer-agents/NAME/events.jsonl` and the journal.
+Each running watch or vision process owns one maintenance worker. It checks pending notices at
+startup and every five minutes, without holding the camera loop or dispatcher lock during
+transport. An inactive on-demand worker does not retry; the next process start reloads persisted
+notices. Shutdown stops new retry attempts and waits up to the shared 30-second worker budget.
+An already started transport retains its own timeout; if work is still running after the budget,
+the command reports incomplete shutdown and returns a failure status. Live vision handles
+SIGTERM after completing its current cycle and restores the prior handler on exit. The
+synchronous physical pause decision is unchanged.
+
+An explicit pause policy is independent of `watch.tg_fallback` and the agent acknowledgement
+window. Subscribers receive the result first. A configured Telegram notice for an otherwise
+unclaimed actionable outcome precedes the private temporary agent; ordinary detector alerts
+retain the subscriber, temporary-agent, Telegram-fallback order. Every pause outcome is counted (`auto_pause_*` in `3d printer agent list`), emitted as
+an `auto_pause` event to local output and subscribers, and recorded in
+`printer-agents/NAME/events.jsonl` and the settings journal. `--dry-run` never creates a pauser.
 
 ## How it decides
 
@@ -550,3 +704,117 @@ generated Home Assistant artifacts.
 THREED_VISION_DEVICE=cpu 3d printer vision u1    # keep the GPU free for something else
 3d printer vision fit-head --class part_detached --pos ~/vision/detached/* --neg ~/vision/ok/*
 ```
+
+## Independent OMP review and historical re-analysis
+
+A live camera worker can ask native OMP to inspect a persistent detector disagreement
+or an evidence-backed quality/model warning that has not met the existing deterministic pause criteria.
+Persistent early-layer uncertainty while material is being extruded also requests review. This is a
+bounded, ephemeral image analysis; it does not create another resident alert agent.
+Enable it explicitly for the printer:
+
+```yaml
+watch:
+  vision:
+    omp_review:
+      enabled: true
+      model: anthropic/claude-sonnet-5-5
+      timeout_seconds: 60
+```
+
+The model must be an explicitly configured vision-capable provider/model. The native
+call receives one to three immutable image attachments, no model tools, no discovered
+extensions, no skills/rules/context files, and project MCP configuration disabled. Native model fallback is explicitly disabled;
+an unavailable configured model produces a saved failure rather than choosing another provider.
+The installed OMP may still discover global MCP servers at startup; they are not
+available as model tools in this call. The saved native events must show no tool
+execution, successful terminal completion, the configured model, and the exact image
+bytes. Model statements that it viewed an image are not used as a receipt.
+
+Live review needs at least two distinct, fresh raw captures from the current native
+job. Each capture must retain a matching native job ID, filename and start time read
+both before and after acquisition, with the host acquisition timestamp between those
+checks. Unknown/mismatched capture identity cannot be assigned later from a filename
+or a comparison of host and printer clocks. A response is one of `CONFIRMED_FAILURE`, `UNRESOLVED`, or `CLEAR`. Only a
+verified live `CONFIRMED_FAILURE` is submitted to the existing guarded automatic
+pause route. That route rechecks the exact native job ID, filename and start time
+before claiming the job and immediately before a pause. Frames more than 120 seconds
+old, future timestamps, changed images, malformed responses, failed native calls,
+unknown job identity, and historical reviews cannot qualify. A completed G-code job
+is not evidence that the physical object printed successfully.
+
+The camera loop continues while OMP runs. A per-printer process lock prevents
+concurrent workers from duplicating an analysis. There are at most three analyses
+per persistent incident, separated by at least 60 seconds and new distinct captures.
+The budget resets only for a new native job, or after a fresh detector-clear
+observation followed by a new incident. A restart or a new event key does not reset it.
+Exhaustion remains explicitly `UNRESOLVED` and generates a notice and durable receipt;
+it is never recorded as a healthy print. A factual but expired model decision remains
+saved and can be re-reviewed on fresh frames within that budget. Actual or unknown
+guarded action admission blocks same-job retries; the existing pause claim remains authoritative.
+
+Each archive's `reviews/<request-id>/` stores immutable reviewed image copies,
+`request.json`, `result.json`, `native-events.jsonl`, and `native-stderr.log`.
+The request and result link the capture manifest, job context, timestamps and hashes.
+Pending, failed, interrupted and unresolved reviews remain auditable. A previous
+pending request without a terminal result is recorded as interrupted after its bounded
+native timeout; an existing terminal result is preserved and recovery facts are written
+separately. Its old result is never implicitly executed. Runtime deduplication and clear receipts live
+under `$XDG_STATE_HOME/3d-cli/vision-reviews/`. Shutdown immediately disarms review
+deliveries that have not already entered the guarded dispatcher; if a native run has not finished within the join budget, the live command
+reports an incomplete shutdown rather than claiming completion.
+
+### Repeat a review from saved evidence
+
+This command is always historical and never constructs a printer adapter:
+
+```bash
+3d printer vision review /absolute/archive/job-directory \
+  --model anthropic/claude-sonnet-5-5 --json
+```
+
+The source can also be `meta.jsonl` or one indexed capture manifest. It selects at
+most three original indexed frames ending at that capture, verifies their hashes,
+and writes a new review alongside the existing archive. `--output DIRECTORY`
+chooses another durable review directory. The original captures and previous reviews
+remain intact. `--context capture-context.json` adds known capture, historical job
+or expected-geometry context as data; unknown context should remain explicitly unknown.
+
+Older incidents may have only annotated screenshots. Keep that limitation explicit:
+
+```bash
+3d printer vision review \
+  --annotated-frame /absolute/first-annotated.jpg \
+  --annotated-frame /absolute/second-annotated.jpg \
+  --printer k1se --filename M6-M16x25-cilinder-v2.gcode \
+  --model anthropic/claude-sonnet-5-5 --json
+```
+
+These inputs are labelled `annotated_only`; missing raw images are never reconstructed
+or claimed to exist. The model is told to inspect the underlying pixels independently
+of overlays. Detector `p`, `q` and trend values are weighted internal scores, not
+probabilities or percentages. A historical `CONFIRMED_FAILURE` remains a retrospective
+finding and cannot pause any printer. Output gives paths to the saved request, result
+and native events; progress and the private diagnostic log path go to stderr.
+
+### Guard receipts and restart continuity
+
+A successful alert delivery is not evidence that the printer received PAUSE.
+The saved result carries the protection stage's factual admission receipt:
+`known_unsent` means the guard declined before entering the native request;
+`actual_or_unknown` means native PAUSE may have been entered; and
+`previous_claim` means the existing once-per-job claim remains authoritative.
+Only `known_unsent` permits a fresh review within the remaining incident budget.
+A missing or malformed receipt is unknown and cannot authorize an automatic retry.
+
+After a worker restart, an unresolved concern may continue only for the exact same
+current native job. It uses the new observer's archive and fresh captures with
+capture-time native binding; the previous result is not executed again and the
+incident budget is preserved. Interrupted native analysis retains a bounded lease
+until its original native timeout. A terminal result is preserved byte for byte;
+recovery facts are written separately in `recovery.json`.
+
+For an unresolved early-layer concern, an above-phase assumed presence cannot
+clear the case. A detector-clear observation must contain actual measured material
+presence, or a fresh validated OMP `CLEAR` may resolve it. A confirmed failure
+whose guard receipt is `known_unsent` keeps the concern available for fresh review.

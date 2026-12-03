@@ -576,14 +576,19 @@ Sinks — several at once:
   warning+ events that no live agent (`--steer`, a subscriber) took go to a per-printer omp
   agent in tmux, which judges them and decides itself whether to tell the user.
 - tg — **emergency**, on unless yaml `watch.tg_fallback: false` (no CLI flag): ONE short message
-  per incident through the `tg` CLI (≤ 5 lines: `printer: <worst event>`, `+N related: kinds`, the
-  pause outcome; the frame as `--photo`), carrying only the warning+ events nobody could judge — no
-  live subscriber, and the printer agent did not start (3 tries) or was not up within
-  `watch.agent_ack_seconds` (default 90) even after one silent restart. This is the only case
-  where the watcher messages the user itself ([When nobody can
-  judge](printer-subscribe.md#when-nobody-can-judge)). After a message, further alerts of the
-  same or lower severity within `watch.message_cooldown_minutes` (default 10) are folded into one
-  `+N more: kinds` line sent when it ends; a higher severity passes once.
+  per incident through the `tg` CLI (≤ 5 immediate lines: `printer: <worst event>`, `+N related: kinds`, the
+  pause outcome; the frame as `--photo`). An actionable native pause outcome that no registered
+  session took is sent before the private temporary agent, independently of detector-message
+  cooldowns; a private ACK is not delivery to the user. A successful notice carries a receipt
+  so agents and late hand-backs do not repeat it. Failed native notices retain their full text and
+  frame paths for maintenance retries outside ordinary cooldowns. A delayed notice adds one line
+  with the original event time and job; an unavailable frame falls back to the factual text.
+  Ordinary warning+ alerts reach this route when
+  nobody could judge — no live subscriber, and the printer agent did not start (3 tries) or was
+  not up within `watch.agent_ack_seconds` (default 90) even after one silent restart
+  ([When nobody can judge](printer-subscribe.md#when-nobody-can-judge)). For these ordinary alerts,
+  later events of the same or lower severity within `watch.message_cooldown_minutes` (default 10)
+  fold into one `+N more: kinds` line sent when it ends; a higher severity passes once.
   The old `--tg` / `--tg-always` flags and `tg:` key are read as `tg_fallback: true` with a
   deprecation warning.
   At start the watcher (and `3d printer vision`) sends ONE `[TEST]` message through the same `tg`
@@ -596,10 +601,13 @@ Sinks — several at once:
   sink in the heartbeat file (`vision` has no heartbeat: the log line is its only surface); the watcher
   keeps running, its other sinks may still reach someone, and the next start tries again at once. A state
   directory the service cannot write only turns the once-an-hour throttle off. Not sent with `--dry-run`.
-- pause — before that message, a high-confidence critical finding pauses the print itself when
-  `watch.pause_without_agent` is `critical-only` (default for own, `access: full` printers with a
-  camera): [Pause without an agent](printer-vision.md#pause-without-an-agent). The stream itself
-  stays read-only; the pause goes through the adapter, once per job, never resume or cancel.
+- pause — a qualifying critical finding applies `watch.pause_without_agent: critical-only`
+  before alert delivery, independently of subscriber acknowledgements and Telegram. It defaults
+  on for owned, full-access Moonraker printers with cameras; a quiet installation with
+  `tg_fallback: false` requires an explicit policy. The structured outcome is recorded locally and
+  travels with the triggering alert, preserving subscription filters. See
+  [Pause without an agent](printer-vision.md#pause-without-an-agent). The stream stays read-only;
+  the pause goes through the adapter, once per job, never resume or cancel.
 - `--dry-run` — exec/steer/subscriptions/agent/tg print what they would send to stderr instead.
   Refused in a service (stderr is the journal): a service never holds alerts.
 
@@ -620,10 +628,10 @@ u1:
   host: 192.168.0.26
   watch:
     steer: 01a12cd6          # or a list; also `exec: CMD` / a list
-    tg_fallback: true        # emergency (the default; false = nobody is told when no agent can judge)
-    agent_ack_seconds: 90    # the temporary agent must show up in omp-live within this (one silent restart), else tg (+ pause)
+    tg_fallback: true        # emergency direct Telegram fallback (the default)
+    agent_ack_seconds: 90    # the temporary agent must show up in omp-live within this (one silent restart), else the configured tg fallback
     message_cooldown_minutes: 10   # per printer: same-or-lower severity alerts after a tg message are folded into one line
-    pause_without_agent: critical-only   # or off; default critical-only for own/full/camera printers
+    pause_without_agent: critical-only   # explicit native pause policy, or off
     min_severity: info
     stall_minutes: 20
     heat_timeout_minutes: 10
@@ -765,7 +773,7 @@ systemctl --user list-timers '3d-printer-ondemand@*'
 |---|---|---|---|
 | `3d-printer-watch@NAME` (systemd user unit, on demand) | websocket to the printer (Moonraker, creality-stock ws:9999): errors, pauses, progress, `print_started`; waits for a printer that is off (retries every ≤ 30 s, silent) | the printer's own API | Home Assistant, an omp session, a login |
 | `3d-printer-vision@NAME` (only with a camera, on demand) | polls the printer's state, fetches camera frames only while it prints, resets the per-print baselines at every print start, finds spaghetti / a detached part | the printer's own camera URL (`watch.vision.camera`) | Home Assistant, go2rtc, an omp session |
-| the alert chain, inside both workers | live omp subscriber → temporary omp agent → `tg` → autonomous pause (`watch.pause_without_agent`: once per job, only PAUSE, never resume or cancel) | `tg`; `tmux`+`omp` for the agent | Home Assistant |
+| protection and alerts, inside both workers | configured critical pause first, then live omp subscriber → optional temporary omp agent → optional `tg`; the pause outcome accompanies its alert | the printer's own API; `tmux`+`omp` only for the optional agent | Home Assistant; Telegram for an explicitly enabled pause policy |
 | `loginctl enable-linger` | the supervisor timer starts at boot and survives logout | — | — |
 
 The units are generated from `fleet/printers.yaml`: every printer with `owner: own`, `access: full` and an adapter with

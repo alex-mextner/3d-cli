@@ -120,11 +120,18 @@ Target package: `lib/geometry/`, with subpackages only when a real boundary appe
   `move_bounds.py` (G-code moves and arc extremes vs axis travel / printable area),
   `force_hatch.py` (the owner's Telegram hatch approval that `3d printer start --force` needs),
   `watch.py` / `watch_run.py` / `watch_sinks.py` (`3d printer watch`: detectors, streams,
-  the event Dispatcher and its staged sinks; agents first, `tg` (with the frame, after the optional
-  automatic pause) only when nobody can judge, as one short message per incident under a per-printer cooldown: `watch.tg_fallback`, on by default), `subscriptions.py` (`3d printer subscribe`: the agent-subscription
-  registry `subscriptions.yaml` and the `SubscriptionSink` every watcher adds),
-  `auto_pause.py` (`watch.pause_without_agent`: the watcher's own claimed, once-per-job native
-  pause for critical verified findings when no agent took the alert; shares `guard.py`'s claim), and
+  the event Dispatcher and its staged notification sinks; agent review of detector alerts, optional
+  `tg` fallback with the frame under a per-printer cooldown, plus native pause facts before private
+  agents when no registered session took the outcome: `watch.tg_fallback`, on by default), `subscriptions.py` (`3d printer subscribe`: the agent-subscription
+  registry `subscriptions.yaml` and the `SubscriptionSink` every watcher adds; CLI parsing and
+  commands live in `subscription_cli.py`, usage text in `subscription_help.py`), `alert_text.py`
+  (shared alert rendering and mandatory reporting of native pause outcomes through an already
+  authorized user-facing channel, including false visual alarms; receipts prevent duplicates),
+  `auto_pause.py` (the watcher's claimed, once-per-job native pause for qualified critical findings;
+  shares `guard.py`'s claim), `pause_delivery.py` (`watch.pause_without_agent`: applies that policy before
+  notifications, records the outcome and attaches it to the trigger without changing its filters),
+  `pause_notices.py` (persistent native pause notices and actual transport receipts; retries preserve
+  the original event time, job, full text and frame paths outside detector-message cooldowns), and
   `printer_agent.py` (`3d printer agent`: the temporary per-printer omp agent in tmux for
   alerts no live subscriber took, and its handoff).
 - `lib/printers_cli/` — the self-registering `3d printers <sub>` subs (`Sub` + `discover()`, like `printops/cli/`; one module per sub, `list`/`show` stay in `commands/printers.py`): `spools.py` (what is loaded where + Moonraker active-spool agreement, logic in `_spool_view.py`, which also holds the `PRINTER[/HEAD]` slot addressing), `load.py` (`load`/`unload`/`swap`, thin over `printops.cli.spool` with `--dry-run`), `filament.py` (`filament show|set` over `Adapter.set_head_filament`), `doctor.py` and `fw.py` (thin Subs over the two packages below), `_common.py` (parser, 3d-api client, fleet printer names).
@@ -315,6 +322,7 @@ Every current root Python module is listed here so future additions are intentio
 - `mesh_repair.py` — thin adapter over the public `meshfix` library (https://github.com/alex-mextner/meshfix): `repair_mesh` / `repair_file` and the stable report keys; clones and builds the pinned tag once when it is not installed; backs `3d mesh --repair` (#432).
 - `halves_check.py` — paired-halves gate: loads pairs marked in 3MF object metadata (or STL pairs), maps both halves into the assembly frame, rasterises their cut faces and compares outline, dowel holes, size and islands; backs `3d halves-check`.
 - `vision_detect.py` — pixel half of `3d printer vision`: Obico ONNX spaghetti scorer (weights downloaded at runtime, sha256-pinned), `FrameScorer` (ROI/ignore masks + stage-2 verifier), brightness check, live camera loop, `record` and `eval` on recorded footage; decision logic and camera/klippy.log access live in `printer_ops/vision.py`.
+- `printer_ops/vision_evidence.py` — private raw/annotated frame archives, capture metadata and SHA-256 checked raw-only replay; selected frames are retained before alert suppression.
 - `vision_verify.py` — stage 2 of `3d printer vision`: zero-shot CLIP ViT-B/32 (ONNX, sha256-pinned) on crops of the detector's boxes → verified score q.
 - `vision_model.py` — tier (b) of `3d printer vision`: CLIP ViT-B/16 (fp16 ONNX, sha256-pinned) on the whole frame every `every_s` seconds, zero-shot prompts or a fitted head → debounced `vision_model_*` Findings; device auto-detect (CUDA provider + ≥ 2 GiB free VRAM, else CPU), `THREED_VISION_DEVICE` override.
 - `vision_fit.py` — `3d printer vision fit-head`: numpy ridge-logistic head for tier (b) on user-labelled frames, block cross-validation, `tier-b-head.json`.

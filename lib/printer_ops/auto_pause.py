@@ -1,28 +1,33 @@
-"""auto_pause.py — the watcher pauses a print itself when nobody could be asked (#529, tg#24096).
+"""auto_pause.py — guarded automatic print protection (#529, #779).
 
-WHAT: the last resort of alert delivery. When the subscribed omp sessions and the temporary
-agent all failed to take a critical alert (or did not acknowledge it in time), the watcher
-may pause the CURRENT print through the adapter's normal pause path, then tell the user.
-`resolve_policy` decides at startup whether a printer may ever be paused this way,
-`qualifying_event` picks the few high-confidence critical findings that justify it, and
-`AutoPauser.pause` does the single bound, claimed, verified pause.
+WHAT: a critical detector finding or a verified, job-bound OMP camera review can authorize
+one pause of the CURRENT print through the adapter's normal pause path. Alert delivery and
+its observer receipts remain separate from this hardware decision. `resolve_policy` decides
+at startup whether a printer may be paused, `qualifying_event` validates fresh evidence, and
+`AutoPauser.pause` binds the job, creates the exclusive claim, rechecks and verifies PAUSE.
 
 WHY: a spaghetti print left running for hours wastes filament and can damage the hotend, but
 a pause is always safe to undo and a wrong cancel is not. So the only motion command here is
 the native PAUSE, the evidence bar equals `printer guard`'s (verified, vetoed-by-CLIP-safe
-spaghetti; a confidently detected detached part), and the person decides about resume/cancel.
+spaghetti; a confidently detected detached part) or a verified camera-review decision.
+A person decides about resume/cancel.
 
-ACCESSED VIA: the staged delivery sinks of `3d printer watch` / `3d printer vision`
-(printer_ops/watch_sinks.py) call `AutoPauser.pause` after the agent stage failed; the opt-in
-`watch.pause_without_agent` key is read through `resolve_policy`.
+ACCESSED VIA: the protection stage of `3d printer watch` / `3d printer vision`
+(printer_ops/watch_sinks.py) calls `AutoPauser.pause`; the existing `watch.pause_without_agent`
+configuration key is read through `resolve_policy`.
 
 INVARIANTS:
 - Only `adapter.pause()` is ever sent; never cancel, resume, start or G-code. Never a retry.
 - Once per job, across processes AND across both pausers: the exclusive claim file
   `<state>/guard/NAME-JOBID.json` is the one `printer guard` uses; it stays after pause() is
-  entered, whatever the outcome.
+  entered, whatever the outcome. A known refusal before entering pause() is durably audited,
+  then only this invocation's inode-owned claim is released so fresh evidence can be acted on.
 - The job is re-bound from the printer's own state and history at the moment of the pause
-  (printing, newest in_progress record == current file, event not older than the job start).
+  (printing, newest in_progress record == current file, fresh event from this printer).
+  Events carrying native capture proof use the shared capture validator and exact current
+  job identity at both action boundaries. OMP decisions also revalidate saved review evidence.
+  Neither compares host capture time with the native printer clock. Legacy detector events
+  without this protocol retain the existing check against the native job start.
 - A printer owned by someone else, or one we cannot fully control, is never paused: an explicit
   `critical-only` for it fails loudly at startup instead of being honoured.
 - `pause` never raises for adapter/filesystem trouble; it returns a PauseResult saying what
@@ -38,27 +43,31 @@ import math
 import os
 import sys
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from errors import InvalidArgument
-from printer_ops.base import PAUSED, PRINTING, Adapter
+from printer_ops.base import PAUSED, PRINTING, Adapter, JobRecord, PrinterStatus
 from printer_ops.guard import _NAME, POLICY_VERSION, _sync_directory, _write_result
 from printer_ops.vision import VETO_RATIO
 from printer_ops.watch import CRITICAL, WARNING, Event
 
 if TYPE_CHECKING:
     from printer_ops.devices import Device
-    from printops.fleet import Fleet
+    from printops.fleet import Fleet, FleetPrinter
 
 POLICIES = ("critical-only", "off")
 POLL_S = 0.5
 SOURCE = "watch_auto_pause"
-ACTOR = "3d-printer-watch (auto pause without agent)"
-JOURNAL_COMMAND = "3d printer watch (pause_without_agent)"
+ACTOR = "3d-printer-watch (automatic print protection)"
+JOURNAL_COMMAND = "3d printer watch"
 VERIFIED_BOX_MIN = 0.5
+REVIEW_KIND = "vision_review_confirmed"
+REVIEW_LINKS = ("review_request_id", "review_result", "review_request")
+CAPTURE_FIELDS = ("native_binding", "native_binding_error", "native_job_id", "native_job_file", "native_job_start")
 
 
 def _number(value: object) -> float | None:
@@ -72,7 +81,7 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
-def _verified_spaghetti(e: Event) -> bool:
+def _verified_spaghetti(e: Event, _now: float = 0.0) -> bool:
     """The evidence bar of `PauseGuard.observe`: the verifier ran, kept at least VETO_RATIO of
     the raw score, and one region is verified as a failure."""
     p, q = _number(e.data.get("p")), _number(e.data.get("q"))
@@ -88,15 +97,21 @@ def _verified_spaghetti(e: Event) -> bool:
     return False
 
 
-def _confident_detach(e: Event) -> bool:
+def _confident_detach(e: Event, _now: float = 0.0) -> bool:
     return e.data.get("confidence") != "low"
 
 
-# The ONE table of what may pause a print unattended: event kind -> extra evidence check (all of
-# them also need severity critical). A new kind (the D5 "dangerous" preflight kinds) is one line.
-QUALIFYING: Mapping[str, Callable[[Event], bool]] = {
+def _confirmed_review(event: Event, now: float) -> bool:
+    from printer_ops.vision_review_contract import qualifies
+
+    return qualifies(event, now=now)
+
+
+# The one table of critical findings that can authorize a guarded pause.
+QUALIFYING: Mapping[str, Callable[[Event, float], bool]] = {
     "vision_spaghetti": _verified_spaghetti,
     "vision_part_detached": _confident_detach,
+    REVIEW_KIND: _confirmed_review,
 }
 
 
@@ -104,16 +119,18 @@ def qualifying_event(
     events: list[Event], *, now: float, max_age_s: float = 600.0
 ) -> Event | None:
     """The newest event that justifies a pause, or None (module doc, INVARIANTS)."""
-    best: Event | None = None
-    for e in events:
-        check = QUALIFYING.get(e.kind)
-        if check is None or e.severity != CRITICAL or not check(e):
-            continue
-        if not math.isfinite(e.ts) or now - e.ts > max_age_s:
-            continue
-        if best is None or e.ts > best.ts:
-            best = e
-    return best
+    if _number(now) is None or _number(max_age_s) is None or max_age_s < 0:
+        return None
+    candidates = [e for e in events if _qualifies(e, now, max_age_s)]
+    return max(candidates, key=lambda e: e.ts, default=None)
+
+
+def _qualifies(event: Event, now: float, max_age_s: float) -> bool:
+    stamp = _number(event.ts)
+    if stamp is None or not 0 <= now - stamp <= max_age_s:
+        return False
+    check = QUALIFYING.get(event.kind)
+    return check is not None and event.severity == CRITICAL and check(event, now)
 
 
 def resolve_policy(
@@ -146,23 +163,27 @@ def resolve_policy(
             if own_full and controllable and camera_spec(device).present
             else "off"
         )
-    if not controllable or (entry is not None and not own_full):
-        why = (
-            f"owner {entry.owner}, access {entry.access}"
-            if entry is not None and not own_full
-            else f"adapter {device.adapter}, access {device.access}"
-        )
-        raise InvalidArgument(
-            f"{device.name}.watch.pause_without_agent",
-            "critical-only",
-            ["off"],
-            command="printer watch",
-            extra=(
-                f"{device.name} cannot be paused unattended ({why}): only our own fully controlled "
-                "Moonraker printers can. Set pause_without_agent: off or remove the key."
-            ),
-        )
+    _require_control(device, entry, controllable, own_full)
     return "critical-only"
+
+
+def _require_control(device: Device, entry: FleetPrinter | None,
+                     controllable: bool, own_full: bool) -> None:
+    if controllable and (entry is None or own_full):
+        return
+    why = (
+        f"owner {entry.owner}, access {entry.access}"
+        if entry is not None and not own_full
+        else f"adapter {device.adapter}, access {device.access}"
+    )
+    raise InvalidArgument(
+        f"{device.name}.watch.pause_without_agent", "critical-only", ["off"],
+        command="printer watch",
+        extra=(
+            f"{device.name} cannot be paused unattended ({why}): only our own fully controlled "
+            "Moonraker printers can. Set pause_without_agent: off or remove the key."
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -175,17 +196,20 @@ class PauseResult:
     event: Event  # the qualifying event
     frame: str | None  # first frame path of the event that exists on disk
     webui: str | None = None  # http://HOST of the printer (Fluidd/Mainsail), for the resume hint
+    action_status: str = "actual_or_unknown"  # known_unsent | actual_or_unknown | previous_claim
 
     def to_event(self) -> Event:
         severity = (
             CRITICAL if self.outcome in ("failed", "pause_unverified") else WARNING
         )
         what = {
-            "paused": "paused the print without an agent",
+            "paused": "paused the print automatically",
             "pause_unverified": "asked the printer to pause but it did not confirm",
             "failed": "could NOT pause the print",
             "skipped": "did not pause the print",
         }[self.outcome]
+        if self.event.kind == REVIEW_KIND and self.outcome == "paused":
+            what = "paused the print after a verified camera review"
         return Event(
             self.printer,
             "auto_pause",
@@ -193,6 +217,7 @@ class PauseResult:
             f"watcher {what}: {self.detail}",
             {
                 "outcome": self.outcome,
+                "action_status": self.action_status,
                 "detail": self.detail,
                 "job_id": self.job_id,
                 "filename": self.filename,
@@ -200,6 +225,7 @@ class PauseResult:
                 "trigger_key": self.event.key
                 or f"{self.event.printer}:{self.event.kind}",
                 "frame": self.frame,
+                **_review_links(self.event),
             },
             key=f"{self.printer}:auto_pause:{self.job_id or 'none'}",
             ts=self.event.ts,
@@ -208,8 +234,10 @@ class PauseResult:
     def message(self) -> str:
         lines = [f"{self.printer}: {self.event.text}"]
         if self.outcome == "paused":
+            actor = ("OMP confirmed a print failure; the watcher" if self.event.kind == REVIEW_KIND
+                     else "The watcher")
             lines.append(
-                "Nobody took the alert, so the watcher PAUSED the print "
+                f"{actor} PAUSED the print "
                 f"({self.filename or 'current job'})."
             )
             where = f" at {self.webui}" if self.webui else ""
@@ -246,6 +274,110 @@ def _utc(ts: float) -> str:
     )
 
 
+def _review_links(event: Event) -> dict[str, str]:
+    if event.kind != REVIEW_KIND:
+        return {}
+    return {key: value for key in REVIEW_LINKS
+            if isinstance(value := event.data.get(key), str) and value}
+
+
+@dataclass(frozen=True)
+class _Job:
+    job_id: str
+    filename: str
+    start: float
+
+
+@dataclass
+class _Attempt:
+    printer: str
+    event: Event
+    frame: str | None
+    webui: str | None = None
+    job: _Job | None = None
+    action_status: str = "known_unsent"
+
+    def result(self, outcome: str, detail: str, *, action_status: str | None = None) -> PauseResult:
+        return PauseResult(
+            self.printer, outcome, detail,
+            self.job.job_id if self.job else None,
+            self.job.filename if self.job else None,
+            self.event, self.frame, self.webui,
+            self.action_status if action_status is None else action_status,
+        )
+
+
+@dataclass(frozen=True)
+class _Claim:
+    path: Path
+    identity: os.stat_result
+    payload: dict[str, Any]
+    descriptor: int  # remains open until the attempt finishes, preventing inode reuse
+
+
+def _owns_claim(claim: _Claim) -> bool:
+    try:
+        current = claim.path.lstat()
+    except FileNotFoundError:
+        return False
+    return (current.st_dev, current.st_ino) == (claim.identity.st_dev, claim.identity.st_ino)
+
+
+def _job_from_history(printer: str, status: PrinterStatus, record: JobRecord | None) -> _Job | None:
+    if record is None or record.status != "in_progress":
+        return None
+    if (not isinstance(record.job_id, str) or not record.job_id
+            or not isinstance(status.filename, str) or not status.filename
+            or record.filename != status.filename
+            or not _NAME.fullmatch(record.job_id) or not _NAME.fullmatch(printer)):
+        return None
+    start = _number(record.start_time)
+    return _Job(record.job_id, record.filename, start) if start is not None else None
+
+
+def _has_capture_protocol(event: Event) -> bool:
+    return any(key in event.data for key in CAPTURE_FIELDS)
+
+
+def _capture_job_problem(event: Event, job: _Job, now: float) -> str | None:
+    from printer_ops.vision_capture_job import capture_binding_error
+
+    try:
+        captured = _number(event.data.get("frame_captured_at"))
+        if captured is None or captured != event.ts:
+            return "the camera capture timestamp does not match the alert"
+        error = capture_binding_error(event.data, captured, now=now)
+    except (TypeError, ValueError, KeyError, OverflowError):
+        error = "the camera capture binding is malformed"
+    if error is not None:
+        return f"cannot bind the camera capture: {error}"[:240]
+    identity = (event.data.get("native_job_id"), event.data.get("native_job_file"),
+                event.data.get("native_job_start"))
+    if identity != (job.job_id, job.filename, job.start):
+        return "the camera capture belongs to a different native job"
+    return None
+
+
+def _expected_job_matches(event: Event, job: _Job) -> bool:
+    if event.kind != REVIEW_KIND:
+        return True
+    expected_start = _number(event.data.get("expected_job_start"))
+    return (event.data.get("expected_job_id") == job.job_id
+            and event.data.get("expected_filename") == job.filename
+            and expected_start is not None and expected_start == job.start)
+
+
+def _pause_outcome(paused: bool, acknowledged: bool, error: str | None, verify_s: float) -> tuple[str, str]:
+    if paused:
+        detail = (f"the printer reports paused (the pause request failed: {error})"
+                  if error and not acknowledged else "the printer reports paused")
+        return "paused", detail
+    if acknowledged:
+        return ("pause_unverified",
+                f"the pause request was accepted but the printer was not paused after {verify_s:g} s")
+    return "failed", f"the pause request failed: {error}"
+
+
 class AutoPauser:
     def __init__(
         self,
@@ -275,122 +407,180 @@ class AutoPauser:
 
     def pause(self, events: list[Event]) -> PauseResult | None:
         event = qualifying_event(
-            events, now=self.clock(), max_age_s=self.max_event_age_s
+            [item for item in events if item.printer == self.printer],
+            now=self.clock(), max_age_s=self.max_event_age_s,
         )
         if event is None:
-            return None
-        frame = _first_frame(event)
-
-        def result(
-            outcome: str,
-            detail: str,
-            job_id: str | None = None,
-            filename: str | None = None,
-            webui: str | None = None,
-        ) -> PauseResult:
-            return PauseResult(
-                self.printer, outcome, detail, job_id, filename, event, frame, webui
-            )
-
+            return self._unqualified_review(events)
+        attempt = _Attempt(self.printer, event, _first_frame(event))
         try:
             adapter = self._make_adapter()
-        except (
-            Exception
-        ) as exc:  # adapter boundary: any failure is a report, not a crash
-            return result("failed", f"cannot reach the printer: {str(exc)[:200]}")
-        # Fluidd/Mainsail answer on the host's port 80; adapter.port is the Moonraker API (7125).
-        webui = f"http://{adapter.host}"
+        except Exception as exc:  # adapter boundary: report any failure without retrying
+            return attempt.result("failed", f"cannot reach the printer: {str(exc)[:200]}")
+        attempt.webui = f"http://{adapter.host}"
+        job = self._read_job(adapter, attempt)
+        if isinstance(job, PauseResult):
+            return job
+        attempt.job = job
+        problem = self._binding_problem(event, job)
+        if problem:
+            return attempt.result("skipped", problem)
+        claim = self._create_claim(attempt)
+        if isinstance(claim, PauseResult):
+            return claim
+        try:
+            return self._claimed_pause(adapter, attempt, claim)
+        finally:
+            os.close(claim.descriptor)
+
+    def _unqualified_review(self, events: list[Event]) -> PauseResult | None:
+        event = next((item for item in events if item.printer == self.printer
+                      and item.kind == REVIEW_KIND and item.severity == CRITICAL), None)
+        if event is None:
+            return None
+        return PauseResult(
+            self.printer, "skipped", "the review evidence does not currently qualify for a pause",
+            None, None, event, None, action_status="known_unsent",
+        )
+
+    def _claimed_pause(self, adapter: Adapter, attempt: _Attempt, claim: _Claim) -> PauseResult:
+        refused = self._recheck_before_pause(adapter, attempt)
+        if refused is not None:
+            return self._release_unsent(attempt, claim, refused)
+        try:
+            owned = _owns_claim(claim)
+        except OSError:
+            owned = False
+        if not owned:
+            refused = attempt.result("skipped", "pause claim ownership changed; no PAUSE sent")
+            return self._release_unsent(attempt, claim, refused)
+        attempt.action_status = "actual_or_unknown"
+        outcome, detail, acknowledged, error = self._request_pause(adapter)
+        return self._finish(attempt, claim, outcome, detail, acknowledged, error)
+
+    def _release_unsent(self, attempt: _Attempt, claim: _Claim, refused: PauseResult) -> PauseResult:
+        """Only on a known pre-call refusal, with the original claim inode still pinned."""
+        detail = refused.detail
+        audit_dir = claim.path.parent / "refused"
+        audit = audit_dir / f"{claim.path.stem}-{uuid.uuid4().hex}.json"
+        final = {**claim.payload, "ts": self.clock(), "outcome": refused.outcome,
+                 "detail": detail, "terminal": True, "pause_attempted": False,
+                 "pause_acknowledged": False}
+        try:
+            audit_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _write_result(audit, final)
+            _sync_directory(audit_dir)
+            _sync_directory(claim.path.parent)
+            if _owns_claim(claim):
+                claim.path.unlink()
+                _sync_directory(claim.path.parent)
+                detail += f"; unsent pause claim released; refusal saved at {audit}"
+            else:
+                attempt.action_status = "previous_claim"
+                detail += f"; claim ownership changed, left untouched; refusal saved at {audit}"
+        except (OSError, ValueError, TypeError) as exc:
+            attempt.action_status = "previous_claim"
+            detail += f"; unsent claim release unverified: {str(exc)[:160]}"
+        return attempt.result(refused.outcome, detail)
+
+    def _read_job(self, adapter: Adapter, attempt: _Attempt) -> _Job | PauseResult:
         try:
             status = adapter.status()
         except Exception as exc:
-            return result(
-                "failed",
-                f"cannot read the printer state: {str(exc)[:200]}",
-                webui=webui,
-            )
+            return attempt.result("failed", f"cannot read the printer state: {str(exc)[:200]}")
         if status.state != PRINTING:
-            return result(
-                "skipped", f"the printer is {status.state}, not printing", webui=webui
-            )
+            return attempt.result("skipped", f"the printer is {status.state}, not printing")
         try:
             jobs = adapter.history(1)
         except Exception as exc:
-            return result(
-                "failed", f"cannot read the job history: {str(exc)[:200]}", webui=webui
-            )
-        record = jobs[0] if jobs else None
-        if (
-            record is None
-            or record.status != "in_progress"
-            or not record.job_id
-            or not status.filename
-            or record.filename != status.filename
-            or record.start_time is None
-            or not _NAME.fullmatch(record.job_id)
-            or not _NAME.fullmatch(self.printer)
-        ):
-            return result(
-                "skipped",
-                "cannot bind the current job to the printer's history, so pausing "
+            return attempt.result("failed", f"cannot read the job history: {str(exc)[:200]}")
+        job = _job_from_history(self.printer, status, jobs[0] if jobs else None)
+        if job is None:
+            return attempt.result(
+                "skipped", "cannot bind the current job to the printer's history, so pausing "
                 "once per job cannot be guaranteed",
-                webui=webui,
             )
-        job_id, filename, start = record.job_id, record.filename, record.start_time
+        return job
 
-        def bound(outcome: str, detail: str) -> PauseResult:
-            return result(outcome, detail, job_id, filename, webui)
+    def _binding_problem(self, event: Event, job: _Job) -> str | None:
+        if event.printer != self.printer:
+            return "the alert belongs to another printer"
+        now = self.clock()
+        if event.kind != REVIEW_KIND:
+            if _has_capture_protocol(event):
+                if problem := _capture_job_problem(event, job, now):
+                    return problem
+            elif event.ts < job.start:
+                return "the alert is older than the current job's start"
+        if not _expected_job_matches(event, job):
+            return "the reviewed job does not match the printer's current job"
+        if qualifying_event([event], now=now, max_age_s=self.max_event_age_s) is None:
+            return "the alert or its saved review evidence no longer qualifies for a pause"
+        return None
 
-        if event.ts < start:
-            return bound("skipped", "the alert is older than the current job's start")
+    def _create_claim(self, attempt: _Attempt) -> _Claim | PauseResult:
+        assert attempt.job is not None
+        job = attempt.job
         claim_dir = self.claim_dir or default_claim_dir()
-        claim_path = claim_dir / f"{self.printer}-{job_id}.json"
+        claim_path = claim_dir / f"{self.printer}-{job.job_id}.json"
         payload: dict[str, Any] = {
-            "printer": self.printer,
-            "job_id": job_id,
-            "filename": filename,
-            "start_time": start,
-            "ts": self.clock(),
-            "outcome": "pause_requested",
-            "terminal": False,
-            "action": "pause",
-            "authorized": True,
-            "dry_run": False,
-            "pid": os.getpid(),
-            "policy_version": POLICY_VERSION,
-            "source": SOURCE,
-            "trigger_kind": event.kind,
-            "frame": frame,
+            "printer": self.printer, "job_id": job.job_id, "filename": job.filename,
+            "start_time": job.start, "ts": self.clock(), "outcome": "pause_requested",
+            "terminal": False, "action": "pause", "authorized": True, "dry_run": False,
+            "pid": os.getpid(), "policy_version": POLICY_VERSION, "source": SOURCE,
+            "trigger_kind": attempt.event.kind, "frame": attempt.frame,
+            **_review_links(attempt.event),
         }
         try:
             claim_dir.mkdir(parents=True, exist_ok=True)
             stream = claim_path.open("x")
         except FileExistsError:
-            return bound(
-                "skipped",
-                "a pause was already attempted for this job (by the watcher or "
+            return attempt.result(
+                "skipped", "a pause was already attempted for this job (by the watcher or "
                 f"`printer guard`); see {claim_path}",
+                action_status="previous_claim",
             )
         except OSError as exc:
-            return bound(
-                "failed",
-                f"cannot create the pause claim, nothing was sent: {exc.strerror or exc}",
-            )
-        with stream:
-            claim = os.fstat(stream.fileno())
-            json.dump(payload, stream, allow_nan=False)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        _sync_directory(claim_dir)
+            return attempt.result("failed", f"cannot create the pause claim, nothing was sent: {exc.strerror or exc}")
+        descriptor: int | None = None
+        try:
+            with stream:
+                identity = os.fstat(stream.fileno())
+                json.dump(payload, stream, allow_nan=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+                descriptor = os.dup(stream.fileno())
+            _sync_directory(claim_dir)
+        except (OSError, ValueError, TypeError) as exc:
+            if descriptor is not None:
+                os.close(descriptor)
+            return attempt.result("failed", f"cannot persist the pause claim, nothing was sent: {str(exc)[:200]}",
+                                  action_status="previous_claim")
+        assert descriptor is not None
+        return _Claim(claim_path, identity, payload, descriptor)
 
+    def _recheck_before_pause(self, adapter: Adapter, attempt: _Attempt) -> PauseResult | None:
+        job = self._read_job(adapter, attempt)
+        if isinstance(job, PauseResult):
+            return job
+        if job != attempt.job:
+            return attempt.result("skipped", "the current job changed after the pause claim was created")
+        problem = self._binding_problem(attempt.event, job)
+        return attempt.result("skipped", problem) if problem else None
+
+    def _request_pause(self, adapter: Adapter) -> tuple[str, str, bool, str | None]:
         acknowledged, error = False, None
         try:
             adapter.pause()
             acknowledged = True
-        except (
-            Exception
-        ) as exc:  # refusal, comm error or bug: never retried, the claim stays
+        except Exception as exc:  # no retry; the once-per-job claim stays
             error = str(exc)[:200]
+        paused, error = self._wait_for_pause(adapter, error)
+        outcome, detail = _pause_outcome(paused, acknowledged, error, self.verify_s)
+        return outcome, detail, acknowledged, error
+
+    def _wait_for_pause(self, adapter: Adapter, error: str | None) -> tuple[bool, str | None]:
         deadline = self.clock() + self.verify_s
         paused = False
         while True:
@@ -399,50 +589,36 @@ class AutoPauser:
             except Exception as exc:
                 error = error or str(exc)[:200]
             if paused or self.clock() >= deadline:
-                break
+                return paused, error
             self.sleep(POLL_S)
-        if paused:
-            outcome = "paused"
-            detail = (
-                f"the printer reports paused (the pause request failed: {error})"
-                if error and not acknowledged
-                else "the printer reports paused"
-            )
-        elif acknowledged:
-            outcome, detail = (
-                "pause_unverified",
-                f"the pause request was accepted but the printer was not paused after {self.verify_s:g} s",
-            )
-        else:
-            outcome, detail = "failed", f"the pause request failed: {error}"
-        final = {
-            **payload,
-            "ts": self.clock(),
-            "outcome": outcome,
-            "terminal": True,
-            "pause_acknowledged": acknowledged,
-            "error": error,
-        }
+
+    def _finish(self, attempt: _Attempt, claim: _Claim, outcome: str, detail: str,
+                acknowledged: bool, error: str | None) -> PauseResult:
+        final = {**claim.payload, "ts": self.clock(), "outcome": outcome, "terminal": True,
+                 "pause_attempted": True, "pause_acknowledged": acknowledged, "error": error}
         try:
-            current = claim_path.lstat()
-            if (current.st_dev, current.st_ino) == (claim.st_dev, claim.st_ino):
-                _write_result(claim_path, final)
-        except OSError as exc:
-            detail += f"; the claim file could not be updated: {exc.strerror or exc}"
+            current = claim.path.lstat()
+            if (current.st_dev, current.st_ino) == (claim.identity.st_dev, claim.identity.st_ino):
+                _write_result(claim.path, final)
+        except (OSError, ValueError, TypeError) as exc:
+            detail += f"; the claim file could not be updated: {str(exc)[:200]}"
+        detail = self._record_journal(attempt, outcome, claim.path, detail)
+        return attempt.result(outcome, detail)
+
+    def _record_journal(self, attempt: _Attempt, outcome: str, claim: Path, detail: str) -> str:
+        assert attempt.job is not None
         try:
-            self._journal(outcome, job_id, filename, frame, claim_path)
+            links = _review_links(attempt.event)
+            evidence = [links[key] for key in ("review_request", "review_result") if key in links]
+            self._journal(outcome, attempt.job.job_id, attempt.job.filename, attempt.frame, claim, evidence)
         except Exception as exc:  # the pause stands; the journal is bookkeeping
-            print(
-                f"auto-pause: {self.printer}: settings journal write failed: {exc}",
-                file=sys.stderr,
-            )
-            detail += (
-                f"; the settings journal line could not be written: {str(exc)[:120]}"
-            )
-        return bound(outcome, detail)
+            print(f"auto-pause: {self.printer}: settings journal write failed: {exc}", file=sys.stderr)
+            detail += f"; the settings journal line could not be written: {str(exc)[:120]}"
+        return detail
 
     def _journal(
-        self, outcome: str, job_id: str, filename: str, frame: str | None, claim: Path
+        self, outcome: str, job_id: str, filename: str, frame: str | None, claim: Path,
+        review_evidence: list[str] | None = None,
     ) -> None:
         from printops import history_buffer
         from printops.printer_task_buffer import uuid7
@@ -467,6 +643,6 @@ class AutoPauser:
                 "command": JOURNAL_COMMAND,
                 "job_id": job_id,
                 "filename": filename,
-                "evidence": [x for x in (frame, str(claim), job_id) if x],
+                "evidence": [x for x in (frame, str(claim), job_id) if x] + (review_evidence or []),
             },
         )

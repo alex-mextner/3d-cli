@@ -35,7 +35,13 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from printer_ops import intentional_off
-from printer_ops.base import PAUSED, PRINTING, Adapter, PrinterCommError
+from printer_ops.base import PAUSED, PRINTING, Adapter, PrinterCommError, PrinterStatus
+from printer_ops.vision_capture_job import (
+    CaptureJob,
+    binding_metadata,
+    read_capture_job,
+    status_number,
+)
 from printer_ops.vision import (
     Frame,
     FrameScore,
@@ -79,6 +85,8 @@ class CycleReport:
     camera_error: str | None = None
     context_error: str | None = None
     npu_error: str | None = None
+    evidence_error: str | None = None
+    native_binding_error: str | None = None
     z: float | None = None
     frame: Frame | None = None
     score: FrameScore | None = None
@@ -102,6 +110,10 @@ class CycleReport:
             out["context_error"] = self.context_error
         if self.npu_error is not None:
             out["npu_error"] = self.npu_error
+        if self.evidence_error is not None:
+            out["evidence_error"] = self.evidence_error
+        if self.native_binding_error is not None:
+            out["native_binding_error"] = self.native_binding_error
         return out
 
 
@@ -133,6 +145,7 @@ class VisionCycle:
         force_frame: bool = False,
         after_keepalive: Callable[[], None] | None = None,
         on_print_end: Callable[[], None] | None = None,
+        bind_native_job: bool = False,
     ) -> None:
         """`force_frame`: grab a frame even when nothing prints or the printer is silent (`--once`);
         `after_keepalive`: called when a keepalive was sent in such a cycle (`--once` waits for the first
@@ -159,16 +172,22 @@ class VisionCycle:
         self.force_frame = force_frame
         self.after_keepalive = after_keepalive
         self.on_print_end = on_print_end
+        self.bind_native_job = bind_native_job
         self.reachable: bool | None = None  # None until the first poll
         self.unreachable_since: float | None = None
         self.last_poll_ok: float | None = None
         self.last_frame_ts: float | None = None
         self.job_file: str | None = None
         self.job_started: float | None = None
+        self.last_evidence_error: str | None = None
+        self.last_native_binding_error: str | None = None
 
     def cycle(self) -> CycleReport:
         t0 = self.clock()
         rep = CycleReport()
+        capture_status: PrinterStatus | None = None
+        native_before: CaptureJob | None = None
+        self.monitor.native_capture = {}
         try:
             st = self.adapter.status()
         except PrinterCommError as exc:
@@ -176,7 +195,17 @@ class VisionCycle:
             self._lost(t0, str(exc))
         else:
             self._answered(t0)
-            rep.new_print = self.monitor.set_job(st.state, st.filename, st.progress, t0)
+            capture_status = st
+            native_before = self._native_before(st, rep)
+            rep.new_print = self.monitor.set_job(
+                st.state,
+                st.filename,
+                st.progress,
+                t0,
+                duration=status_number(st, "total_duration"),
+                native_job=native_before.identity if native_before else None,
+            )
+            self.monitor.filament_used = status_number(st, "filament_used")
             if rep.new_print:
                 self.reset_print()  # the same file printed again is a new print too
             rep.state, rep.file = st.state, st.filename
@@ -184,10 +213,22 @@ class VisionCycle:
         printing = rep.reachable and self.monitor.printing
         if printing or self.force_frame:
             self._grab(rep, t0)
+            self._native_after(rep, capture_status, native_before)
         if rep.reachable:
             rep.score, rep.events = self.monitor.step(rep.frame)
             self._npu(rep)
+        rep.evidence_error = self.monitor.evidence_error
         self._write_status(rep, printing=bool(printing))
+        if rep.evidence_error != self.last_evidence_error:
+            self.last_evidence_error = rep.evidence_error
+            self.log(
+                f"{self.printer}: {rep.evidence_error or 'camera evidence storage recovered'}"
+            )
+        if rep.native_binding_error != self.last_native_binding_error:
+            self.last_native_binding_error = rep.native_binding_error
+            self.log(
+                f"{self.printer}: {rep.native_binding_error or 'native capture binding recovered'}"
+            )
         if rep.events and self.dispatcher is not None:
             self.dispatcher.process(rep.events)
         interval = (
@@ -197,6 +238,40 @@ class VisionCycle:
         )
         rep.next_delay_s = max(MIN_DELAY_S, interval - (self.clock() - t0))
         return rep
+
+    def _native_before(
+        self, status: PrinterStatus, rep: CycleReport
+    ) -> CaptureJob | None:
+        if not self.bind_native_job or status.state != PRINTING:
+            return None
+        try:
+            return read_capture_job(self.adapter, status, self.clock)
+        except Exception as exc:
+            rep.native_binding_error = (
+                f"native capture binding unavailable: {type(exc).__name__}: {exc}"
+            )
+            return None
+
+    def _native_after(
+        self,
+        rep: CycleReport,
+        status: PrinterStatus | None,
+        before: CaptureJob | None,
+    ) -> None:
+        if rep.frame is None or not self.bind_native_job or status is None:
+            return
+        after = None
+        if before is not None:
+            try:
+                after = read_capture_job(self.adapter, status, self.clock)
+            except Exception as exc:
+                rep.native_binding_error = (
+                    f"native capture binding unavailable: {type(exc).__name__}: {exc}"
+                )
+        self.monitor.native_capture = binding_metadata(
+            before, after, rep.frame.ts, rep.native_binding_error
+        )
+        rep.native_binding_error = self.monitor.native_capture["native_binding_error"]
 
     # ---- reachability ---------------------------------------------------------------------
 
@@ -249,6 +324,7 @@ class VisionCycle:
             self.last_frame_ts = rep.frame.ts
         except PrinterCommError as exc:
             rep.camera_error = str(exc)
+        self.monitor.context = None
         if self.context_tap is not None and self.set_context is not None:
             try:
                 ctx = self.context_tap.poll()
@@ -257,6 +333,7 @@ class VisionCycle:
                 rep.context_error = str(exc)
             else:
                 self.set_context(ctx)
+                self.monitor.context = ctx
                 rep.z = ctx.z
 
     def _npu(self, rep: CycleReport) -> None:
@@ -282,6 +359,8 @@ class VisionCycle:
             events=rep.events,
             trend=self.monitor.tracker.adjusted,
             camera_error=rep.camera_error,
+            evidence_error=rep.evidence_error,
+            native_binding_error=rep.native_binding_error,
             now=self.clock(),
             last_poll_ok=self.last_poll_ok,
             unreachable_since=self.unreachable_since,

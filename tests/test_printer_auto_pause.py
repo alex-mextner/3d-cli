@@ -222,7 +222,7 @@ def test_old_events_do_not_qualify_and_newest_wins() -> None:
 
 
 def test_qualifying_kinds_are_one_table() -> None:
-    assert sorted(auto_pause.QUALIFYING) == ["vision_part_detached", "vision_spaghetti"]
+    assert sorted(auto_pause.QUALIFYING) == ["vision_part_detached", "vision_review_confirmed", "vision_spaghetti"]
 
 
 # -- the pause ---------------------------------------------------------------------------------
@@ -541,7 +541,7 @@ def test_journal_line_parses(
     assert d["old"] == {"state": "printing"} and d["new"] == {"state": "paused"}
     assert (
         d["source"] == "watch_auto_pause"
-        and d["actor"] == "3d-printer-watch (auto pause without agent)"
+        and d["actor"] == "3d-printer-watch (automatic print protection)"
     )
     assert d["at"].endswith("Z") and d["recorded_at"] == d["at"]
     assert d["evidence"] == [str(frame), str(claims / f"u1-{JOB}.json"), JOB]

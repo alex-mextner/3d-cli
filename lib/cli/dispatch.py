@@ -17,7 +17,6 @@ import contextlib
 import importlib.metadata
 import os
 import re
-import shlex
 import sys
 
 from cli.env import export_openscadpath, maybe_bootstrap, repo_root
@@ -113,13 +112,13 @@ def _suggest(reg: Registry, cmd: str) -> list[str]:
 
 def _test_command_migration_error(argv: list[str]) -> UsageError:
     remediation = [
-        "Run 'dev run test' for the full repo gate.",
-        "Pass pytest args after '--': 'dev run test -- <pytest args>'.",
+        "Run 'dev run test' for the full repo gate in genuine CI.",
+        "Use 'dev run test -- --staged' for the selected Git index (the pre-commit mode).",
         "The 'dev' command is provided by the agent-tools dev CLI; ensure it is installed on PATH.",
     ]
     if argv:
-        args = " ".join(shlex.quote(arg) for arg in argv)
-        remediation.append(f"For this invocation: 'dev run test -- {args}'.")
+        remediation.append("The full gate does not accept pytest selectors or arbitrary test arguments; "
+                           "the supplied arguments were not forwarded.")
     return UsageError(
         "`3d test` moved to rig.yaml scripts and is no longer a product CLI command",
         command="test",
