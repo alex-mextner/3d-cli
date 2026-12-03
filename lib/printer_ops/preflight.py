@@ -894,10 +894,14 @@ def run_preflight(
     report = Report(str(gcode))
     report.checks.append(check_thumbnails(gcode, origin))
     if status is not None:
+        from printer_ops.filament_sensors import check_filament
+
         report.checks.append(check_printer_free(status))
+        meta = read_gcode_meta(gcode)
         report.checks.extend(
-            check_slots(read_gcode_meta(gcode), status, colour_delta_e)
+            check_slots(meta, status, colour_delta_e)
         )
+        report.checks.extend(Check(*check) for check in check_filament(status.raw, meta.used_tools))
     if bed is not None:
         report.checks.append(bed)
     report.checks.extend(

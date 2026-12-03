@@ -576,7 +576,9 @@ def test_a_verified_critical_for_an_unregistered_job_pauses_once_and_sends_one_t
     from printer_ops.watch import CRITICAL
     from printer_ops.watch_sinks import Dispatcher, TgSink
 
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    for name in ("CONFIG", "STATE", "DATA", "CACHE"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
     clock = Clock()
     tg_calls: list[list[str]] = []
 
@@ -604,7 +606,10 @@ def test_a_verified_critical_for_an_unregistered_job_pauses_once_and_sends_one_t
         clock=clock,
         sleep=clock.advance,
     )
-    sink.attach("u1", pauser=pauser)
+    from printer_ops.subscriptions import DeliveryState
+
+    dispatcher.pausers["u1"] = pauser
+    dispatcher.pause_ledgers["u1"] = DeliveryState()
 
     rig.print_file(0.3)  # started by nobody this process knows of
     for _ in range(40):
@@ -648,6 +653,7 @@ def test_the_cycle_module_imports_without_the_heavy_vision_stack() -> None:
 
 
 class _FakeScorer:
+    verifier = None
     geometry = None
     fixed_bed = None
     model = None
@@ -678,6 +684,7 @@ def _patch_live(
     import vision_detect
     from printer_ops import devices
     from printer_ops import watch_sinks
+    from printer_ops.vision import PrintContext
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
@@ -694,6 +701,11 @@ def _patch_live(
     monkeypatch.setattr(vision_detect, "_device_camera", lambda dev, args: camera)
     monkeypatch.setattr(vision_detect, "_calibration", lambda dev, args: None)
     monkeypatch.setattr(vision_detect, "build_scorer", lambda *a, **k: scorer)
+    monkeypatch.setattr(vision_detect, "annotate", lambda jpeg, score: jpeg)
+    monkeypatch.setattr(
+        "printer_ops.vision.ContextTap.poll",
+        lambda self: PrintContext(printer.filename, 0.0, 0.0, 0.0),
+    )
     monkeypatch.setattr(
         watch_sinks.Dispatcher,
         "for_devices",
@@ -709,6 +721,9 @@ class _Recorder:
 
     def start_startup_test(self, printers: list[str], role: str) -> None:
         pass
+
+    def close(self) -> bool:
+        return True
 
     def process(self, batch: list[Any]) -> list[Any]:
         self.batches.append(batch)
@@ -818,7 +833,15 @@ def test_run_live_loops_the_cycle_and_hands_events_to_the_dispatcher(
         if len(delays) == 5:
             raise Stop
 
-    monkeypatch.setattr(vision_detect.time, "sleep", fake_sleep)
+    stop = _LiveStop()
+    stop.on_wait = lambda: fake_sleep(stop.waits[-1])
+    monkeypatch.setattr(
+        vision_detect,
+        "threading",
+        SimpleNamespace(
+            Event=lambda: stop, current_thread=lambda: None, main_thread=object
+        ),
+    )
     printer.state, printer.filename, printer.progress = "printing", FILE, 0.1
     with pytest.raises(Stop):
         vision_detect.run_live(_live_args(verbose=True))
@@ -852,3 +875,191 @@ def test_a_finished_print_calls_on_print_end_once(rig: Rig) -> None:
     rig.tick()
     rig.tick()
     assert ends == [1]
+
+
+class _LiveStop:
+    def __init__(self) -> None:
+        self.stopped = False
+        self.waits: list[float] = []
+        self.on_wait: Callable[[], None] = self.set
+
+    def set(self) -> None:
+        self.stopped = True
+
+    def is_set(self) -> bool:
+        return self.stopped
+
+    def wait(self, timeout: float) -> bool:
+        self.waits.append(timeout)
+        if not self.stopped:
+            self.on_wait()
+        return self.stopped
+
+
+class _LiveSignals:
+    SIGTERM = 15
+
+    def __init__(self) -> None:
+        self.previous: Any = lambda *_args: None
+        self.handler = self.previous
+        self.calls: list[Any] = []
+
+    def getsignal(self, signum: int) -> Any:
+        assert signum == self.SIGTERM
+        return self.handler
+
+    def signal(self, signum: int, handler: Any) -> Any:
+        assert signum == self.SIGTERM
+        before, self.handler = self.handler, handler
+        self.calls.append(handler)
+        return before
+
+    def emit(self) -> None:
+        self.handler(self.SIGTERM, None)
+
+
+class _LifecycleRecorder(_Recorder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.trace: list[str] = []
+        self.fail: str | None = None
+        self.closed = True
+
+    def _start(self, stage: str) -> None:
+        self.trace.append(stage)
+        if self.fail == stage:
+            raise RuntimeError(stage)
+
+    def start_startup_test(self, printers: list[str], role: str) -> None:
+        assert printers == ["u1"] and role == "vision"
+        self._start("startup")
+
+    def close(self) -> bool:
+        self.trace.append("close")
+        return self.closed
+
+
+def _live_boundary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, main_thread: bool = True
+) -> Any:
+    import vision_detect
+    from printer_ops.watch_sinks import Dispatcher
+
+    printer, camera = FakePrinter(), FakeCamera(Clock())
+    scorer = _patch_live(monkeypatch, tmp_path, printer, camera)
+    recorder, stop, signals = _LifecycleRecorder(), _LiveStop(), _LiveSignals()
+    monkeypatch.setattr(
+        Dispatcher, "for_devices", classmethod(lambda *_a, **_kw: recorder)
+    )
+    main = object()
+    monkeypatch.setattr(
+        vision_detect,
+        "threading",
+        SimpleNamespace(
+            Event=lambda: stop,
+            main_thread=lambda: main,
+            current_thread=lambda: main if main_thread else object(),
+        ),
+        raising=False,
+    )
+    monkeypatch.setattr(vision_detect, "signal", signals, raising=False)
+
+    def unexpected_sleep(_delay: float) -> None:
+        pytest.fail("live supervision must wait on its stop event, not blocking sleep")
+
+    monkeypatch.setattr(vision_detect, "time", SimpleNamespace(sleep=unexpected_sleep))
+    stop.on_wait = signals.emit if main_thread else stop.set
+    return SimpleNamespace(
+        module=vision_detect,
+        printer=printer,
+        camera=camera,
+        scorer=scorer,
+        recorder=recorder,
+        stop=stop,
+        signals=signals,
+    )
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_live_sigterm_wait_closes_and_restores_handler(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    closed: bool,
+) -> None:
+    live = _live_boundary(monkeypatch, tmp_path)
+    live.recorder.closed = closed
+    assert live.module.run_live(_live_args()) == (0 if closed else 1)
+    assert live.printer.polls == 1 and live.stop.waits
+    assert live.recorder.trace == ["startup", "close"]
+    assert (
+        len(live.signals.calls) == 2 and live.signals.handler is live.signals.previous
+    )
+    assert ("shutdown incomplete" in capsys.readouterr().err) is (not closed)
+
+
+def test_live_sigterm_during_a_cycle_finishes_that_cycle_before_close(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    live = _live_boundary(monkeypatch, tmp_path)
+    live.printer.state, live.printer.filename = "printing", FILE
+    status = live.printer.status
+
+    def request_stop() -> PrinterStatus:
+        answer = status()
+        live.signals.emit()
+        return answer
+
+    monkeypatch.setattr(live.printer, "status", request_stop)
+    assert live.module.run_live(_live_args()) == 0
+    assert (
+        live.printer.polls == 1 and live.camera.grabs == 1 and live.scorer.resets == 1
+    )
+    assert live.recorder.trace[-1] == "close" and live.printer.pauses == 0
+    assert live.signals.handler is live.signals.previous
+
+
+@pytest.mark.parametrize("stage", ["startup", "cycle"])
+def test_live_exceptions_close_owned_work_and_restore_handler(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    stage: str,
+) -> None:
+    live = _live_boundary(monkeypatch, tmp_path)
+    if stage == "cycle":
+
+        def broken_status() -> PrinterStatus:
+            raise RuntimeError("cycle")
+
+        monkeypatch.setattr(live.printer, "status", broken_status)
+    else:
+        live.recorder.fail = stage
+    with pytest.raises(RuntimeError, match=stage):
+        live.module.run_live(_live_args())
+    assert live.recorder.trace[-1] == "close"
+    assert (
+        len(live.signals.calls) == 2 and live.signals.handler is live.signals.previous
+    )
+
+
+def test_live_outside_the_main_thread_keeps_signal_handlers_untouched(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    live = _live_boundary(monkeypatch, tmp_path, main_thread=False)
+    assert live.module.run_live(_live_args()) == 0
+    assert live.signals.calls == [] and live.recorder.trace[-1] == "close"
+
+
+def test_once_never_starts_maintenance_or_installs_signal_handlers(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    live = _live_boundary(monkeypatch, tmp_path)
+    assert live.module.run_live(_live_args(once=True)) == 0
+    assert (
+        live.signals.calls == [] and live.recorder.trace == [] and live.stop.waits == []
+    )
+    assert json.loads(capsys.readouterr().out)["printer"] == "u1"

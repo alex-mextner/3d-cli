@@ -29,10 +29,14 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -301,6 +305,7 @@ class FrameScorer:
             luma=s.luma,
             masked=len(s.boxes) - len(kept),
             findings=findings,
+            quality=self.quality.observation() if self.quality is not None else None,
         )
         if self.verifier is not None:
             from vision_verify import verified_score
@@ -745,7 +750,6 @@ def _live_dispatcher(device: Any, args: argparse.Namespace) -> Any:
     from printer_ops.watch_sinks import Dispatcher
 
     dispatcher = Dispatcher.for_devices([device], dry_run=args.dry_run)
-    dispatcher.start_startup_test([device.name], "vision")
     if args.min_severity:
         severity_rank(args.min_severity)
         dispatcher.min_severity[device.name] = args.min_severity
@@ -826,8 +830,70 @@ def _print_verbose(rep: Any, monitor: Any, name: str) -> None:
     )
 
 
+@contextmanager
+def _vision_stop() -> Iterator[threading.Event]:
+    """A live main-thread SIGTERM requests shutdown after the current complete cycle."""
+    stop = threading.Event()
+    previous = None
+    if threading.current_thread() is threading.main_thread():
+        previous = signal.getsignal(signal.SIGTERM)
+        # A handler installed outside Python cannot be restored through signal.signal.
+        if previous is not None:
+            signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
+    try:
+        yield stop
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def _run_live_cycles(
+    cycle: Any,
+    dispatcher: Any,
+    monitor: Any,
+    printer: str,
+    *,
+    verbose: bool,
+    reviewer: Any = None,
+) -> int:
+    """Own notification maintenance for this loop; physical pause processing stays synchronous."""
+    closed = True
+    with _vision_stop() as stop:
+        try:
+            dispatcher.start_startup_test([printer], "vision")
+            while not stop.is_set():
+                rep = cycle.cycle()
+                if reviewer is not None:
+                    reviewer.observe(
+                        rep.events,
+                        state=rep.state,
+                        filename=rep.file,
+                        clear_at=getattr(monitor, "review_clear_at", None),
+                        clear_sha256=getattr(monitor, "review_clear_sha256", None),
+                        observed_job_id=getattr(monitor, "observed_job_id", None),
+                        replay_dir=getattr(monitor, "replay_dir", None),
+                        clear_material_verified=getattr(
+                            monitor, "review_clear_material_verified", False
+                        ),
+                    )
+                    for segment in reviewer.resolved_segments():
+                        monitor.resolve_early_review(segment)
+                if verbose:
+                    _print_verbose(rep, monitor, printer)
+                stop.wait(rep.next_delay_s)
+        finally:
+            review_closed = reviewer is None or reviewer.close()
+            closed = dispatcher.close() is not False and review_closed
+            if not closed:
+                print(
+                    f"vision: {printer}: shutdown incomplete; owned review or notification work is still running",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    return 0 if closed else 1
+
+
 def run_live(args: argparse.Namespace) -> int:
-    from cli.paths import cache_dir
     from printer_ops import make_adapter
     from printer_ops.devices import get_device
     from printer_ops.vision import ContextTap, KlippyLogTap, VisionMonitor
@@ -847,8 +913,13 @@ def run_live(args: argparse.Namespace) -> int:
     )
     cfg = _vision_cfg(device)
     cam = _calibration(device, args)
+    from cli.paths import data_dir
+    from printer_ops.vision_evidence import pipeline_metadata
+
     evidence = (
-        Path(args.evidence) if args.evidence else cache_dir() / "vision" / "evidence"
+        Path(args.evidence).expanduser()
+        if args.evidence
+        else data_dir() / "vision" / "evidence"
     )
     scorer = build_scorer(
         cfg,
@@ -865,7 +936,7 @@ def run_live(args: argparse.Namespace) -> int:
     # the print position (Z) feeds the camera masks and the quality tier's plate region
     context_tap = (
         ContextTap(device.host, device.port)
-        if scorer.geometry or scorer.quality
+        if scorer.geometry or scorer.quality or not args.once
         else None
     )
     monitor = VisionMonitor(
@@ -873,6 +944,7 @@ def run_live(args: argparse.Namespace) -> int:
         scorer,
         annotate=annotate,
         evidence_dir=evidence,
+        evidence_pipeline=pipeline_metadata(scorer, cfg, cam),
         limits=monitor_limits(cfg),
     )
     status = (
@@ -901,24 +973,28 @@ def run_live(args: argparse.Namespace) -> int:
         status=status,
         dispatcher=dispatcher,
         force_frame=args.once,
+        bind_native_job=not args.once,
         **once_quiet,
         after_keepalive=lambda: time.sleep(
             WAKE_S
         ),  # a sleeping monitor writes its first fresh frame within ~4 s
     )
-    while True:
+    if args.once:
         rep = cycle.cycle()
-        if args.once:
-            print(
-                json.dumps(
-                    _once_report(args, scorer, monitor, rep, device.name),
-                    ensure_ascii=False,
-                )
+        print(
+            json.dumps(
+                _once_report(args, scorer, monitor, rep, device.name),
+                ensure_ascii=False,
             )
-            return 0
-        if args.verbose:
-            _print_verbose(rep, monitor, device.name)
-        time.sleep(rep.next_delay_s)
+        )
+        return 0
+    from printer_ops.vision_review import build_reviewer
+
+    reviewer = build_reviewer(device, dispatcher, cfg=cfg, dry_run=args.dry_run)
+    cycle.review_status = reviewer.status if reviewer is not None else None
+    return _run_live_cycles(
+        cycle, dispatcher, monitor, device.name, verbose=args.verbose, reviewer=reviewer
+    )
 
 
 def _frame_score_errors() -> tuple[type[Exception], ...]:
@@ -1132,13 +1208,13 @@ def _record_frame(
     return objects
 
 
-def load_replay(path: Path) -> dict[str, tuple[PrintContext, float]]:
+def load_replay(path: Path) -> dict[str, tuple[PrintContext | None, float]]:
     """frame name -> (PrintContext, frame time) from a `vision record` folder's meta.jsonl;
     empty when the source is not such a folder."""
     meta = path / "meta.jsonl" if path.is_dir() else None
     if meta is None or not meta.is_file():
         return {}
-    out: dict[str, tuple[PrintContext, float]] = {}
+    out: dict[str, tuple[PrintContext | None, float]] = {}
     objects: tuple[tuple[tuple[float, float], ...], ...] = ()
     for line in meta.read_text().splitlines():
         try:
@@ -1147,16 +1223,21 @@ def load_replay(path: Path) -> dict[str, tuple[PrintContext, float]]:
                 objects = _footprints(row["objects"])
             if "frame" not in row:
                 continue
-            ctx = PrintContext(
-                row.get("file"),
-                float(row["z"]),
-                float(row["x"]),
-                float(row["y"]),
-                objects,
+            ctx = (
+                PrintContext(
+                    row.get("file"),
+                    float(row["z"]),
+                    float(row["x"]),
+                    float(row["y"]),
+                    objects,
+                )
+                if row.get("context_available", True)
+                else None
             )
+            timestamp = float(row["t"])
         except (ValueError, KeyError, TypeError):
             continue  # an error row or a torn last line
-        out[row["frame"]] = (ctx, float(row["t"]))
+        out[row["frame"]] = (ctx, timestamp)
     return out
 
 
@@ -1186,7 +1267,14 @@ def iter_frames(path: Path, every: int = 1) -> Any:
 def _iter_dir_frames(path: Path, every: int) -> Any:
     import cv2
 
-    files = sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_EXT)
+    from printer_ops.vision_evidence import replay_paths
+
+    indexed = replay_paths(path)
+    files = (
+        indexed
+        if indexed is not None
+        else sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_EXT)
+    )
     for i, p in enumerate(files):
         if i % every == 0:
             img = cv2.imread(str(p))
@@ -1481,7 +1569,7 @@ def run_eval(args: argparse.Namespace) -> int:
         every=args.every,
         params=TrackerParams(warmup=args.warmup),
         lead_in=args.lead_in,
-        prepare=prepare if cam is not None else None,  # replay times + print position
+        prepare=prepare,  # replay times + print position
         new_print=scorer.reset_print,
     )
     # --every N keeps one frame in N, so each scored frame stands for N capture intervals
@@ -1557,6 +1645,14 @@ def main(argv: list[str]) -> int:
             "guard", help="explicit one-job automatic PAUSE; local evidence only"
         )
     )
+    from printer_ops.vision_review_cli import add_arguments as add_review_arguments
+
+    add_review_arguments(
+        sub.add_parser(
+            "review",
+            help="historical-only OMP review of saved images; no printer control",
+        )
+    )
     live = sub.add_parser("run")
     live.add_argument("printer")
     live.add_argument("--interval", type=float, default=10.0)
@@ -1624,6 +1720,10 @@ def main(argv: list[str]) -> int:
         )
     )
     args = ap.parse_args(argv)
+    if args.cmd == "review":
+        from printer_ops.vision_review_cli import run as run_review
+
+        return run_review(argv[1:])
     if args.cmd == "guard":
         return run_guard(args)
     if args.cmd == "fetch-model":
