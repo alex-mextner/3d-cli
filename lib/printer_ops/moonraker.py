@@ -371,6 +371,21 @@ class MoonrakerAdapter(Adapter):
     def status(self) -> PrinterStatus:
         return parse_status(self.query(_QUERY))
 
+    def filament_status(self) -> dict[str, Any]:
+        """Discover configured physical sensors and read their current states (read-only)."""
+        from printer_ops.filament_sensors import SENSOR_PREFIXES, sensor_settings
+
+        config = self.query("configfile")
+        if not any(name.startswith(SENSOR_PREFIXES) for name in sensor_settings(config)):
+            return config
+        listed = self._get("/printer/objects/list")
+        objects = listed.get("objects") if isinstance(listed, dict) else None
+        if not isinstance(objects, list) or not all(isinstance(name, str) for name in objects):
+            raise self._comm_error("objects/list", "no valid object names in reply")
+        names = [name for name in objects if name.startswith(SENSOR_PREFIXES)]
+        fields = "&".join(quote(name, safe="") for name in ["toolhead", "print_stats", *names])
+        return {**self.query(fields), **config}
+
     def _parsed(self, path: str, parse: Callable[[Any], _T]) -> _T:
         try:
             return parse(self._get(path))

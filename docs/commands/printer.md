@@ -58,7 +58,7 @@ Epic: [#90](https://github.com/alex-mextner/3d-cli/issues/90).
 | `cancel NAME --yes` | Cancel the running or paused job. |
 | `evidence NAME --out DIR` | After EVERY print (done, cancelled, failed): save the Moonraker history job and the klippy.log lines around its pauses and errors as `DIR/<date>-<outcome>.md` + `.json`, with the layer of each stop when `--gcode` is given; GET only. See [printer-evidence.md](printer-evidence.md). |
 | `guard NAME --job-id ID --yes` | Authorize one automatic native PAUSE of this exact live Moonraker job on confirmed camera failure; [policy and readiness](printer-vision.md#one-job-automatic-pause). |
-| `watch NAME...` | Stay subscribed (read-only) and report anomalies as events — see [Watching printers](#watching-printers). |
+| `watch NAME...` | Subscribe to state, report anomalies, and apply the configured native pause policy — see [Watching printers](#watching-printers). |
 | `supervise status\|install\|uninstall\|quiet` | The ON-DEMAND supervision: one systemd timer per owned printer (no process between its 30 s checks) from the fleet registry whose one-shot check starts the watch and vision systemd user units only while a print runs, running without a login, waiting for a switched-off printer, catching every print start; `status` FAILs when a printing/answering printer is unsupervised — see [Always-on supervision](#always-on-supervision). |
 | `ondemand NAME [--once]` | The check the supervisor timer runs every 30 s (a one-shot, ~20 ms, no process in between): one small request to the printer, starts `3d-printer-watch@NAME` and `3d-printer-vision@NAME` while a print runs and stops them completely a grace period after it; `--once` shows what it sees — see [On-demand supervision](#on-demand-supervision-747). |
 | `vision NAME` | Watch the camera for failed prints (spaghetti, stale/dark camera, the U1's own NPU verdicts) — see [Camera failure detection](#camera-failure-detection). |
@@ -596,10 +596,14 @@ Sinks — several at once:
   sink in the heartbeat file (`vision` has no heartbeat: the log line is its only surface); the watcher
   keeps running, its other sinks may still reach someone, and the next start tries again at once. A state
   directory the service cannot write only turns the once-an-hour throttle off. Not sent with `--dry-run`.
-- pause — before that message, a high-confidence critical finding pauses the print itself when
+- pause — before any observer or notification delivery, a high-confidence critical finding pauses the print itself when
   `watch.pause_without_agent` is `critical-only` (default for own, `access: full` printers with a
   camera): [Pause without an agent](printer-vision.md#pause-without-an-agent). The stream itself
-  stays read-only; the pause goes through the adapter, once per job, never resume or cancel.
+  stays read-only; the pause goes through the adapter and never resumes or cancels. An explicit
+  `critical-only` policy works with both `tg_fallback: false` and `agent_fallback: false`.
+  Legacy quiet installs remain off until explicitly enabled. Native outcomes remain in the local
+  journal even without notification sinks. Verified filament presence is checked again against
+  the current job and active path before pausing; inventory and RFID are not physical evidence.
 - `--dry-run` — exec/steer/subscriptions/agent/tg print what they would send to stderr instead.
   Refused in a service (stderr is the journal): a service never holds alerts.
 
@@ -612,6 +616,28 @@ message per incident and a cooldown per printer (above).
 Other options: `--all`, `--stall-min N` (15), `--heat-timeout-min N` (10), `--milestones 50,90`,
 `--heartbeat FILE`, `--duration S` (stop after S seconds).
 
+### Physical filament protection
+
+Moonraker watches configured filament switches and their enabled state. Initial absence,
+absence carried from idle into printing, and a switch to an empty active head are actionable
+without a new true-to-false edge. Presence sensors are selected by their configured extruder;
+preflight uses the G-code's used tools, while a running job uses `toolhead.extruder`. Unused
+U1 heads, RFID and feed-inlet metadata are not required paths. Ordinary encoder-motion
+sensors cannot prove static filament presence; their later motion-stop edge remains an alert.
+The U1 analog presence variant is recognized from its actual `analog_range` configuration.
+
+Disabled or unreadable presence sensors are explicit unverified warnings while watching
+and FAILs before starting. A confirmed physical absence is rechecked against live sensors,
+the active tool, filename and native job history before any native pause. Fresh alarms are
+limited to one per sensor per 30 seconds while absence persists, allowing retry after a
+known-unsent read failure. An actual or unknown pause send is never blindly repeated.
+
+Physical filament claims are separate from the existing per-job camera guard. A later runout
+can create a new durable sensor episode only after a verified pause, fresh verified filament
+presence, and subsequent absence while the same native job is printing again. Old claims
+remain; concurrent watchers share the same exclusive claim. Restarting a watcher does not
+erase the prior attempt. Failed or unverified sends do not rearm automatically.
+
 Per-printer settings can live in `printer-devices.yaml`; flags add to / override them:
 
 ```yaml
@@ -621,7 +647,7 @@ u1:
   watch:
     steer: 01a12cd6          # or a list; also `exec: CMD` / a list
     tg_fallback: true        # emergency (the default; false = nobody is told when no agent can judge)
-    agent_ack_seconds: 90    # the temporary agent must show up in omp-live within this (one silent restart), else tg (+ pause)
+    agent_ack_seconds: 90    # the temporary agent must show up in omp-live within this (one silent restart), else tg
     message_cooldown_minutes: 10   # per printer: same-or-lower severity alerts after a tg message are folded into one line
     pause_without_agent: critical-only   # or off; default critical-only for own/full/camera printers
     min_severity: info
@@ -765,7 +791,7 @@ systemctl --user list-timers '3d-printer-ondemand@*'
 |---|---|---|---|
 | `3d-printer-watch@NAME` (systemd user unit, on demand) | websocket to the printer (Moonraker, creality-stock ws:9999): errors, pauses, progress, `print_started`; waits for a printer that is off (retries every ≤ 30 s, silent) | the printer's own API | Home Assistant, an omp session, a login |
 | `3d-printer-vision@NAME` (only with a camera, on demand) | polls the printer's state, fetches camera frames only while it prints, resets the per-print baselines at every print start, finds spaghetti / a detached part | the printer's own camera URL (`watch.vision.camera`) | Home Assistant, go2rtc, an omp session |
-| the alert chain, inside both workers | live omp subscriber → temporary omp agent → `tg` → autonomous pause (`watch.pause_without_agent`: once per job, only PAUSE, never resume or cancel) | `tg`; `tmux`+`omp` for the agent | Home Assistant |
+| the alert chain, inside both workers | qualified native pause first; then live omp subscriber → temporary omp agent → `tg`; explicit pause policy works without Telegram | `tg` for notifications; `tmux`+`omp` for the agent | Home Assistant |
 | `loginctl enable-linger` | the supervisor timer starts at boot and survives logout | — | — |
 
 The units are generated from `fleet/printers.yaml`: every printer with `owner: own`, `access: full` and an adapter with
@@ -1171,8 +1197,8 @@ unreadable printer, plate missing). Examples: `3d printer bed check u1 --assume-
 
 Why: on 2026-11-04 a part came off the plate during a print and nobody noticed, the printer went on
 extruding into thin air. `3d printer watch NAME --job --yes` guards **one** running print and stops
-it when it is lost. It is not the always-on [`3d printer watch`](#watching-printers) (read-only,
-alerts an agent): this one *acts*, so it needs `--yes` — you authorise a pause/cancel of this job.
+it when it is lost. The always-on [`3d printer watch`](#watching-printers) follows its configured
+pause policy; this separate job watch needs `--yes` to authorise pause/cancel of this job.
 
 ```
 3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gcode FILE.gcode] [--out DIR]
@@ -1347,7 +1373,9 @@ working files (baseline, footprint) live in `~/.local/state/3d-cli/jobwatch/NAME
    The file name on the printer carries the content hash, so a re-sliced local file never
    matches a stale upload; a missing file or a size difference refuses the start. Where the
    firmware can return the file (Moonraker), `start` reads it back and compares the SHA-256;
-   different bytes refuse the start. The state is read again right before the start request.
+   different bytes refuse the start. State and physical filament presence for the G-code's
+   required paths are read again right before the start request. Known absence, disabled or
+   unreadable presence sensors refuse that request; unused heads and RFID metadata do not.
 4. `start` runs `3d print-preflight` — every G-code gate: the move-bounds check against the
    printer's axis limits and the macro check ([`3d gcode-bounds`](gcode-bounds.md)), the
    overhang check ([`3d gcode-overhangs`](gcode-overhangs.md)), the slicer-warnings record

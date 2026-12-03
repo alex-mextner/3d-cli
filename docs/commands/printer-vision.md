@@ -271,9 +271,9 @@ Labels of the U1's own detector (unisrv `camera.detect_capture`), from Snapmaker
 
 ## Pause without an agent
 
-Alert delivery (`printer watch`, `printer vision`) tries live subscribed sessions, then the
-temporary agent. When both failed, or the agent did not acknowledge within its window (default
-90 s), the watcher itself pauses the print for a small set of findings and tells you over `tg`.
+Configured native protection (`printer watch`, `printer vision`) runs before notification
+filters and delivery. A verified critical finding can pause the current print independently of
+subscriber, temporary-agent or Telegram availability. Alert delivery then follows its normal routes.
 It only calls the adapter's native pause, never cancel, resume, G-code or start.
 
 It fires only for one of these events (a single table, `QUALIFYING` in
@@ -283,17 +283,24 @@ It fires only for one of these events (a single table, `QUALIFYING` in
 |---|---|
 | `vision_spaghetti` | severity critical; the CLIP verifier ran (`q` is a number) and `q >= 0.3 * p`; at least one box verified >= 0.5 (the evidence bar of `printer guard`) |
 | `vision_part_detached` | severity critical and not `confidence: low` |
+| `filament` | severity critical; enabled physical presence sensor reports absent on the active path; fresh adapter state confirms the same printing file and relevant sensor |
 
 Warnings, infos and every other kind (`printer_noodle_verdict`, camera, state, exception,
-filament events) never pause. At the moment of the pause the watcher re-reads the printer: it
+encoder motion events) never pause. At the moment of the pause the watcher re-reads the printer: it
 must be `printing`, the newest history record must be the `in_progress` job of the current file,
 and the alert must not predate that job's start; otherwise it does nothing and says why.
 
-Once per job: an exclusive claim `~/.local/state/3d-cli/guard/NAME-JOBID.json` (XDG paths apply)
+Vision is once per job: an exclusive claim `~/.local/state/3d-cli/guard/NAME-JOBID.json` (XDG paths apply)
 is created before the request. It is the same file `printer guard` uses, so whichever of the two
 tried first wins and the other skips; the claim stays whatever the outcome and nothing is retried.
 The result is `paused`, `pause_unverified` (accepted, but not `paused` after 8 s) or `failed`
 (both critical), and one `print.pause` line goes to the settings journal.
+
+Physical filament uses separate per-sensor episode claims. A new episode requires a verified
+paused outcome, then fresh physical presence on the same native job, then a newer absence while
+printing. Old claims stay; failed or unknown sends never rearm. A known-unsent read failure can
+retry on the detector's next fresh absence alarm (at most once per 30 s). Notification dedup and
+severity filters do not suppress these safety checks or recovery observations.
 
 Policy, per printer: `watch.pause_without_agent: critical-only|off` in `printer-devices.yaml`.
 Unset means `critical-only` only for a printer that is in the fleet registry with
@@ -310,10 +317,10 @@ or cancels by itself. The pause itself is never limited; only the messages are
 (`watch.message_cooldown_minutes`, default 10: later alerts of the same or lower severity fold
 into one `+N more` line).
 
-The pause is the step before the emergency `tg` message, so it needs `watch.tg_fallback` (on by
-default): with `tg_fallback: false` the default policy is `off` and an explicit `critical-only` is
-refused (a pause nobody is told about). The acknowledgement window is `watch.agent_ack_seconds`
-(default 90). Every outcome is counted (`auto_pause_*` in `3d printer agent list`) and recorded as
+An explicit `critical-only` works with `tg_fallback: false` and `agent_fallback: false`.
+Existing quiet installations without an explicit policy retain the `off` default. The agent
+acknowledgement window (`watch.agent_ack_seconds`, default 90) affects delivery only.
+Every outcome is counted (`auto_pause_*` in `3d printer agent list`) and recorded locally as
 an `auto_pause` event in `printer-agents/NAME/events.jsonl` and the journal.
 
 ## How it decides

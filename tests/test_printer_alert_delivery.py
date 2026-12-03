@@ -44,6 +44,8 @@ from test_printer_subscribe import OTHER, Fake, agents, noodle
 @pytest.fixture()
 def xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for var, sub in (
+        ("HOME", "home"),
+        ("XDG_RUNTIME_DIR", "runtime"),
         ("XDG_CONFIG_HOME", "config"),
         ("XDG_STATE_HOME", "state"),
         ("XDG_CACHE_HOME", "cache"),
@@ -770,12 +772,13 @@ def test_the_dispatcher_records_the_pause_as_an_event_and_wires_the_policy(
     tg_on, tg_off = on.routes["tg"].sink, off.routes["tg"].sink
     assert isinstance(tg_on, TgSink) and isinstance(tg_off, TgSink)
     assert (
-        isinstance(tg_on.pausers.get("u1"), auto_pause.AutoPauser)
-        and "u1" not in tg_off.pausers
+        isinstance(on.pausers.get("u1"), auto_pause.AutoPauser)
+        and "u1" not in off.pausers
     )
     assert (
         tg_on.ledger is not None
         and tg_on.on_pause is not None
+        and isinstance(tg_on.pausers.get("u1"), auto_pause.AutoPauser)
         and tg_on.cooldowns == {"u1": 120.0}
     )
     agent = on.routes["printer-agent"].sink
@@ -784,7 +787,7 @@ def test_the_dispatcher_records_the_pause_as_an_event_and_wires_the_policy(
         and agent.agents is not None
         and agent.agents.ready_timeout_s == 33.0
     )
-    # no tg route (tg_fallback false) -> no pauser can exist
+    # Explicit native safety is independent of notification sinks.
     quiet = Dispatcher()
     quiet.add_settings(
         "u1",
@@ -792,20 +795,26 @@ def test_the_dispatcher_records_the_pause_as_an_event_and_wires_the_policy(
             **base,
             "sinks": {**base["sinks"], "tg_fallback": False},
             "pause_policy": "critical-only",
+            "agent_fallback": False,
         },
     )
     assert "tg" not in quiet.routes
+    assert isinstance(quiet.pausers["u1"], auto_pause.AutoPauser)
     # the recorded event lands in events.jsonl for the next agent and on stderr for the journal
-    result = auto_pause.PauseResult(
-        "u1", "paused", "pretend", "00006D", "a.gcode", noodle(sev=CRITICAL), None
-    )
-    assert tg_on.on_pause is not None
-    tg_on.on_pause(result)
+    physical = Event("u1", "filament", CRITICAL, "filament absent", {})
+    result = auto_pause.PauseResult("u1", "paused", "pretend", "00006D", "a.gcode", physical, None)
+
+    class RecordedPause:
+        def pause(self, events: list[Event]) -> auto_pause.PauseResult:
+            return result
+
+    quiet.pausers["u1"] = RecordedPause()
+    quiet.process([physical])
     line = json.loads((agent_dir("u1") / "events.jsonl").read_text().splitlines()[-1])
     assert line["kind"] == "auto_pause" and line["data"]["outcome"] == "paused"
 
 
-def test_settings_refuse_a_pause_nobody_would_be_told_about(
+def test_settings_keep_legacy_quiet_default_but_allow_explicit_native_policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from printer_ops import devices
@@ -828,8 +837,7 @@ def test_settings_refuse_a_pause_nobody_would_be_told_about(
         tmp_path,
         watch={"tg_fallback": False, "pause_without_agent": "critical-only"},
     )
-    with pytest.raises(Exception, match="a pause nobody is told about"):
-        watch_run.settings_for(explicit, {})
+    assert watch_run.settings_for(explicit, {})["pause_policy"] == "critical-only"
     on = devices.Device(
         "u1", "moonraker", "h", 7125, None, tmp_path, watch={"agent_ack_seconds": 45}
     )

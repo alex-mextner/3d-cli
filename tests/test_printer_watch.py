@@ -404,7 +404,7 @@ def test_subscription_covers_sensors_heaters_and_skips_macros() -> None:
     assert sub["extruder3"] == ["temperature", "target"]
     assert "extruder_offset_calibration" not in sub
     assert sub["filament_motion_sensor e2_filament"] == ["filament_detected", "enabled"]
-    assert sub["toolhead"] == ["homed_axes"]
+    assert sub["toolhead"] == ["homed_axes", "extruder"]
     assert "exception" in (sub["print_stats"] or [])
     assert not any(k.startswith("gcode_macro") for k in sub)
 

@@ -222,7 +222,7 @@ def test_old_events_do_not_qualify_and_newest_wins() -> None:
 
 
 def test_qualifying_kinds_are_one_table() -> None:
-    assert sorted(auto_pause.QUALIFYING) == ["vision_part_detached", "vision_spaghetti"]
+    assert sorted(auto_pause.QUALIFYING) == ["filament", "vision_part_detached", "vision_spaghetti"]
 
 
 # -- the pause ---------------------------------------------------------------------------------

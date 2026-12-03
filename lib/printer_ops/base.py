@@ -208,6 +208,10 @@ class Adapter:
             return self.configured_limits, "printer-devices.yaml"
         return None, f"no axis_limits for {self.name} in printer-devices.yaml"
 
+    def filament_status(self) -> dict[str, Any] | None:
+        """Read physical sensor/config fields, or None when the adapter has no such API."""
+        return None
+
     def status(self) -> PrinterStatus:
         raise self._unsupported("status")
 
