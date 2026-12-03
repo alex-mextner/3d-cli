@@ -72,6 +72,7 @@ class VisionStatus:
         supervising: bool = False,
         job: dict[str, Any] | None = None,
         interval_s: float | None = None,
+        evidence_error: str | None = None,
     ) -> dict[str, Any]:
         """Record one cycle and write the file; `score` is the frame's FrameScore (None: no frame).
 
@@ -114,6 +115,7 @@ class VisionStatus:
             },
             "last_event": self.last_event,
             "camera_error": camera_error,
+            "evidence_error": evidence_error,
             "last_poll_ok": _epoch(last_poll_ok),
             "unreachable_since": _epoch(unreachable_since),
             "reachable": bool(reachable),

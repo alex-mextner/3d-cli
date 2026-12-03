@@ -1,10 +1,9 @@
 """Tests for scripts/install-dev-hooks.sh — the repo-dev pre-commit gate installer.
 
-The installer logic lives in bash (dispatcher-block splicing, idempotent re-install,
-.bak preservation, --git-common-dir resolution for linked worktrees, exec-bit repair),
-so these tests drive the REAL script against a throwaway git repo via subprocess rather
-than mocking it away — mocking the shell would exercise none of the regression-prone
-logic the issue (#17) asks to cover.
+The short Bash entry point delegates installation to Python. These tests drive
+the real entry point against a throwaway Git repo, covering dispatcher splicing,
+idempotent re-install, backup preservation, the shared worktree hook directory
+and executable-bit repair without replacing those operations with mocks.
 
 SAFETY (critical): a git-hook installer that inherits the host's `core.hooksPath` /
 `GIT_CONFIG_GLOBAL` can read or clobber the developer's real global hook
@@ -25,7 +24,6 @@ from pathlib import Path
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_INSTALLER = _REPO_ROOT / "scripts" / "install-dev-hooks.sh"
 _TRACKED_HOOK = _REPO_ROOT / "scripts" / "hooks" / "pre-commit"
 
 # The dispatcher block exactly as the global composer (agent-tools
@@ -104,12 +102,21 @@ def _run_git(repo: Path, env: dict[str, str], *args: str) -> subprocess.Complete
     )
 
 
-def _make_repo(root: Path) -> tuple[Path, dict[str, str]]:
-    """Create an isolated temp git repo with the installer + tracked hook copied in.
+def _copy_hook_sources(repo: Path) -> None:
+    for relative in (
+        "scripts/install-dev-hooks.sh", "scripts/install_dev_hooks.py",
+        "scripts/hooks/pre-commit", "scripts/hooks/pre_commit.py",
+    ):
+        destination = repo / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_REPO_ROOT / relative, destination)
 
-    Returns (repo_path, git_env). The repo gets its own config and a copy of
-    scripts/install-dev-hooks.sh + scripts/hooks/pre-commit so the script under test runs
-    against a real `git rev-parse` without depending on the host checkout's layout.
+
+def _make_repo(root: Path) -> tuple[Path, dict[str, str]]:
+    """Create an isolated Git repo with the actual installer, hook and helpers.
+
+    Returns (repo_path, git_env). Each subprocess uses the copied source and
+    real Git discovery without depending on the host checkout or hook config.
     """
     home = root / "home"
     home.mkdir()
@@ -126,9 +133,7 @@ def _make_repo(root: Path) -> tuple[Path, dict[str, str]]:
         cwd=repo, env=env, capture_output=True, text=True, check=False,
     )
 
-    (repo / "scripts" / "hooks").mkdir(parents=True)
-    shutil.copy2(_INSTALLER, repo / "scripts" / "install-dev-hooks.sh")
-    shutil.copy2(_TRACKED_HOOK, repo / "scripts" / "hooks" / "pre-commit")
+    _copy_hook_sources(repo)
     return repo, env
 
 
@@ -244,9 +249,7 @@ def test_installer_aborts_outside_a_git_repo(tmp_path: Path) -> None:
     home.mkdir()
     env = _git_env(home)
     not_a_repo = tmp_path / "loose"
-    (not_a_repo / "scripts" / "hooks").mkdir(parents=True)
-    shutil.copy2(_INSTALLER, not_a_repo / "scripts" / "install-dev-hooks.sh")
-    shutil.copy2(_TRACKED_HOOK, not_a_repo / "scripts" / "hooks" / "pre-commit")
+    _copy_hook_sources(not_a_repo)
 
     res = _install(not_a_repo, env)
     assert res.returncode != 0
@@ -313,7 +316,8 @@ def test_dispatcher_block_is_preserved_on_splice(repo_env: tuple[Path, dict[str,
     assert "global-git-hooks-dispatcher" in out  # dispatcher prefix preserved
     assert out.count("global-git-hooks-dispatcher") == 1  # preserved once, not duplicated
     assert "|| exit $?" in out
-    assert "dev run --repo-only test" in out  # body replaced by the current tracked gate
+    assert "pre_commit.py" in out  # body delegates to the installed, current Python gate
+    assert (hooks_dir / "pre_commit.py").is_file()
     assert "old gate" not in out  # the stale body is gone
     # Expected layout: shebang from the tracked source, then the dispatcher block, then
     # the tracked body.
@@ -442,10 +446,8 @@ def test_linked_worktree_installs_into_common_hooks_dir(repo_env: tuple[Path, di
 
     linked = repo.parent / "linked-wt"
     _run_git(repo, env, "worktree", "add", "-q", str(linked), "-b", "wt-branch")
-    # Copy the installer + tracked hook into the linked worktree's tree.
-    (linked / "scripts" / "hooks").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(_INSTALLER, linked / "scripts" / "install-dev-hooks.sh")
-    shutil.copy2(_TRACKED_HOOK, linked / "scripts" / "hooks" / "pre-commit")
+    # Copy the installer, tracked hook and Python helpers into the linked worktree.
+    _copy_hook_sources(linked)
 
     res = _install(linked, env, cwd=linked)
     assert res.returncode == 0, res.stderr
@@ -632,8 +634,8 @@ def test_installed_hook_runs_dev_run_test_when_present(repo_env: tuple[Path, dic
     marker = runner / "ran"
     run_log = runner / "dev.log"
     _install_fake_dev(runner, env, marker=marker, run_log=run_log)
-    # Stage a change so the run mirrors a real `git commit` (the hook fires with an index
-    # populated), even though this hook gates on `dev run test`, not on staged content.
+    # Populate an index as in a real commit. This older branch has no CI client,
+    # so the shared hook invokes its existing dev gate without new arguments.
     (runner / "file.txt").write_text("change\n")
     _run_git(runner, env, "add", "file.txt")
 
@@ -642,10 +644,10 @@ def test_installed_hook_runs_dev_run_test_when_present(repo_env: tuple[Path, dic
     )
     assert res.returncode == 0, res.stderr
     assert marker.exists(), "the installed hook must invoke dev (the dev gate)"
-    assert run_log.read_text().splitlines() == ["run --repo-only test"]
+    assert run_log.read_text().splitlines() == ["has-script --repo-only test", "run --repo-only test"]
 
 
-def test_installed_hook_falls_back_when_dev_runner_cannot_execute(
+def test_installed_hook_falls_back_when_dev_cannot_resolve_script(
     repo_env: tuple[Path, dict[str, str]],
 ) -> None:
     repo, env = repo_env
@@ -655,7 +657,9 @@ def test_installed_hook_falls_back_when_dev_runner_cannot_execute(
     runner = repo.parent / "dev-127"
     runner.mkdir()
     _run_git(runner, env, "init", "-q", "--template=")
-    _install_fake_dev(runner, env, exit_code=2, stderr="DEV-UNUSABLE")
+    dev_log = runner / "dev.log"
+    _install_fake_dev(runner, env, exit_code=2, run_log=dev_log)
+    env["DEV_PROBE_EXIT_CODE"] = "2"
     run_log = runner / "uv.log"
     _install_fake_rig_test_gate(runner, env, run_log=run_log, with_uv=True)
 
@@ -663,8 +667,8 @@ def test_installed_hook_falls_back_when_dev_runner_cannot_execute(
         ["bash", str(dest)], cwd=runner, env=env, capture_output=True, text=True,
     )
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "DEV-UNUSABLE" in res.stderr
-    assert "dev CLI could not execute repo-local scripts.test (exit 2); falling back" in res.stderr
+    assert dev_log.read_text().splitlines() == ["has-script --repo-only test"]
+    assert "dev CLI could not resolve repo-local scripts.test; falling back" in res.stderr
     assert "python tests/run_gate.py" in run_log.read_text(encoding="utf-8").strip()
 
 
@@ -717,7 +721,7 @@ def test_installed_hook_runs_the_fast_gate_through_dev(repo_env: tuple[Path, dic
 
     res = subprocess.run(["bash", str(dest)], cwd=runner, env=env, capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
-    assert run_log.read_text().splitlines() == ["run --repo-only test -- --fast"]
+    assert run_log.read_text().splitlines() == ["has-script --repo-only test", "run --repo-only test -- --fast"]
 
 
 def test_installed_hook_fallback_appends_fast_to_the_rig_script(repo_env: tuple[Path, dict[str, str]]) -> None:
