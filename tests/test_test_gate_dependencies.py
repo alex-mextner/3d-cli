@@ -81,15 +81,16 @@ def test_rig_test_script_accepts_appended_pytest_args(tmp_path: Path) -> None:
     script = _rig_test_script()
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    log = tmp_path / "uv-argv.txt"
-    uv = fake_bin / "uv"
-    uv.write_text(
+    log = tmp_path / "remote-argv.txt"
+    (fake_bin / "python3").symlink_to(sys.executable)
+    remote = fake_bin / "runpod-run"
+    remote.write_text(
         "#!/bin/sh\n"
         f"printf '%s\\n' \"$@\" > {shlex.quote(str(log))}\n"
         "exit 0\n",
         encoding="utf-8",
     )
-    uv.chmod(0o755)
+    remote.chmod(0o755)
 
     env = dict(os.environ)
     env["PATH"] = str(fake_bin)
@@ -102,8 +103,14 @@ def test_rig_test_script_accepts_appended_pytest_args(tmp_path: Path) -> None:
         check=False,
     )
 
+    for name in set(re.findall(r"log=(/tmp/test-runpod-[^\s]+\.log)", result.stderr)):
+        Path(name).unlink(missing_ok=True)
+
     assert result.returncode == 0, result.stdout + result.stderr
-    assert log.read_text(encoding="utf-8").splitlines()[-4:] == [
+    arguments = log.read_text(encoding="utf-8").splitlines()
+    assert "--extra" in arguments
+    assert arguments[arguments.index("--extra") + 1] == "dev"
+    assert arguments[-4:] == [
         "python",
         "tests/run_gate.py",
         "-k",

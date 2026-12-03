@@ -14,9 +14,10 @@ scripts:
   # `dev` runner and the pre-commit hook — invoke it with cwd == the tree root (command
   # substitution like `$(git rev-parse ...)` is rejected by the dev command allowlist, so a
   # relative pin is both the safe and the correct choice here).
+  # The launcher executes the full gate on actual RunPod; --fast cannot use a synced snapshot diff.
   test: >-
-    UV_PROJECT_ENVIRONMENT=.venv
-    uv run --with ruff --with pytest --with pytest-cov --with pytest-timeout --with mypy
+    python3 scripts/test_runpod.py env UV_PROJECT_ENVIRONMENT=.venv
+    uv run --extra dev --with ruff --with pytest --with pytest-cov --with pytest-timeout --with mypy
     --with fastapi --with uvicorn --with markdown --with pyyaml --with httpx --with shapely
     --with yamllint
     python tests/run_gate.py

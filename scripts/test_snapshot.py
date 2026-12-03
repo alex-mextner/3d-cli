@@ -1,0 +1,169 @@
+"""Immutable Git snapshots for CI transport; no commits, refs, or source-index writes."""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+Mode = Literal["staged", "worktree"]
+MAX_PATCH_BYTES = 8 * 1024 * 1024
+_REPO_ENV = (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_PREFIX",
+    "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_NAMESPACE", "GIT_SHALLOW_FILE",
+)
+
+
+class SnapshotError(RuntimeError):
+    """The selected source cannot be captured without ambiguity."""
+
+
+@dataclass(frozen=True)
+class SnapshotIdentity:
+    mode: Mode
+    base_sha: str
+    expected_tree: str
+    patch_sha256: str
+    patch_blob_sha: str
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    mode: Mode
+    base_sha: str
+    expected_tree: str
+    patch_sha256: str
+    patch_blob_sha: str
+    patch_bytes: bytes = field(repr=False)
+
+    @property
+    def identity(self) -> SnapshotIdentity:
+        return SnapshotIdentity(
+            self.mode, self.base_sha, self.expected_tree, self.patch_sha256, self.patch_blob_sha,
+        )
+
+
+class _Git:
+    def __init__(self, repo: Path, index: Path) -> None:
+        self.repo, self.index = repo, index
+        self.env = {key: value for key, value in os.environ.items() if key not in _REPO_ENV}
+        self.env.update(GIT_INDEX_FILE=str(index), GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+
+    @staticmethod
+    def command(*args: str) -> list[str]:
+        # A per-invocation format choice, not a change to the repository's configuration.
+        return ["git", "-c", "core.splitIndex=false", "--literal-pathspecs", *args]
+
+    def run(self, *args: str, data: bytes | None = None) -> bytes:
+        try:
+            result = subprocess.run(
+                self.command(*args), cwd=self.repo, env=self.env, input=data,
+                capture_output=True, timeout=30, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SnapshotError(f"Git snapshot operation failed: {type(exc).__name__}") from exc
+        if self.index.exists():
+            self.index.chmod(0o600)
+        if result.returncode:
+            detail = result.stderr[:600].decode("utf-8", errors="replace").strip()
+            raise SnapshotError(f"Git {args[0]} failed ({result.returncode}): {detail}")
+        return result.stdout
+
+    def text(self, *args: str) -> str:
+        return self.run(*args).decode("utf-8").strip()
+
+
+def _copy_index(git: _Git, mode: Mode) -> None:
+    directory = Path(git.text("rev-parse", "--absolute-git-dir"))
+    selected = os.environ.get("GIT_INDEX_FILE") if mode == "staged" else None
+    original = Path(selected) if selected else directory / "index"
+    if not original.is_absolute():
+        original = git.repo / original
+    try:
+        descriptor = os.open(git.index, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as output, original.open("rb") as source:
+            shutil.copyfileobj(source, output)
+    except OSError as exc:
+        raise SnapshotError(f"Cannot copy the source index: {exc.strerror}") from exc
+    # The copied split index still resolves sharedindex.* in the source Git directory.
+    # Materialize it privately before any later update; never change core.splitIndex.
+    git.run("update-index", "--no-split-index")
+    if git.run("ls-files", "--unmerged", "-z"):
+        raise SnapshotError("The source index has unmerged entries; resolve them before CI.")
+
+
+def _binary_patch(git: _Git, base: str, maximum: int) -> bytes:
+    command = git.command(
+        "diff", "--cached", "--binary", "--full-index", "--no-ext-diff",
+        "--no-textconv", "--no-renames", base, "--",
+    )
+    with tempfile.TemporaryFile(dir=git.index.parent) as errors:
+        try:
+            with subprocess.Popen(
+                command, cwd=git.repo, env=git.env, stdout=subprocess.PIPE, stderr=errors,
+            ) as process:
+                assert process.stdout is not None
+                patch = process.stdout.read(maximum + 1)
+                if len(patch) > maximum:
+                    process.kill()
+                    process.wait()
+                    raise SnapshotError(f"Binary patch exceeds the {maximum}-byte limit.")
+                code = process.wait(timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SnapshotError(f"Git binary diff failed: {type(exc).__name__}") from exc
+        if code:
+            errors.seek(0)
+            detail = errors.read(600).decode("utf-8", errors="replace").strip()
+            raise SnapshotError(f"Git binary diff failed ({code}): {detail}")
+    return patch
+
+
+def _capture(git: _Git, mode: Mode, maximum: int) -> Snapshot:
+    base = git.text("rev-parse", "--verify", "HEAD^{commit}")
+    _copy_index(git, mode)
+    if mode == "worktree":
+        git.run("read-tree", base)
+        git.run("add", "--all")
+    tree = git.text("write-tree")
+    patch = _binary_patch(git, base, maximum)
+    if git.text("rev-parse", "--verify", "HEAD^{commit}") != base:
+        raise SnapshotError("HEAD changed while the snapshot was captured; retry explicitly.")
+    blob = git.run("hash-object", "--stdin", data=patch).decode("ascii").strip()
+    return Snapshot(mode, base, tree, hashlib.sha256(patch).hexdigest(), blob, patch)
+
+
+def capture_snapshot(
+    repo: Path, *, mode: Mode = "worktree", scratch_dir: Path,
+    max_patch_bytes: int = MAX_PATCH_BYTES,
+) -> Snapshot:
+    """Capture exactly the chosen mode without publishing or approving anything.
+
+    Worktree mode includes nonignored untracked files and unstaged changes. Staged
+    mode copies Git's selected index, including an explicit hook GIT_INDEX_FILE.
+    All Git operations receive a private index; the source index is only read.
+    """
+    if mode not in ("staged", "worktree"):
+        raise SnapshotError(f"Unknown snapshot mode: {mode}")
+    if max_patch_bytes < 1:
+        raise SnapshotError("The binary patch size limit must be positive.")
+    repo, scratch_dir = repo.resolve(), scratch_dir.resolve()
+    if scratch_dir.is_relative_to(repo):
+        raise SnapshotError("Snapshot scratch must be outside the source working tree.")
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="3d-ci-snapshot-", dir=scratch_dir) as temporary:
+        return _capture(_Git(repo, Path(temporary) / "index"), mode, max_patch_bytes)
+
+
+def current_identity(
+    repo: Path, *, mode: Mode = "worktree", scratch_dir: Path,
+    max_patch_bytes: int = MAX_PATCH_BYTES,
+) -> SnapshotIdentity:
+    """Re-evaluate the same source mode before accepting a bound CI result."""
+    return capture_snapshot(
+        repo, mode=mode, scratch_dir=scratch_dir, max_patch_bytes=max_patch_bytes,
+    ).identity
