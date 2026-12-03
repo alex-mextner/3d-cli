@@ -46,7 +46,7 @@ CMD = "printer watch --job"
 def query_string(objects: list[str]) -> str:
     """`printer.objects.list` -> the GET query of everything the always-on watch subscribes to, plus the toolhead."""
     sub = moonraker_subscription(objects)
-    sub["toolhead"] = ["position", "homed_axes"]
+    sub["toolhead"] = list(dict.fromkeys(["position", "homed_axes", *(sub.get("toolhead") or [])]))
     return "&".join(
         quote(name, safe="") + ("=" + ",".join(fields) if fields else "")
         for name, fields in sub.items()

@@ -85,7 +85,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        --gcode is given; GET only (see `3d printer evidence --help`)
   guard NAME --job-id ID --yes         one-job automatic PAUSE on confirmed camera failure;
                                        local evidence only (see `3d printer guard --help`)
-  watch NAME...|--all [options]        live read-only subscription: anomaly events to
+  watch NAME...|--all [options]        live state subscription; configured native pause protection;
+                                       anomaly events to
                                        stdout JSONL / --exec / --steer SESSION / subscribers
                                        (see `3d printer watch --help`)
   watch NAME --job --yes [options]     guard ONE running print: every 60 s and at the first-layer /
@@ -561,6 +562,7 @@ def _preflight_report(name: str, adapter: Adapter, st: PrinterStatus, original: 
     """Run and print the preflight on the snapshot; the report is relabelled with the original path."""
     from printer_ops import bridge_max_for
     from printer_ops.colour_fix import DEFAULT_SLOT_DELTA_E, parse_delta_e
+    from printer_ops.filament_sensors import with_filament_status
     from printer_ops.preflight import check_bed, run_preflight
     from printer_ops.printops_checks import context_from_options
 
@@ -572,6 +574,7 @@ def _preflight_report(name: str, adapter: Adapter, st: PrinterStatus, original: 
     # when configured, else fleet facts only)
     printops = context_from_options(name, axis_limits=None, api=None, offline=False, snapshot=None,
                                     command="printer")
+    st = with_filament_status(adapter, st)
     report = run_preflight(local, status=st, source_3mf=source, axis_limits=limits, limits_source=limits_source,
                            trusted_macros=adapter.trusted_macros, origin=original,
                            bridge_max=bridge, bridge_source=bridge_source, printops=printops,
@@ -585,13 +588,13 @@ def _preflight_report(name: str, adapter: Adapter, st: PrinterStatus, original: 
 
 
 def _require_preflight_pass(report: Any, name: str, original: Path, local_hash: str, remote: str,
-                            opts: dict[str, str]) -> None:
+                            opts: dict[str, str]) -> frozenset[tuple[str, str]]:
     """Refuse on a preflight FAIL unless --force is given and the owner approves it."""
     from printer_ops.base import PrinterRefused
     from printer_ops.preflight import FAIL
 
     if report.overall != FAIL:
-        return
+        return frozenset()
     if "--force" not in opts:
         raise PrinterRefused("preflight FAIL; start refused", command="printer",
                              remediation=["Fix the cause of each FAIL line above (a gate's false positive is a bug: "
@@ -604,14 +607,21 @@ def _require_preflight_pass(report: Any, name: str, original: Path, local_hash: 
     approval = require_force_approval(printer=name, file=str(original), sha256=local_hash, checks=report.checks,
                                       remote_name=remote)
     print(f"FORCED: starting despite preflight FAIL ({forced}); owner approved on Telegram ({approval})")
+    return frozenset((c.name, c.detail) for c in report.checks
+                     if c.status == FAIL and c.name.startswith("filament sensor "))
 
 
-def _start_and_report(adapter: Adapter, name: str, remote: str) -> None:
+def _start_and_report(adapter: Adapter, name: str, remote: str, *, used_tools: list[int] | None = None,
+                      approved_filament_failures: frozenset[tuple[str, str]] = frozenset()) -> None:
     """Send the start and print the state after it; any unreadable outcome is reported as UNKNOWN."""
     from printer_ops.base import UNKNOWN, PrinterCommError
+    from printer_ops.filament_sensors import require_filament
     from printer_ops.render import render_status
 
-    _refuse_if_busy(name, adapter.status(), "state changed during preflight")
+    current = adapter.status()
+    _refuse_if_busy(name, current, "state changed during preflight")
+    require_filament(adapter, current, used_tools if used_tools is not None else [0],
+                     approved_failures=approved_filament_failures)
     dont_resend = [f"Do NOT resend blindly. Check: 3d printer status {name}"]
     try:
         adapter.start(remote)
@@ -670,6 +680,7 @@ def _after_start(name: str, original: Path, opts: dict[str, str]) -> None:
 def _start_snapshot(name: str, file: str, original: Path, local: Path, source: Path | None,
                     opts: dict[str, str]) -> int:
     from printer_ops.base import safe_remote_name
+    from printer_ops.preflight import read_gcode_meta
 
     safe_remote_name(local, opts.get("--as"))  # a name the printer would refuse fails before anything is written
     adapter = _adapter(name, opts, write=True)
@@ -684,8 +695,9 @@ def _start_snapshot(name: str, file: str, original: Path, local: Path, source: P
     _require_stored_file(adapter, name, file, remote, size, opts)
     local_hash = _verify_remote_identity(adapter, name, file, remote, local)
     report = _preflight_report(name, adapter, st, original, local, source, opts)
-    _require_preflight_pass(report, name, original, local_hash, remote, opts)
-    _start_and_report(adapter, name, remote)
+    approved = _require_preflight_pass(report, name, original, local_hash, remote, opts)
+    _start_and_report(adapter, name, remote, used_tools=read_gcode_meta(local).used_tools,
+                      approved_filament_failures=approved)
     _after_start(name, original, opts)
     return 0
 

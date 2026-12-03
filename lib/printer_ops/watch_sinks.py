@@ -25,8 +25,12 @@ AGENT FIRST: camera/detector alerts are often false (a U1 "noodle" at p 0.83 on 
   print reached the user), so the watchers message the user themselves only when nobody can
   judge: an agent decides. Sinks run in stages: FIRST (stdout, exec, steer, session
   subscriptions), then LAST_RESORT (the temporary printer agent: only events no agent took),
-  then FALLBACK (tg, optional pause): only events no agent took at all — no live subscriber and
+  then FALLBACK (tg): only events no agent took at all — no live subscriber and
   the agent could not be started, or did not acknowledge in time.
+
+NATIVE SAFETY: configured physical-filament pauses run before those delivery stages. A
+  Telegram opt-out or an observer receipt cannot suppress a verified physical runout.
+  The native outcome is recorded locally and travels with the original event to sinks.
 
 DELIVERY IS ACKNOWLEDGED: `OmpLive.send` counts a message as delivered only with the live host's
   `accepted` receipt for that request id and session, and `OmpLive.sessions()` is asked afresh
@@ -187,7 +191,7 @@ class Ledger(Protocol):
 
 
 class Pauser(Protocol):
-    """auto_pause.AutoPauser: pauses the print for a qualifying critical event, once per job."""
+    """Native pause with durable job/episode claims for qualified critical events."""
 
     def pause(self, events: list[Event]) -> PauseResult | None: ...
 
@@ -334,6 +338,16 @@ def pause_lines(result: PauseResult) -> list[str]:
     return []
 
 
+def _reported_pause_lines(events: list[Event]) -> dict[str, list[str]]:
+    """Render the factual pre-delivery outcome without issuing another pause."""
+    out: dict[str, list[str]] = {}
+    for event in events:
+        lines = event.data.get("pause_lines") if event.kind == "auto_pause" else None
+        if isinstance(lines, list) and all(isinstance(line, str) for line in lines):
+            out[event.printer] = lines[:2]
+    return out
+
+
 class TgSink(Sink):
     """The user's phone, as the emergency fallback: it only gets events that no agent took (no
     live subscriber and the printer agent could not start or did not answer in time), with the
@@ -371,13 +385,16 @@ class TgSink(Sink):
 
     def _paused(self, events: list[Event]) -> dict[str, list[str]]:
         """Pause where the printer's policy asks for it; -> printer -> the message lines about it."""
-        out: dict[str, list[str]] = {}
+        out = _reported_pause_lines(events)
         for printer in dict.fromkeys(e.printer for e in events):
             pauser = self.pausers.get(printer)
-            if pauser is None:
+            # Physical protection has already run before delivery. Preserve the
+            # existing agent-first camera fallback, never a second filament attempt.
+            mine = [e for e in events if e.printer == printer and e.kind.startswith("vision_")]
+            if pauser is None or not mine:
                 continue
             try:
-                result = pauser.pause([e for e in events if e.printer == printer])
+                result = pauser.pause(mine)
             except Exception as exc:  # the words must still reach the user
                 _log(f"{printer}: automatic pause crashed: {exc.__class__.__name__}: {exc}")
                 self._count(printer, "auto_pause_failed")
@@ -651,6 +668,8 @@ class Dispatcher:
         self._startup: threading.Thread | None = None
         self._lock = threading.RLock()   # process() vs late fallbacks from sink threads
         self.last_event: dict[str, dict[str, Any]] = {}
+        self.pausers: dict[str, Pauser] = {}
+        self.pause_ledgers: dict[str, Ledger] = {}
 
     def add(self, printer: str, sinks: Iterable[Sink], min_severity: str = INFO,
             dedup_s: float | None = None) -> None:
@@ -677,12 +696,17 @@ class Dispatcher:
         """Route one printer by its validated `watch_run.settings_for` result, plus the
         `3d printer subscribe` registry (every printer, so watch and vision reach subscribers
         without flags; the registry is re-read when it changes)."""
-        from printer_ops.printer_agent import PrinterAgents, PrinterAgentSink, record_event
+        from printer_ops.printer_agent import PrinterAgents, PrinterAgentSink
         from printer_ops.subscriptions import DeliveryState, SubscriptionSink
 
         if dry_run:
             refuse_dry_run_service(printer)
         state = DeliveryState()
+        if settings.get("pause_policy", "off") != "off" and not dry_run:
+            from printer_ops.auto_pause import AutoPauser
+
+            self.pausers[printer] = AutoPauser(printer)
+            self.pause_ledgers[printer] = state
         sinks = [*sinks_for(settings["sinks"], dry_run=dry_run), SubscriptionSink(dry_run=dry_run, state=state)]
         # Managed subscribers may be intentionally read-only. Never replace a missing
         # managed agent with a broader default agent when the operator disables fallback.
@@ -694,13 +718,16 @@ class Dispatcher:
         if route is not None and isinstance(route.sink, TgSink) and printer in route.printers:
             tg = route.sink
             tg.ledger = state
-            tg.on_pause = lambda result: record_event(result.to_event())
-            pauser = None
-            if settings.get("pause_policy", "off") != "off":
-                from printer_ops.auto_pause import AutoPauser
+            tg.attach(printer, pauser=self.pausers.get(printer),
+                      cooldown_s=settings.get("message_cooldown_s", DEFAULT_COOLDOWN_S))
+            tg.on_pause = self._record_legacy_pause
 
-                pauser = AutoPauser(printer)
-            tg.attach(printer, pauser=pauser, cooldown_s=settings.get("message_cooldown_s", DEFAULT_COOLDOWN_S))
+    def _record_legacy_pause(self, result: PauseResult) -> None:
+        from printer_ops.printer_agent import record_event
+
+        outcome = result.to_event()
+        self.last_event[result.printer] = outcome.to_json()
+        record_event(outcome)
 
     def startup_test(self, printers: list[str], role: str = "watch") -> dict[str, bool | None]:
         """Send each real tg route's `[TEST]` message (`TgSink.startup_test`); a dry-run route is not tg and sends none.
@@ -766,8 +793,13 @@ class Dispatcher:
 
     def _process(self, batch: list[Event]) -> list[Event]:
         now = self.clock()
+        # Notification filters must not drop physical recovery or fresh safety retries.
+        outcomes = self._pause_before_delivery(batch)
         events = [e for e in batch if self.accept(e, now)]
-        for e in events:
+        # All outcomes remain local. Normal notification floors/dedup apply to
+        # real actions/failures; repeated already-claimed attempts are not alerts.
+        events += [e for e in outcomes if e.data.get("outcome") != "skipped" and self.accept(e, now)]
+        for e in [*events, *outcomes]:
             self.last_event[e.printer] = e.to_json()
         taken: set[int] = set()
         for route in sorted(self.routes.values(), key=lambda r: r.sink.stage):
@@ -785,6 +817,41 @@ class Dispatcher:
             if route.sink.agent:
                 taken.update(id(e) for e in got)
         return [e for e in events if id(e) in taken]
+
+    def _pause_before_delivery(self, events: list[Event]) -> list[Event]:
+        events = [e for e in events if e.kind in ("filament", "filament_present")]
+        outcomes: list[Event] = []
+        for printer in dict.fromkeys(e.printer for e in events):
+            pauser = self.pausers.get(printer)
+            if pauser is None:
+                continue
+            try:
+                result = pauser.pause([e for e in events if e.printer == printer])
+            except Exception as exc:
+                from printer_ops.auto_pause import PauseResult
+
+                event = next(e for e in events if e.printer == printer)
+                result = PauseResult(printer, "failed", f"automatic pause crashed: {exc.__class__.__name__}: {exc}",
+                                     None, event.data.get("file"), event, None)
+            if result is None:
+                continue
+            outcome = result.to_event()
+            outcomes.append(outcome)
+            _log(f"{printer}: automatic pause {result.outcome}: {result.detail}")
+            self._record_pause_outcome(result, outcome)
+        return outcomes
+
+    def _record_pause_outcome(self, result: PauseResult, outcome: Event) -> None:
+        from printer_ops.printer_agent import record_event
+
+        # Bookkeeping cannot undo a pause or hide its outcome from the live sinks.
+        try:
+            ledger = self.pause_ledgers.get(result.printer)
+            if ledger is not None:
+                ledger.bump(result.printer, f"auto_pause_{result.outcome}", 1)
+            record_event(outcome)
+        except Exception as exc:
+            _log(f"{result.printer}: could not record automatic pause outcome: {exc}")
 
     def _deliver(self, route: _Route, events: list[Event], now: float) -> list[Event]:
         """-> the events that reached the sink's target ([] when held back or failed)."""

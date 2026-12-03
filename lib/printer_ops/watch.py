@@ -53,6 +53,7 @@ from printer_ops.base import (
     PRINTING,
     UNKNOWN,
 )
+from printer_ops.filament_sensors import SENSOR_PREFIXES, Sensor, active_extruder, relevant, runtime_path_ready, sensors
 
 INFO, WARNING, CRITICAL = "info", "warning", "critical"
 SEVERITIES = (INFO, WARNING, CRITICAL)
@@ -62,6 +63,7 @@ JOB_ACTIVE = frozenset({PRINTING, PAUSED})
 # A link down for at least this long is a printer power cycle (boot + Klipper start take about a
 # minute), not a websocket blip: the first frame after it may be a different job.
 POWER_CYCLE_GAP_S = 60.0
+FILAMENT_REMINDER_S = 30.0  # fresh alarms permit retry after a known-unsent read failure
 # Progress going back by more than this versus the last frame before the outage is a new job.
 PROGRESS_REGRESSION = 0.02
 
@@ -587,7 +589,6 @@ class _Detector:
 
 _MR_STATE = {"standby": IDLE, "printing": PRINTING, "paused": PAUSED, "complete": COMPLETE,
              "cancelled": CANCELLED, "error": ERROR}
-_SENSOR_PREFIXES = ("filament_switch_sensor ", "filament_motion_sensor ")
 
 
 def moonraker_subscription(objects: list[str]) -> dict[str, list[str] | None]:
@@ -596,18 +597,20 @@ def moonraker_subscription(objects: list[str]) -> dict[str, list[str] | None]:
     Field lists keep the stream small (heaters push temperature ~4x/s)."""
     sub: dict[str, list[str] | None] = {
         "webhooks": ["state", "state_message"],
-        "print_stats": ["state", "filename", "message", "info", "exception"],
+        "print_stats": ["state", "filename", "message", "info", "exception", "filament_used"],
         "pause_resume": ["is_paused"],
         "virtual_sdcard": ["progress", "file_position", "is_active"],
         "display_status": ["progress", "message"],
         "idle_timeout": ["state"],
     }
-    optional = {"toolhead": ["homed_axes"], "exception_manager": ["exceptions"]}
+    optional = {"toolhead": ["homed_axes", "extruder"], "exception_manager": ["exceptions"]}
+    if any(name.startswith(SENSOR_PREFIXES) for name in objects):
+        optional["configfile"] = ["settings"]
     sub.update({k: v for k, v in optional.items() if k in objects})
     for name in objects:
         if name == "heater_bed" or name == "extruder" or (name.startswith("extruder") and name[8:].isdigit()):
             sub[name] = ["temperature", "target"]
-        elif name.startswith(_SENSOR_PREFIXES):
+        elif name.startswith(SENSOR_PREFIXES):
             sub[name] = ["filament_detected", "enabled"]
     return sub
 
@@ -639,6 +642,10 @@ class MoonrakerDetector(_Detector):
         self.klippy: str | None = None
         self._exceptions_seen: set[str] = set()
         self._sensors: dict[str, bool] = {}
+        self._sensor_reported: dict[tuple[str, str], float] = {}
+        self._sensor_episodes: dict[str, int] = {}
+        self._present_reported: dict[str, float] = {}
+        self._unverified_sensors: set[str] = set()
         # The current job's G-code body bounds (gcode_start_byte, gcode_end_byte) from Moonraker
         # file metadata: (filename, bounds or None when the metadata has none). Forgotten when a
         # job starts, since a re-sliced file may be uploaded under the same name.
@@ -650,6 +657,7 @@ class MoonrakerDetector(_Detector):
         re-slice under the same name, so the body bounds are asked again."""
         self.file_body = None
         self.jobs += 1
+        self._sensor_reported.clear()
 
     def wants_file_body(self) -> str | None:
         """The current job's file whose body bounds are not known yet (the stream fetches them
@@ -722,6 +730,8 @@ class MoonrakerDetector(_Detector):
             # a new job (it may even start paused): its file may be a re-slice under the same name
             self.file_body = None
             self.jobs += 1
+            self._sensor_reported.clear()
+            self._present_reported.clear()
         out: list[Event] = []
         out += self._klippy_from_webhooks(now)
         out += self._exception_rules(now)
@@ -784,24 +794,89 @@ class MoonrakerDetector(_Detector):
         return out
 
     def _sensor_rules(self, f: Frame, now: float) -> list[Event]:
-        out: list[Event] = []
-        for name, obj in self.status.items():
-            if not name.startswith(_SENSOR_PREFIXES) or not isinstance(obj, dict):
+        active = active_extruder(self.status)
+        all_sensors = sensors(self.status)
+        before = self._sensors.copy()
+        self._sensors.update({s.name: s.detected for s in all_sensors if s.detected is not None})
+        selected = [s for s in all_sensors if f.state in JOB_ACTIVE and relevant(s, {active} if active else set())]
+        out, present, unverified = self._presence_events(selected, f, now, active)
+        current: dict[tuple[str, str], float] = {}
+        out += self._unknown_head_events(active, all_sensors, f, now, unverified)
+        for sensor in selected:
+            severity = CRITICAL if f.state == PRINTING else WARNING
+            if not runtime_path_ready(self.status, sensor):
                 continue
-            detected = obj.get("filament_detected")
-            if not isinstance(detected, bool):
-                continue
-            before = self._sensors.get(name)
-            self._sensors[name] = detected
-            if before is True and detected is False and obj.get("enabled", True) and f.state in JOB_ACTIVE:
-                short = name.split(" ", 1)[1]
-                kind = "motion stopped" if name.startswith("filament_motion") else "runout"
-                self._note_reason(f"filament {kind} on {short}", now)
-                out.append(self._event("filament", CRITICAL if f.state == PRINTING else WARNING,
-                                       f"filament {kind} on {short}",
-                                       hint="reload/clear the filament path before resuming", now=now,
-                                       data={"sensor": name}))
+            if self._absence_due(sensor, before.get(sensor.name), severity, now, current):
+                out.append(self._absence_event(sensor, f, now, active, severity))
+        self._sensor_reported = current
+        self._present_reported = present
+        self._unverified_sensors = unverified
         return out
+
+    def _unknown_head_events(self, active: str | None, all_sensors: list[Sensor], f: Frame,
+                             now: float, unverified: set[str]) -> list[Event]:
+        if f.state not in JOB_ACTIVE:
+            return []
+        reasons = {sensor.name: "sensor-to-head association is unknown; filament protection is unverified"
+                   for sensor in all_sensors if sensor.extruder is None and not sensor.global_path}
+        if active is None and any(sensor.extruder for sensor in all_sensors):
+            reasons["active_tool"] = "active extruder is unknown; head filament protection is unverified"
+        unverified.update(reasons)
+        return [self._event("filament_unverified", WARNING, reason, now=now,
+                            data={**self._context(f), "sensor": name})
+                for name, reason in reasons.items() if name not in self._unverified_sensors]
+
+    def _presence_events(self, selected: list[Sensor], f: Frame, now: float,
+                         active: str | None) -> tuple[list[Event], dict[str, float], set[str]]:
+        out: list[Event] = []
+        present = {s.name: self._present_reported.get(s.name, now - FILAMENT_REMINDER_S) for s in selected
+                   if s.presence and s.enabled is True and s.detected is True}
+        unverified = {s.name for s in selected if s.presence and
+                      (s.enabled is not True or s.detected is None or not runtime_path_ready(self.status, s))}
+        for sensor in selected:
+            data = {**self._context(f), "sensor": sensor.name, "enabled": sensor.enabled,
+                    "detected": sensor.detected, "presence": sensor.presence,
+                    "active_extruder": active, "sensor_extruder": sensor.extruder}
+            if sensor.name in unverified - self._unverified_sensors:
+                out.append(self._event("filament_unverified", WARNING,
+                                       "physical filament protection disabled, unreadable, or awaiting initial tool selection",
+                                       now=now, data=data))
+            if sensor.name in present and now - present[sensor.name] >= FILAMENT_REMINDER_S:
+                present[sensor.name] = now
+                out.append(self._event("filament_present", INFO, "physical filament present", now=now, data=data,
+                                       key=f"{self.printer}:filament_present:{self.jobs}:{f.filename}:{sensor.name}"))
+        return out, present, unverified
+
+    def _absence_due(self, sensor: Sensor, before: bool | None, severity: str, now: float,
+                     current: dict[tuple[str, str], float]) -> bool:
+        # Encoder motion is meaningful after a true->false edge; physical presence is
+        # meaningful on the first frame. Only physical absence gets bounded reminders.
+        if sensor.enabled is not True or sensor.detected is not False:
+            return False
+        key = (sensor.name, severity)
+        last = self._sensor_reported.get(key)
+        if not sensor.presence and before is not True and last is None:
+            return False
+        current[key] = last if last is not None else now
+        if last is not None and (not sensor.presence or severity != CRITICAL or now - last < FILAMENT_REMINDER_S):
+            return False
+        if last is None:
+            self._sensor_episodes[sensor.name] = self._sensor_episodes.get(sensor.name, 0) + 1
+        current[key] = now
+        return True
+
+    def _absence_event(self, sensor: Sensor, f: Frame, now: float, active: str | None, severity: str) -> Event:
+        short = sensor.name.split(" ", 1)[1]
+        kind = "runout" if sensor.presence else "motion stopped"
+        if (sensor.name, severity) not in self._sensor_reported:
+            self._note_reason(f"filament {kind} on {short}", now)
+        # Sensor rules run before _evaluate; bind to this frame, never the prior job.
+        return self._event("filament", severity, f"filament {kind} on {short}",
+                           hint="reload/clear the filament path before resuming", now=now,
+                           key=f"{self.printer}:filament:{self.jobs}:{sensor.name}:{self._sensor_episodes[sensor.name]}",
+                           data={**self._context(f), "sensor": sensor.name, "enabled": True, "detected": False,
+                                 "presence": sensor.presence, "active_extruder": active,
+                                 "sensor_extruder": sensor.extruder, "file": f.filename, "state": f.state})
 
     def on_gcode(self, line: str, now: float) -> list[Event]:
         """One notify_gcode_response line."""
