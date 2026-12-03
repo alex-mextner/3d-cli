@@ -842,3 +842,12 @@ def test_a_verdict_older_than_a_later_line_is_dated_a_day_earlier() -> None:
     old, new = parse_klippy_verdicts(text, NOW)
     assert NOW - old.ts > 86000
     assert NOW - new.ts == 20 * 60
+
+
+def test_near_full_frame_item_warning_requires_inspection_without_suppressing_alarm() -> None:
+    mon = _printing_monitor()
+    events = mon.npu([NpuVerdict(NOW, 'item', 0.8979, 0.9954, 1)], NOW)
+    assert len(events) == 1 and events[0].severity == WARNING
+    assert 'unverified' in events[0].text.lower()
+    assert events[0].data['inspection_required'] is True
+    assert events[0].data['physical_obstacle_verified'] is False

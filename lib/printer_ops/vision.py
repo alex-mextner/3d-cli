@@ -873,15 +873,19 @@ class VisionMonitor:
             or self.last_npu is None
         ):
             return []
+        from printer_ops.bed_inspection import native_alarm_note
+
         top = self.last_npu
         spec = NPU_LABELS.get(top.label, UNKNOWN_NPU_LABEL)
+        inspection_note = native_alarm_note(top.label, top.area)
         return [
             self._event(
                 "printer_noodle_verdict",
                 WARNING,
                 self._npu,
                 f"printer's own AI camera sees {top.label}: {spec.meaning} "
-                f"(p {top.prob:.2f}, {top.area * 100:.0f}% of the frame); {spec.firmware}",
+                f"(p {top.prob:.2f}, {top.area * 100:.0f}% of the frame); {spec.firmware}"
+                + (f". {inspection_note}" if inspection_note else ""),
                 None,
                 None,
                 {
@@ -889,6 +893,8 @@ class VisionMonitor:
                     "prob": top.prob,
                     "area": top.area,
                     "hits": len(hits),
+                    "inspection_required": bool(inspection_note),
+                    "physical_obstacle_verified": False,
                 },
             )
         ]

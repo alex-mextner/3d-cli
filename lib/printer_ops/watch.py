@@ -445,7 +445,7 @@ class _Detector:
         if prev is not None and (was is None or _axes_missing(was)):
             return []  # already reported or held (or never known as homed)
         event = self._event("homing_lost", CRITICAL, f"{f.state} but axes {lost.upper()} are NOT homed "
-                            f"(homed_axes {f.homed!r})", hint="do not resume blindly: re-home first (Z/X crash risk)",
+                            f"(homed_axes {f.homed!r})", hint="do not resume or re-home blindly: inspect the bed and verify the recovery procedure first (Z/X crash risk)",
                             now=now, data={"homed_axes": f.homed, "was": was})
         # Found at watch start while paused: a steady state, report now. While printing it may
         # be a start macro re-homing, so it is held like any other.

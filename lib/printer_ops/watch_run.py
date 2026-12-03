@@ -14,10 +14,12 @@ WHAT: one thread per printer keeps a websocket open and feeds its detector (watc
   switched off is polled at most 30 s apart, so the first answer after power-on is seen at once, #640).
 
 READ-ONLY: the only frames ever sent on the stream are the JSON-RPC queries above and the K1
-  heartbeat reply — never a G-code, start, pause or cancel. The single, opt-out exception is
+  heartbeat reply — never a G-code, start, pause or cancel. The opt-out emergency-pause exception is
   outside the stream: for a printer with `watch.pause_without_agent` (default on for own
   printers with access full and a camera) a high-confidence critical finding that NO agent could
   judge pauses the print through the adapter (auto_pause.py), once per job, never resume/cancel.
+  A bed-enabled, full-access Moonraker printer also collects a stationary diagnostic series on
+  a native dirty-bed pause; this may switch the chamber light on and restore it, never moves axes.
 
 HEARTBEAT: a JSON file (default ~/.local/state/3d-cli/watch/<names>.json) rewritten every
   `heartbeat_s` with per-printer connection/state/last-message age and per-sink counters,
@@ -91,7 +93,11 @@ USAGE = """3d printer watch NAME... | --all [options]
   Printers with `watch.bed.enabled: true` also get the camera bed monitor (`3d printer bed
   --help`): bed_clear / bed_occupied / plate_present / plate_missing (info) once the parts are
   taken off, put on, or the plate goes missing, and bed_unknown (warning) when the camera cannot
-  tell right after a job; nothing is grabbed while a job runs.
+  tell right after a job; the idle bed monitor grabs nothing while a job runs.
+  Full-access Moonraker printers with bed monitoring also collect three stationary frames on a
+  native dirty-bed pause, without delaying alerts. The exact paused file is rechecked first.
+  Evidence and failures are saved under the bed evidence directory/automatic/NAME; a
+  bed_inspection event carries the report/contact sheet. It never clears, resumes or cancels a job.
 
 Sinks (several at once; per printer also from printer-devices.yaml `<name>.watch:`):
   stdout JSONL (default)  {"ts","printer","kind","severity","text","key","data"} per line
@@ -703,6 +709,17 @@ def _log_watching(names: list[str], dispatcher: Any, heartbeat: Heartbeat, beds:
          + (f"; bed monitor: {', '.join(b.printer for b in beds)}" if beds else "") + ")")
 
 
+def register_watch_routes(dispatcher: Any, devices: list[Device], settings: dict[str, Any],
+                          *, dry_run: bool) -> None:
+    from printer_ops.bed_inspect_auto import attach_inspector
+
+    for device in devices:
+        # Start evidence capture before a slow network notification can age out the pause.
+        # The sink launches a worker and returns immediately, never consuming the alert.
+        attach_inspector(dispatcher, device, settings[device.name], dry_run=dry_run)
+        dispatcher.add_settings(device.name, settings[device.name], dry_run=dry_run)
+
+
 def run(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(USAGE)
@@ -719,8 +736,7 @@ def run(argv: list[str]) -> int:
     from printer_ops.watch_sinks import Dispatcher
 
     dispatcher = Dispatcher()
-    for d in devices:
-        dispatcher.add_settings(d.name, settings[d.name], dry_run=bool(opts.get("--dry-run")))
+    register_watch_routes(dispatcher, devices, settings, dry_run=bool(opts.get("--dry-run")))
     heartbeat = Heartbeat(Path(opts["--heartbeat"]) if "--heartbeat" in opts else default_heartbeat(names))
     stop = threading.Event()
     dispatcher.maintain()   # prune subscriptions dead for too long before the first alert

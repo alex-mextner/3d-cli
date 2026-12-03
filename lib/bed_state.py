@@ -1719,7 +1719,11 @@ def list_references(printer: str, cfg: BedConfig | None = None, now: float | Non
 
 # ---- CLI ------------------------------------------------------------------------------------
 
-USAGE = """3d printer bed check NAME [--expect empty|part] [--no-move] [--part-height MM] [--json]
+USAGE = """3d printer bed inspect NAME [--frames 3..9] [--out DIR] [--json]
+3d printer bed inspect NAME --heights 30,60 --part-height 0 [--yes]
+  inspect: fresh lit frame series with telemetry; no moves during a job. See inspect --help.
+
+3d printer bed check NAME [--expect empty|part] [--no-move] [--part-height MM] [--json]
 3d printer bed check NAME --assume-empty "WHY" [--assume-empty-ttl MIN] [--no-move] [--part-height MM] [--json]
 3d printer bed status NAME [--json] [--max-age S] [--best-view | --no-move] [--part-height MM]
 3d printer bed reference NAME [--json]
