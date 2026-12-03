@@ -31,8 +31,10 @@ WHAT RUNS WHILE A PRINT RUNS:
                            for a print started by ANY route
   3d-printer-vision@NAME - polls the printer's state, fetches camera frames only while it prints, resets the
                            per-print baselines at each print start, hands findings to the alert chain
-  alert chain            - live omp subscriber -> temporary omp agent -> tg fallback -> autonomous pause
-                           (watch.pause_without_agent, once per job, only PAUSE, never resume/cancel)
+  critical protection    - applies watch.pause_without_agent before notification delivery: qualified
+                           findings get a guarded native PAUSE, once per job, never resume/cancel
+  alert delivery         - live omp subscriber -> temporary omp agent -> tg fallback; carries the
+                           protection outcome independently of which notification channel succeeds
 
 INVARIANTS: `status` and `notify-failure` never write anything but the delivery ledger; `install` writes only
   the unit directory and never replaces or retires a hand-made file without `--yes`; no real systemctl,

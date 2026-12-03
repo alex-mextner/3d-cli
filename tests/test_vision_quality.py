@@ -219,3 +219,23 @@ def test_the_scorer_resets_and_finishes_the_tier_with_the_print(
 
 def frame_jpeg(name: str) -> bytes:
     return (DATA / name).read_bytes()
+
+
+def test_initial_presence_reference_is_unknown_not_measured_absence(
+    device: Any,
+) -> None:
+    # A worker may first see a clean part already on the plate.
+    tier = VQ.QualityTier(device, VQ.QualityConfig())
+    tier.update(frame("u1_f5.jpg"), ctx(0.2), 1000.0)
+    first = tier.observation()
+    assert first["presence_observed"] is None
+    assert first["presence_basis"] == "first_layer_baseline"
+    # An actual later comparison can still fail to establish presence. It must not
+    # turn the baseline uncertainty into a healthy-print assertion.
+    tier.update(frame("u1_f5.jpg"), ctx(0.4), 1010.0)
+    later = tier.observation()
+    assert later["presence_observed"] is False
+    assert later["presence_basis"] == "first_layer_comparison"
+    tier.update(frame("u1_f5.jpg"), ctx(1.0), 1020.0)
+    assert tier.observation()["presence_observed"] is None
+    assert tier.observation()["presence_basis"] == "assumed_above_first_layers"
