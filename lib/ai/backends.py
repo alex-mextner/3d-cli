@@ -49,10 +49,13 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from errors import InvalidArgument, MissingDependency, ThreeDError
+
+if TYPE_CHECKING:
+    from ai.omp_images import ImageCompletion
 
 # Auto-resolution order. Deliberately claude-first — codex is NOT the default so the
 # pipeline has no hard codex dependency. `mock` is never auto-picked; it is only
@@ -598,6 +601,14 @@ class OmpBackend(Backend):
             ) from e
         except OSError as e:
             raise BackendError(f"could not run {self.binary}: {e}", command="ai") from e
+
+    def complete_images(
+        self, system: str, user: str, *, images: list[pathlib.Path], model: str, timeout: float = 90.0,
+    ) -> ImageCompletion:
+        """Native image attachments with a strict terminal/byte receipt, and no model tools."""
+        from ai.omp_images import complete_images
+
+        return complete_images(self, system, user, images=images, model=model, timeout=timeout)
 
     def complete_detailed(
         self,

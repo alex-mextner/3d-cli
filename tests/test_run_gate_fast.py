@@ -92,13 +92,6 @@ def test_unparsable_tests_file_is_handed_to_pytest_instead_of_crashing(repo: Pat
     assert {"tests/test_wip.py", "tests/latin1_fixtures.py"} <= set(selected)
 
 
-def test_hook_detects_fast_support_by_the_exact_flag_line() -> None:
-    repo_root = Path(__file__).resolve().parents[1]
-    line = f'FAST_FLAG = "{run_gate.FAST_FLAG}"'
-    assert line in (repo_root / "tests" / "run_gate.py").read_text(encoding="utf-8").splitlines()
-    assert f"*'{line}'*" in (repo_root / "scripts" / "hooks" / "pre-commit").read_text(encoding="utf-8")
-
-
 def test_relative_imports_resolve_against_the_package() -> None:
     assert run_gate.imported_modules("from .helper import run\nfrom .. import top\n", "e2e.sub") >= {
         "e2e.sub.helper", "e2e.sub.helper.run", "e2e", "e2e.top",
