@@ -164,7 +164,9 @@ def test_main_test_command_points_to_dev_runner(monkeypatch: Any, capsys: Any) -
     captured = capsys.readouterr()
     assert rc == 2
     assert "dev run test" in captured.err
-    assert "dev run test -- -k registry" in captured.err
+    assert "dev run test -- --staged" in captured.err
+    assert "does not accept pytest selectors" in captured.err
+    assert "dev run test -- -k registry" not in captured.err
     assert "agent-tools dev CLI" in captured.err
 
 

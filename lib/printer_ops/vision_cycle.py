@@ -36,6 +36,7 @@ from typing import Any, Protocol
 
 from printer_ops import intentional_off
 from printer_ops.base import PAUSED, PRINTING, Adapter, PrinterCommError
+from printer_ops.guard import _duration
 from printer_ops.vision import (
     Frame,
     FrameScore,
@@ -79,6 +80,7 @@ class CycleReport:
     camera_error: str | None = None
     context_error: str | None = None
     npu_error: str | None = None
+    evidence_error: str | None = None
     z: float | None = None
     frame: Frame | None = None
     score: FrameScore | None = None
@@ -102,6 +104,8 @@ class CycleReport:
             out["context_error"] = self.context_error
         if self.npu_error is not None:
             out["npu_error"] = self.npu_error
+        if self.evidence_error is not None:
+            out["evidence_error"] = self.evidence_error
         return out
 
 
@@ -165,6 +169,7 @@ class VisionCycle:
         self.last_frame_ts: float | None = None
         self.job_file: str | None = None
         self.job_started: float | None = None
+        self.last_evidence_error: str | None = None
 
     def cycle(self) -> CycleReport:
         t0 = self.clock()
@@ -176,7 +181,9 @@ class VisionCycle:
             self._lost(t0, str(exc))
         else:
             self._answered(t0)
-            rep.new_print = self.monitor.set_job(st.state, st.filename, st.progress, t0)
+            rep.new_print = self.monitor.set_job(
+                st.state, st.filename, st.progress, t0, duration=_duration(st)
+            )
             if rep.new_print:
                 self.reset_print()  # the same file printed again is a new print too
             rep.state, rep.file = st.state, st.filename
@@ -187,7 +194,13 @@ class VisionCycle:
         if rep.reachable:
             rep.score, rep.events = self.monitor.step(rep.frame)
             self._npu(rep)
+        rep.evidence_error = self.monitor.evidence_error
         self._write_status(rep, printing=bool(printing))
+        if rep.evidence_error != self.last_evidence_error:
+            self.last_evidence_error = rep.evidence_error
+            self.log(
+                f"{self.printer}: {rep.evidence_error or 'camera evidence storage recovered'}"
+            )
         if rep.events and self.dispatcher is not None:
             self.dispatcher.process(rep.events)
         interval = (
@@ -249,6 +262,7 @@ class VisionCycle:
             self.last_frame_ts = rep.frame.ts
         except PrinterCommError as exc:
             rep.camera_error = str(exc)
+        self.monitor.context = None
         if self.context_tap is not None and self.set_context is not None:
             try:
                 ctx = self.context_tap.poll()
@@ -257,6 +271,7 @@ class VisionCycle:
                 rep.context_error = str(exc)
             else:
                 self.set_context(ctx)
+                self.monitor.context = ctx
                 rep.z = ctx.z
 
     def _npu(self, rep: CycleReport) -> None:
@@ -282,6 +297,7 @@ class VisionCycle:
             events=rep.events,
             trend=self.monitor.tracker.adjusted,
             camera_error=rep.camera_error,
+            evidence_error=rep.evidence_error,
             now=self.clock(),
             last_poll_ok=self.last_poll_ok,
             unreachable_since=self.unreachable_since,
