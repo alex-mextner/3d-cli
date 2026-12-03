@@ -1,12 +1,13 @@
 """run_gate.py — the `dev run test` gate: ruff, shellcheck, yamllint, pytest, then mypy; all must pass.
 
-Invoked by rig.yaml scripts.test through the dev runner. Extra argv is forwarded to pytest.
-Pytest covers unit tests, CLI smoke tests, any e2e tests under tests/e2e/, and the Home
-Assistant integration's own tests (integrations/homeassistant/tests/).
+The configured dev runner dispatches this fixed full gate through the native RunPod
+runner. Pytest covers unit tests, CLI smoke tests, e2e tests under tests/e2e/, and the
+Home Assistant integration's own tests (integrations/homeassistant/tests/).
 
-`--fast` (what the pre-commit hook passes) swaps the full pytest sweep for the tests the
-changed files can affect plus a small smoke set; ruff, shellcheck and mypy still run in full.
-The full suite stays in `dev run test` and in CI, whose green run `gh ship` waits for.
+The current pre-commit hook selects the staged source snapshot; it does not pass `--fast`
+here. Older hooks may use `--fast` to select affected tests plus smoke tests; ruff,
+shellcheck and mypy still run in full. Extra direct argv is forwarded to pytest.
+Normal `dev run test` on RunPod and independent PR CI both run the full suite.
 
 CI-integrity contract (why this file resolves its own root):
   This gate MUST test the tree it physically lives in. A stale `REPO_ROOT` leaking from
@@ -15,7 +16,7 @@ CI-integrity contract (why this file resolves its own root):
   never saw the new code. Root is therefore derived from THIS file's own directory (no git
   call), never blindly from the environment; a mismatching `REPO_ROOT` is ignored with a
   warning.
-  Interpreter/venv selection is pinned upstream in rig.yaml (`UV_PROJECT_ENVIRONMENT=.venv`)
+  Interpreter/venv selection is pinned by the RunPod gate adapter (`UV_PROJECT_ENVIRONMENT=.venv`)
   so uv cannot borrow a sibling worktree's `.venv`; `_warn_on_foreign_venv` is the belt-and
   -suspenders that surfaces it if some other caller still slips a foreign interpreter in.
 """
@@ -30,8 +31,8 @@ import sys
 SHELLCHECK_INSTALL = "brew install shellcheck  /  sudo apt-get install shellcheck"
 HA_INTEGRATION = "integrations/homeassistant"
 
-# scripts/hooks/pre-commit looks for this exact line to tell a --fast-capable gate apart
-# from an older branch's run_gate.py.
+# The shared pre_commit.py helper uses this exact marker on branches without the RunPod
+# adapter, preserving compatibility with older run_gate.py versions.
 FAST_FLAG = "--fast"
 
 # Always part of a --fast run: cheap whole-repo contracts (every command module imports

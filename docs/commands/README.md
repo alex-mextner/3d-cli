@@ -206,15 +206,17 @@ offline help.
 
 ## Test And Review Workflow
 
-For docs/help changes, run the command help smoke tests when possible:
+The full test gate runs in genuine native CI, including command help smoke tests:
 
 ```bash
-dev run test -- -q
+dev run test                # tracked and explicitly staged worktree paths
+dev run test -- --staged    # the exact selected commit index
 ```
 
-For code changes, keep the usual red/green loop and run the full `dev run test` gate before
-claiming the work is complete. Before committing, self-review the diff and run the
-repository-required peer review:
+The gate accepts no pytest selectors. See the [test-gate workflow](../workflows/test-gate.md)
+for prerequisites and explicit retry of a verified terminal run. Keep the red/green
+loop for bounded checks and require the complete native gate before claiming completion.
+Before committing, self-review the diff and run the repository-required peer review:
 
 ```bash
 review -m codex -m gemini -m oc:fireworks/accounts/fireworks/routers/kimi-k2p6-turbo

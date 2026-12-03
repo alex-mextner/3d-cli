@@ -114,6 +114,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        and print quality (stringing, lost bead pattern, uneven first layer:
                                        warnings only, --no-quality) into the same event sinks as watch; also
                                        `vision eval --pos P.. --neg N..`, `vision record NAME DIR [--timeout S]`,
+                                       `vision review SOURCE --model PROVIDER/MODEL` (historical OMP reanalysis,
+                                       no printer action; also accepts legacy --annotated-frame inputs),
                                        `vision fetch-model [--tier a|b|all]`, `vision fit-head ..`,
                                        `vision doctor` (read-only: does any service run --dry-run?)
                                        (see docs/commands/printer-vision.md)
@@ -745,6 +747,10 @@ VISION_DEPS = "numpy,opencv-python-headless,onnxruntime,pyyaml,scipy"
 def _cmd_vision(argv: list[str]) -> int:
     """`vision NAME ...` is shorthand for `vision run NAME ...`; eval/record/fetch-model pass
     through."""
+    if argv and argv[0] == "review":  # historical-only; no adapter or vision model runtime
+        from printer_ops.vision_review_cli import run as review
+
+        return review(argv[1:])
     if argv and argv[0] == "doctor":  # stdlib-only: never starts the vision toolchain
         from printer_ops.deploy_check import run as doctor
 

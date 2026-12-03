@@ -123,3 +123,13 @@ def test_every_test_gets_its_own_state_home_never_the_owners() -> None:
     home_state = Path.home() / ".local" / "state"
     assert state_dir().parent != home_state and home_state not in state_dir().parents
     assert list(state_dir().parent.iterdir()) == []
+
+
+def test_all_user_homes_are_private_before_persistent_test_actions(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    root = tmp_path_factory.getbasetemp()
+    names = ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR")
+    for name in names:
+        directory = Path(os.environ[name])
+        assert directory.is_dir() and directory.is_relative_to(root), name
