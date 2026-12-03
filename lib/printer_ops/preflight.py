@@ -15,6 +15,8 @@ WHAT (issue https://github.com/alex-mextner/3d-cli/issues/96), one PASS/WARN/FAI
                  which `print-preflight --fix` uses to rewrite the file to the loaded colour
                  (needs per-head data: Moonraker printers exposing print_task_config, i.e. U1);
   - halves       `3d halves-check <3mf> --json` when the source 3MF is given;
+  - assembly     rerun embedded functional cover contracts on the actual source 3MF;
+                 coverage/contact failures block; physical cover fit remains UNVERIFIED;
   - axis travel  every move (arcs by their real extremes) inside the printer's X/Y limits,
                  start/end G-code included; SKIP when the limits are unknown (move_bounds.py);
   - print area   plate moves inside the G-code's `; printable_area`, outside `; bed_exclude_area`;
@@ -908,6 +910,9 @@ def run_preflight(
     report.checks.append(check_overhangs(gcode, bridge_max, bridge_source))
     report.checks.append(check_slice_warnings(origin or gcode, gcode))
     project, project_source = find_project_3mf(origin or gcode, source_3mf)
+    from printer_ops.assembly_preflight import check_assembly_covers
+
+    report.checks.extend(check_assembly_covers(project))
     report.checks.append(check_head_sequence(gcode, project, project_source))
     report.checks.append(check_mix_faces(project, project_source, gcode))
     report.checks.append(check_mix_layers(gcode, project, project_source))

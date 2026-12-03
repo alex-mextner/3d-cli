@@ -70,6 +70,14 @@ mean correct geometry. Multi-view catches:
 
 **Never skip the visual pass.** A model that looks right from the front can be badly wrong in 3D.
 
+For covers and retrofit caps, render the **seated assembly with the actual mating part**:
+four outside faces, underside and sections through the contacts. Compare complete edge/side
+coverage to the user's reference; a clean isolated cap render cannot show an uncovered base,
+an open side, or ribs that sit in air. Follow the `fdm-printability` functional-cover checklist
+and declare `covers` in `assembly.yaml`. Run `3d lint --assembly assembly.yaml` before slicing.
+Distinguish friction ribs from snap catches and keep physical fit/retention **UNVERIFIED** until
+a real printed assembly has been tried. Never present mesh/slicer PASS as proof that a cap holds.
+
 ### 4. Match the reference — MANDATORY when the project has one
 
 If `3d.yaml` has `project.reference` (or there are images under `references/`), compare on

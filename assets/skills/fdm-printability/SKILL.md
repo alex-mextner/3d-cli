@@ -27,7 +27,7 @@ Walk every item. Each maps to a number in the tables below.
 - [ ] **Bridges ≤ 10mm** unsupported (universal). **For PETG keep ≤ 5mm** or add support — PETG bridges poorly.
 - [ ] **Holes ≥ 1.0mm** diameter. Vertical (axis = Z) print round; **horizontal holes print undersized and oval** — oversize them by ~0.1–0.2mm or ream/drill after.
 - [ ] **Elephant foot**: add a 0.4–0.6mm × 45° chamfer on every edge touching the bed, OR rely on slicer elephant-foot compensation (~0.1–0.2mm). First-layer edges bulge outward.
-- [ ] **Clearances** (per side, see table): sliding/loose **0.2mm**, press fit **0.1mm**, snap-fit / mating **0.3mm**. Tune by ±0.05 after a test print.
+- [ ] **Signed fits**: record clearance per side and local interference separately. Positive clearance is a gap; negative clearance is interference. Do not call a positive gap a retaining press fit. Use the project's printer/material calibration and physical feedback; near-zero body clearance plus local ribs is a different mechanism from a loose body with flexible tabs.
 - [ ] **Text/embossing ≥ 1.0mm** stroke width and ≥ 1.0mm height/depth. Smaller blurs into the line width.
 - [ ] **Orientation set for load**: Z layer adhesion is the weak axis. Orient so working/tension loads run **in-plane (X/Y)**, not across layers. Levers, hooks, snap arms: lay the load path flat.
 - [ ] **Warping**: large flat footprints lift at corners on an open-frame printer. Add a brim or bed glue; keep big flat bottoms off long thin spans.
@@ -53,7 +53,7 @@ Walk every item. Each maps to a number in the tables below.
 | Horizontal hole | undersized + oval | oversize ~0.1–0.2mm or ream |
 | Elephant-foot chamfer | 0.4–0.6mm @ 45° | on bed-touching edges |
 | Clearance — sliding/loose | **0.2mm per side** | moving parts |
-| Clearance — press fit | **0.1mm per side** | tight, permanent |
+| Clearance — close assembly | **0.1mm per side** | nominal gap only; does not establish retention |
 | Clearance — snap-fit / mating | **0.3mm per side** | assemble/disassemble |
 | Snap-fit min thickness | 1.0mm | at thinnest point |
 | Text/emboss min stroke | 1.0mm width, 1.0mm height/depth | |
@@ -101,7 +101,7 @@ Walk every item. Each maps to a number in the tables below.
 - Unsupported overhang > 45° (PETG: > ~40°) with no support/chamfer → droops.
 - Unsupported bridge > 10mm (PETG > 5mm) → sags.
 - Hole < 1.0mm → not round / closes up.
-- Mating clearance = 0 (parts modeled touching) → fused, won't assemble.
+- Zero clearance in a print-in-place joint → fused. For separately printed parts, zero/negative clearance requires an explicit fit contract and assembly path; do not assume either successful retention or impossible assembly from that number alone.
 - Snap arm / lever with load across Z layers → delaminates. Re-orient.
 - Non-manifold / zero-thickness / negative wall → slicer chokes.
 
@@ -120,6 +120,42 @@ required-vs-allowable stress before export. PETG is anisotropic — strong in-pl
 - [ ] Print orientation set so the tensile load path is in-plane (XY), not across layers.
 
 Theory + formulas + the anisotropy/orientation reasoning: `references/print-strength.md`.
+
+## Functional covers: check the user's result before slicing
+
+A manifold mesh and a clean slice do not establish coverage or retention. When making a shroud,
+lid, cosmetic cap or retrofit cover:
+
+1. Preserve the real mating geometry and the user's coverage requirement. Name the required
+   edges, all sides, seating depth and unavoidable occupied ports. Use measured dimensions or
+   an identified source model; label approximate geometry and unmeasured dimensions.
+2. For a rectangular shroud with a convex/sloped roof, add `covers` to `assembly.yaml` and run
+   `3d lint --assembly assembly.yaml --json` (the same gate as `3d assembly check`). See
+   `docs/commands/assembly.md`, **Functional cover contracts**. The gate measures complete wall
+   bands from the mouth to the roof, actual contact/interference and continuous backing.
+   Include `void_seeds` in every separate intended air pocket: closed-front hoods also need
+   closed sides/roof. Pin each external mating/port reference with its actual `source_sha256`.
+   An enclosing AABB, a declared contact, or a saved PASS is not evidence.
+3. Inspect **all four exterior sides, the underside and sections through every retention
+   feature** in the actual seated assembly. Compare those images to the user's photograph and
+   request. Reject an exposed base edge, an unexplained side window or a floating contact even
+   if mesh/printability checks pass. Bound a necessary opening by the real occupying component
+   and assembly clearance; do not exempt a broad empty box to make a check pass.
+4. State the mechanism accurately. A friction rib needs actual interference and backing; a
+   snap needs a positive catch/undercut and a feasible release path. A flat free strip is not a
+   latch. Locate friction contacts near a rigid wall/roof root and check the real load path;
+   moving them to a flexible free edge can spread the skirt instead of retaining the cap.
+5. Declare nominal body clearance, local rib interference, uncertainty, entry chamfers and
+   insertion/removal motion separately. Sweep the assembled geometry. Interference in intended
+   contact zones does not excuse an unrelated collision along the assembly path.
+6. Keep **geometry verified**, **assembly path checked** and **physical fit/retention
+   UNVERIFIED** as separate results until the printed parts have actually been tested. Record
+   the tested revision, printer/material, seating, removal/holding behavior and observed damage.
+   CAD overlap or a hand calculation cannot certify pull-off force or repeated use.
+7. Carry the contract into the print project with `3d assembly position ... --3mf ... --yes`.
+   Normal preflight rechecks embedded contracts against the actual project meshes and reports
+   physical fit separately. On user-reported failure, keep a negative geometry regression and
+   update the contract before producing another revision. Do not reuse a previous PASS.
 
 ---
 

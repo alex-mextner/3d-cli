@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from assembly.cover_spec import Cover, parse_covers
 from assembly.vec import Vec3, parse_direction, parse_point
 from errors import InputNotFound, InvalidArgument
 from parts import ROLES, Part, ReferenceSource
@@ -151,8 +152,12 @@ class Insertion:
     part: str
     axis: Vec3
     distance_mm: float
-    carry: tuple[str, ...] = ()  # parts that travel rigidly with `part` (a board that sits in the moving half)
-    ignore: tuple[str, ...] = ()  # parts not in the way on THIS path (assembled later / already removed)
+    carry: tuple[
+        str, ...
+    ] = ()  # parts that travel rigidly with `part` (a board that sits in the moving half)
+    ignore: tuple[
+        str, ...
+    ] = ()  # parts not in the way on THIS path (assembled later / already removed)
 
 
 @dataclass(frozen=True)
@@ -225,7 +230,9 @@ class SnapSpec:
     lead_angle_deg: float | None = None
     retention_angle_deg: float | None = None
     friction: float = 0.4
-    modulus_mpa: float | None = None  # Young's modulus along the arm (S4 hook formulas); None = no force estimate
+    modulus_mpa: float | None = (
+        None  # Young's modulus along the arm (S4 hook formulas); None = no force estimate
+    )
 
 
 @dataclass(frozen=True)
@@ -326,7 +333,10 @@ class AssemblySpec:
     groups: Mapping[str, tuple[str, ...]] = field(
         default_factory=dict
     )  # rigid sub-assemblies the order planner may move as one
-    base: str | None = None  # the part the order planner keeps fixed (default: the biggest printed part)
+    base: str | None = (
+        None  # the part the order planner keeps fixed (default: the biggest printed part)
+    )
+    covers: tuple[Cover, ...] = ()
 
     def mate(self, name: str) -> MateSpec:
         for mate in self.mates:
@@ -402,6 +412,46 @@ def _name(value: Any, where: str) -> str:
     return value
 
 
+def _pose_matrix(block: Mapping[str, Any], where: str) -> Pose:
+    if len(block) > 1:
+        raise _bad(
+            where, "matrix with other keys", ["matrix alone", "translate/rotate"]
+        )
+    rows = block["matrix"]
+    flat = (
+        [x for row in rows for x in row]
+        if rows and isinstance(rows[0], list)
+        else list(rows)
+    )
+    if len(flat) not in (12, 16):
+        raise _bad(
+            f"{where}.matrix", len(flat), ["4x4 (16 numbers)", "3x4 (12 numbers)"]
+        )
+    nums = tuple(_number(x, f"{where}.matrix") for x in flat)
+    return (("matrix", nums if len(nums) == 16 else (*nums, 0.0, 0.0, 0.0, 1.0)),)
+
+
+def _pose_block(item: Any, where: str) -> Pose:
+    block = _mapping(item, where, ("translate", "rotate", "matrix", "scale"))
+    if "matrix" in block:
+        return _pose_matrix(block, where)
+    ops: list[tuple[str, tuple[float, ...]]] = []
+    if "scale" in block:
+        scale = block["scale"]
+        vec = (
+            [scale] * 3
+            if isinstance(scale, (int, float)) and not isinstance(scale, bool)
+            else list(scale)
+        )
+        ops.append(("scale", parse_point(vec, f"{where}.scale")))
+    ops.extend(
+        (key, parse_point(block[key], f"{where}.{key}"))
+        for key in ("rotate", "translate")
+        if key in block
+    )
+    return tuple(ops)
+
+
 def parse_pose(value: Any, where: str) -> Pose:
     """A pose mapping or a list of them -> ordered ops `(kind, numbers)`; `rotate` goes before `translate`."""
     if value is None:
@@ -409,40 +459,8 @@ def parse_pose(value: Any, where: str) -> Pose:
     items = value if isinstance(value, list) else [value]
     ops: list[tuple[str, tuple[float, ...]]] = []
     for i, item in enumerate(items):
-        w = f"{where}[{i}]" if isinstance(value, list) else where
-        block = _mapping(item, w, ("translate", "rotate", "matrix", "scale"))
-        if "matrix" in block:
-            if len(block) > 1:
-                raise _bad(
-                    w, "matrix with other keys", ["matrix alone", "translate/rotate"]
-                )
-            rows = block["matrix"]
-            flat = (
-                [x for r in rows for x in r]
-                if rows and isinstance(rows[0], list)
-                else list(rows)
-            )
-            if len(flat) not in (12, 16):
-                raise _bad(
-                    f"{w}.matrix", len(flat), ["4x4 (16 numbers)", "3x4 (12 numbers)"]
-                )
-            nums = tuple(_number(x, f"{w}.matrix") for x in flat)
-            ops.append(
-                ("matrix", nums if len(nums) == 16 else (*nums, 0.0, 0.0, 0.0, 1.0))
-            )
-            continue
-        if "scale" in block:
-            scale = block["scale"]
-            vec = (
-                [scale] * 3
-                if isinstance(scale, (int, float)) and not isinstance(scale, bool)
-                else list(scale)
-            )
-            ops.append(("scale", parse_point(vec, f"{w}.scale")))
-        if "rotate" in block:
-            ops.append(("rotate", parse_point(block["rotate"], f"{w}.rotate")))
-        if "translate" in block:
-            ops.append(("translate", parse_point(block["translate"], f"{w}.translate")))
+        location = f"{where}[{i}]" if isinstance(value, list) else where
+        ops.extend(_pose_block(item, location))
     return tuple(ops)
 
 
@@ -672,6 +690,84 @@ def _parse_carry(
     return tuple(str(n) for n in value)
 
 
+def _parse_insertion(
+    value: Any, where: str, ends: list[str], parts: Mapping[str, PartSpec]
+) -> Insertion | None:
+    if value is None:
+        return None
+    ins = _mapping(value, where, ("part", "axis", "distance_mm", "carry", "ignore"))
+    mover = str(ins.get("part", ends[1]))
+    if mover not in ends:
+        raise _bad(
+            f"{where}.part",
+            mover,
+            ends,
+            "The moving part must be one of the mate's two parts.",
+        )
+    return Insertion(
+        mover,
+        parse_direction(ins.get("axis"), f"{where}.axis"),
+        _number(ins.get("distance_mm", 10.0), f"{where}.distance_mm", positive=True),
+        _parse_carry(ins.get("carry"), f"{where}.carry", mover, parts),
+        _parse_carry(ins.get("ignore"), f"{where}.ignore", mover, parts),
+    )
+
+
+def _parse_hinge(
+    value: Any, where: str, ends: list[str], parts: Mapping[str, PartSpec]
+) -> Hinge | None:
+    if value is None:
+        return None
+    hg = _mapping(
+        value, where, ("part", "axis", "origin", "range_deg", "carry", "ignore")
+    )
+    mover = str(hg.get("part", ends[1]))
+    if mover not in ends:
+        raise _bad(f"{where}.part", mover, ends)
+    rng = hg.get("range_deg", [0.0, 90.0])
+    if not isinstance(rng, list) or len(rng) != 2:
+        raise _bad(f"{where}.range_deg", rng, ["[min, max] degrees"])
+    lo, hi = (
+        _number(rng[0], f"{where}.range_deg"),
+        _number(rng[1], f"{where}.range_deg"),
+    )
+    if hi <= lo:
+        raise _bad(f"{where}.range_deg", rng, ["max > min"])
+    return Hinge(
+        mover,
+        parse_direction(hg.get("axis"), f"{where}.axis"),
+        parse_point(hg.get("origin", [0, 0, 0]), f"{where}.origin"),
+        (lo, hi),
+        _parse_carry(hg.get("carry"), f"{where}.carry", mover, parts),
+        _parse_carry(hg.get("ignore"), f"{where}.ignore", mover, parts),
+    )
+
+
+def _parse_allow(value: Any, where: str) -> Allow:
+    if value is None:
+        return Allow()
+    block = _mapping(value, where, ("max_depth_mm", "max_volume_mm3", "note"))
+    return Allow(
+        _opt_number(block, "max_depth_mm", where, minimum=0.0),
+        _opt_number(block, "max_volume_mm3", where, minimum=0.0),
+        str(block.get("note", "")),
+    )
+
+
+def _mate_ends(
+    block: Mapping[str, Any], where: str, parts: Mapping[str, PartSpec]
+) -> list[str]:
+    ends: list[str] = []
+    for key in ("a", "b"):
+        part = block.get(key)
+        if part not in parts:
+            raise _bad(f"{where}.{key}", part, sorted(parts) or ["(no parts declared)"])
+        ends.append(str(part))
+    if ends[0] == ends[1]:
+        raise _bad(f"{where}.b", ends[1], ["a part different from `a`"])
+    return ends
+
+
 def _parse_mate(index: int, value: Any, parts: Mapping[str, PartSpec]) -> MateSpec:
     where = f"mates[{index}]"
     block = _mapping(
@@ -699,14 +795,7 @@ def _parse_mate(index: int, value: Any, parts: Mapping[str, PartSpec]) -> MateSp
         ),  # fmt: skip
     )
     name = _name(block.get("name", f"mate{index + 1}"), f"{where}.name")
-    ends: list[str] = []
-    for key in ("a", "b"):
-        part = block.get(key)
-        if part not in parts:
-            raise _bad(f"{where}.{key}", part, sorted(parts) or ["(no parts declared)"])
-        ends.append(str(part))
-    if ends[0] == ends[1]:
-        raise _bad(f"{where}.b", ends[1], ["a part different from `a`"])
+    ends = _mate_ends(block, where, parts)
     fit_given = block.get("fit", block.get("fit_type"))
     kind = block.get("kind")
     if kind is None:
@@ -714,71 +803,13 @@ def _parse_mate(index: int, value: Any, parts: Mapping[str, PartSpec]) -> MateSp
     if kind not in KINDS:
         raise _bad(f"{where}.kind", kind, list(KINDS))
     fit = str(fit_given) if fit_given is not None else KIND_DEFAULT_FIT[str(kind)]
-    insertion: Insertion | None = None
-    if block.get("insertion") is not None:
-        ins = _mapping(
-            block["insertion"],
-            f"{where}.insertion",
-            ("part", "axis", "distance_mm", "carry", "ignore"),
-        )
-        mover = str(ins.get("part", ends[1]))
-        if mover not in ends:
-            raise _bad(
-                f"{where}.insertion.part",
-                mover,
-                ends,
-                "The moving part must be one of the mate's two parts.",
-            )
-        insertion = Insertion(
-            mover,
-            parse_direction(ins.get("axis"), f"{where}.insertion.axis"),
-            _number(
-                ins.get("distance_mm", 10.0),
-                f"{where}.insertion.distance_mm",
-                positive=True,
-            ),
-            _parse_carry(ins.get("carry"), f"{where}.insertion.carry", mover, parts),
-            _parse_carry(ins.get("ignore"), f"{where}.insertion.ignore", mover, parts),
-        )
-    hinge: Hinge | None = None
-    if block.get("hinge") is not None:
-        if insertion is not None:
-            raise _bad(f"{where}.hinge", "insertion and hinge", ["insertion OR hinge"])
-        hg = _mapping(
-            block["hinge"],
-            f"{where}.hinge",
-            ("part", "axis", "origin", "range_deg", "carry", "ignore"),
-        )
-        mover = str(hg.get("part", ends[1]))
-        if mover not in ends:
-            raise _bad(f"{where}.hinge.part", mover, ends)
-        rng = hg.get("range_deg", [0.0, 90.0])
-        if not isinstance(rng, list) or len(rng) != 2:
-            raise _bad(f"{where}.hinge.range_deg", rng, ["[min, max] degrees"])
-        lo, hi = (
-            _number(rng[0], f"{where}.hinge.range_deg"),
-            _number(rng[1], f"{where}.hinge.range_deg"),
-        )
-        if hi <= lo:
-            raise _bad(f"{where}.hinge.range_deg", rng, ["max > min"])
-        hinge = Hinge(
-            mover,
-            parse_direction(hg.get("axis"), f"{where}.hinge.axis"),
-            parse_point(hg.get("origin", [0, 0, 0]), f"{where}.hinge.origin"),
-            (lo, hi),
-            _parse_carry(hg.get("carry"), f"{where}.hinge.carry", mover, parts),
-            _parse_carry(hg.get("ignore"), f"{where}.hinge.ignore", mover, parts),
-        )
-    allow = Allow()
-    if block.get("allow") is not None:
-        al = _mapping(
-            block["allow"], f"{where}.allow", ("max_depth_mm", "max_volume_mm3", "note")
-        )
-        allow = Allow(
-            _opt_number(al, "max_depth_mm", f"{where}.allow", minimum=0.0),
-            _opt_number(al, "max_volume_mm3", f"{where}.allow", minimum=0.0),
-            str(al.get("note", "")),
-        )
+    insertion = _parse_insertion(
+        block.get("insertion"), f"{where}.insertion", ends, parts
+    )
+    if block.get("hinge") is not None and insertion is not None:
+        raise _bad(f"{where}.hinge", "insertion and hinge", ["insertion OR hinge"])
+    hinge = _parse_hinge(block.get("hinge"), f"{where}.hinge", ends, parts)
+    allow = _parse_allow(block.get("allow"), f"{where}.allow")
     snap = (
         _parse_snap(block["snap"], f"{where}.snap")
         if block.get("snap") is not None
@@ -903,6 +934,35 @@ def _parse_groups(
     return out
 
 
+def _validate_mate_names(mates: tuple[MateSpec, ...]) -> None:
+    names = [m.name for m in mates]
+    dup = {n for n in names if names.count(n) > 1}
+    if dup:
+        raise _bad("mates[].name", sorted(dup)[0], ["unique mate names"])
+    for mate in mates:
+        if mate.snap is not None:
+            hook_names = [h.name for h in mate.snap.hooks]
+            if len(set(hook_names)) != len(hook_names):
+                raise _bad(
+                    f"mates.{mate.name}.snap.hooks",
+                    "duplicate names",
+                    ["unique hook names"],
+                )
+
+
+def _spec_root(root_raw: Any, path: Path | None, base_dir: Path | None) -> Path:
+    base = (
+        base_dir
+        if base_dir is not None
+        else (path.parent if path is not None else Path.cwd())
+    )
+    return (
+        (base / expand_vars(str(root_raw), "root")).resolve()
+        if root_raw
+        else base.resolve()
+    )
+
+
 def parse_spec(
     doc: Any, *, path: Path | None = None, base_dir: Path | None = None
 ) -> AssemblySpec:
@@ -911,8 +971,17 @@ def parse_spec(
         doc,
         "assembly",
         (
-            "schema", "name", "root", "context", "settings", "parts", "mates", "loads",
-            "groups", "base",
+            "schema",
+            "name",
+            "root",
+            "context",
+            "settings",
+            "parts",
+            "mates",
+            "loads",
+            "groups",
+            "base",
+            "covers",
         ),
     )
     schema = top.get("schema", SCHEMA)
@@ -927,34 +996,12 @@ def parse_spec(
     mates = tuple(
         _parse_mate(i, m, parts) for i, m in enumerate(top.get("mates") or [])
     )
-    names = [m.name for m in mates]
-    dup = {n for n in names if names.count(n) > 1}
-    if dup:
-        raise _bad("mates[].name", sorted(dup)[0], ["unique mate names"])
-    for mate in mates:
-        if mate.snap is not None:
-            hook_names = [h.name for h in mate.snap.hooks]
-            if len(set(hook_names)) != len(hook_names):
-                raise _bad(
-                    f"mates.{mate.name}.snap.hooks",
-                    "duplicate names",
-                    ["unique hook names"],
-                )
+    _validate_mate_names(mates)
     groups = _parse_groups(top.get("groups"), parts)
     base_part = top.get("base")
     if base_part is not None and base_part not in parts:
         raise _bad("base", base_part, sorted(parts))
-    base = (
-        base_dir
-        if base_dir is not None
-        else (path.parent if path is not None else Path.cwd())
-    )
-    root_raw = top.get("root")
-    root = (
-        (base / expand_vars(str(root_raw), "root")).resolve()
-        if root_raw
-        else base.resolve()
-    )
+    root = _spec_root(top.get("root"), path, base_dir)
     return AssemblySpec(
         name=str(top.get("name") or (path.stem if path else "assembly")),
         path=path,
@@ -967,6 +1014,7 @@ def parse_spec(
         raw=dict(top),
         groups=groups,
         base=None if base_part is None else str(base_part),
+        covers=parse_covers(top.get("covers"), parts),
     )
 
 

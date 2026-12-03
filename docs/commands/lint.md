@@ -1,12 +1,14 @@
 # `3d lint` — advisory repository and model lint rules
 
-Runs lightweight advisory lint rules. This is not the full acceptance gate; use
-`dev run test` for the repository gate and `3d check` for geometry/printability acceptance.
+The default modes run lightweight advisory lint rules. Use `dev run test` for the
+repository gate and `3d check` for SCAD geometry/printability acceptance. The
+`--assembly` mode runs the normal blocking assembly gate, including functional covers.
 
 ## Usage
 
 ```
 3d lint [--all | paths...] [options]
+3d lint --assembly SPEC [--json]
 3d lint --printops [--live] [--fleet FILE] [--weigh-days N] [--api URL] [--token TOKEN] [--json]
 ```
 
@@ -21,6 +23,7 @@ Runs lightweight advisory lint rules. This is not the full acceptance gate; use
 | `--warn ID` | Set a model rule to warning level for this run. |
 | `--error ID` | Set a model rule to error level for this run. |
 | `--list-rules` | Print registered model rules. |
+| `--assembly SPEC` | Run the normal `assembly check` on a spec/project, including functional cover contracts. Only `--json` may be combined with this mode. |
 | `--printops` | Lint the PrintOps data instead of code (below). |
 | `--live` | With `--printops`: also compare each reachable printer's heads and nozzles with the fleet (read-only). |
 | `--fleet FILE` | With `--printops`: lint FILE instead of `<repo>/fleet/printers.yaml`. |
@@ -43,6 +46,19 @@ the model reaches heavier render/check loops.
 
 Exit codes: 0 for no failing findings, 1 for repository findings or model findings that
 fail the selected levels, 2 for invalid invocation.
+
+## Functional assembly lint
+
+`3d lint --assembly assembly.yaml --json` runs the same geometric gate as
+`3d assembly check assembly.yaml --json`. It checks the actual posed meshes, not
+source comments or a saved verdict. Every `covers` contract checks all four walls
+from the required mouth to the roof, openings occupied by real components, actual
+rib interference and continuous backing near the roof. Physical fit and retention
+remain **UNVERIFIED** even when the geometry passes.
+
+See [Functional cover contracts](assembly.md#functional-cover-contracts) for the
+schema and supported geometry. Contracts embedded by `assembly position` are
+automatically rechecked by normal print preflight when the source 3MF is present.
 (`--printops`: 1 only for errors; warnings are printed but pass.)
 
 ## PrintOps data (`--printops`)
