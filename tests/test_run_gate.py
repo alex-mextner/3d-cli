@@ -120,13 +120,12 @@ def test_gate_targets_the_local_tree_and_propagates_corrected_root(
                 )
 
 
-def test_rig_test_script_pins_the_project_environment() -> None:
+def test_rig_test_script_delegates_environment_selection_to_native_ci() -> None:
     yaml = pytest.importorskip("yaml")
     rig = yaml.safe_load((ROOT / "rig.yaml").read_text(encoding="utf-8"))
-    script = rig["scripts"]["test"]
-    # Pins uv to the local tree's own environment so a leaked absolute UV_PROJECT_ENVIRONMENT
-    # can't redirect it to a sibling worktree's .venv.
-    assert "UV_PROJECT_ENVIRONMENT=.venv" in script
+    # The trusted native controller pins its isolated environment; the workstation
+    # only captures and verifies the source/result and cannot run this heavy gate.
+    assert rig["scripts"]["test"] == "python3 scripts/test_runpod.py"
 
 
 @pytest.mark.parametrize("changed", ["tests/run_gate.py", "rig.yaml"])

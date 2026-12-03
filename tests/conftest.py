@@ -88,14 +88,17 @@ def _isolate_git_repo_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _isolate_state_home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
-    """`3d printer watch` and the doctor read and WRITE `~/.local/state/3d-cli/` (heartbeats, the delivery ledger,
-    the `NAME.intentional-off` marker that the first answer of a printer clears). On 2026-10-24 a stream test that
-    connected to a fake named like a real printer deleted the owner's real marker. Every test gets its own empty
-    state home; a test that wants a specific one still sets XDG_STATE_HOME itself (the later setenv wins)."""
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("xdg-state")))
-    # the on-demand check's state (`printer_ops.ondemand.state_dir`) lives in the runtime directory: a test that
-    # names a real printer must not read what the real timer wrote for it
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path_factory.mktemp("xdg-runtime")))
+    """Keep each test's config, audit history, state, caches and runtime files private.
+
+    Fake adapters still write audit data. Isolating state alone previously let tests alter
+    real printer history. Later explicit fixture overrides remain supported. Collection
+    and import-time checks also need an isolated outer environment before pytest starts.
+    """
+    root = tmp_path_factory.mktemp("user-homes")
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
+        directory = root / name.lower()
+        directory.mkdir(mode=0o700)
+        monkeypatch.setenv(name, str(directory))
 
 
 @pytest.hookimpl(optionalhook=True)

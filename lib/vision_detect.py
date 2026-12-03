@@ -29,10 +29,14 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -745,7 +749,6 @@ def _live_dispatcher(device: Any, args: argparse.Namespace) -> Any:
     from printer_ops.watch_sinks import Dispatcher
 
     dispatcher = Dispatcher.for_devices([device], dry_run=args.dry_run)
-    dispatcher.start_startup_test([device.name], "vision")
     if args.min_severity:
         severity_rank(args.min_severity)
         dispatcher.min_severity[device.name] = args.min_severity
@@ -824,6 +827,48 @@ def _print_verbose(rep: Any, monitor: Any, name: str) -> None:
         file=sys.stderr,
         flush=True,
     )
+
+
+@contextmanager
+def _vision_stop() -> Iterator[threading.Event]:
+    """A live main-thread SIGTERM requests shutdown after the current complete cycle."""
+    stop = threading.Event()
+    previous = None
+    if threading.current_thread() is threading.main_thread():
+        previous = signal.getsignal(signal.SIGTERM)
+        # A handler installed outside Python cannot be restored through signal.signal.
+        if previous is not None:
+            signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
+    try:
+        yield stop
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def _run_live_cycles(
+    cycle: Any, dispatcher: Any, monitor: Any, printer: str, *, verbose: bool
+) -> int:
+    """Own notification maintenance for this loop; physical pause processing stays synchronous."""
+    closed = True
+    with _vision_stop() as stop:
+        try:
+            dispatcher.start_maintenance()
+            dispatcher.start_startup_test([printer], "vision")
+            while not stop.is_set():
+                rep = cycle.cycle()
+                if verbose:
+                    _print_verbose(rep, monitor, printer)
+                stop.wait(rep.next_delay_s)
+        finally:
+            closed = dispatcher.close() is not False
+            if not closed:
+                print(
+                    f"vision: {printer}: shutdown incomplete; owned notification work is still running",
+                    file=sys.stderr,
+                    flush=True,
+                )
+    return 0 if closed else 1
 
 
 def run_live(args: argparse.Namespace) -> int:
@@ -906,19 +951,15 @@ def run_live(args: argparse.Namespace) -> int:
             WAKE_S
         ),  # a sleeping monitor writes its first fresh frame within ~4 s
     )
-    while True:
+    if args.once:
         rep = cycle.cycle()
-        if args.once:
-            print(
-                json.dumps(
-                    _once_report(args, scorer, monitor, rep, device.name),
-                    ensure_ascii=False,
-                )
-            )
-            return 0
-        if args.verbose:
-            _print_verbose(rep, monitor, device.name)
-        time.sleep(rep.next_delay_s)
+        print(
+            json.dumps(_once_report(args, scorer, monitor, rep, device.name), ensure_ascii=False)
+        )
+        return 0
+    return _run_live_cycles(
+        cycle, dispatcher, monitor, device.name, verbose=args.verbose
+    )
 
 
 def _frame_score_errors() -> tuple[type[Exception], ...]:

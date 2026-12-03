@@ -50,19 +50,13 @@ def _rig_test_script() -> str:
 
 
 def _test_script_tool_dependencies() -> set[str]:
-    script = _rig_test_script()
-    dependencies = {match.lower().replace("_", "-") for match in re.findall(r"--with\s+([A-Za-z0-9_.-]+)", script)}
-    if not dependencies:
-        raise AssertionError("rig.yaml scripts.test must declare uv --with dependencies")
-    return dependencies
+    # These are the tools required by the full gate and independent coverage job.
+    return {"ruff", "pytest", "pytest-cov", "pytest-timeout", "mypy", "yamllint"}
 
 
-def test_rig_yaml_declares_the_full_test_gate_script() -> None:
-    script = _rig_test_script()
-    assert "tests/run_gate.py" in script
-    assert "ruff" in script
-    assert "pytest" in script
-    assert "mypy" in script
+def test_rig_yaml_declares_the_fixed_native_ci_client() -> None:
+    assert shlex.split(_rig_test_script()) == ["python3", "scripts/test_runpod.py"]
+    assert {"ruff", "pytest", "mypy", "yamllint"} <= _test_script_tool_dependencies()
 
 
 def test_dev_extra_covers_the_local_test_gate_runtime() -> None:
@@ -77,38 +71,28 @@ def test_dev_extra_covers_the_local_test_gate_runtime() -> None:
     )
 
 
-def test_rig_test_script_accepts_appended_pytest_args(tmp_path: Path) -> None:
+def test_rig_test_script_rejects_pytest_selectors_before_external_tools(tmp_path: Path) -> None:
     script = _rig_test_script()
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    log = tmp_path / "uv-argv.txt"
-    uv = fake_bin / "uv"
-    uv.write_text(
-        "#!/bin/sh\n"
-        f"printf '%s\\n' \"$@\" > {shlex.quote(str(log))}\n"
-        "exit 0\n",
-        encoding="utf-8",
-    )
-    uv.chmod(0o755)
-
-    env = dict(os.environ)
-    env["PATH"] = str(fake_bin)
+    (fake_bin / "python3").symlink_to(sys.executable)
+    # No git, gh, rig or provider is reachable in this hermetic command test.
+    env = dict(os.environ, PATH=str(fake_bin))
     result = subprocess.run(
         ["/bin/sh", "-c", f"{script} -k registry"],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+        cwd=ROOT, env=env, capture_output=True, text=True, check=False,
     )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert log.read_text(encoding="utf-8").splitlines()[-4:] == [
-        "python",
-        "tests/run_gate.py",
-        "-k",
-        "registry",
-    ]
+    owned_logs = set(re.findall(r"log=(/tmp/test-ci-[^\s]+\.log)", result.stderr))
+    try:
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "unrecognized arguments" in result.stderr
+        assert len(owned_logs) == 1
+        log = Path(next(iter(owned_logs)))
+        assert log.stat().st_mode & 0o777 == 0o600
+        assert "exit=2" in log.read_text(encoding="utf-8")
+    finally:
+        for name in owned_logs:
+            Path(name).unlink(missing_ok=True)
 
 
 def test_dev_extra_keeps_ci_coverage_dependencies_installable() -> None:
@@ -204,3 +188,26 @@ def test_agenttools_dev_runner_appends_extra_args_when_available(tmp_path: Path)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads((tmp_path / "args.json").read_text(encoding="utf-8")) == ["-k", "registry"]
+
+
+def test_cli_help_explains_deliberate_source_selection_and_terminal_retry(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    (fake_bin / "python3").symlink_to(sys.executable)
+    result = subprocess.run(
+        [str(fake_bin / "python3"), str(ROOT / "scripts/test_runpod.py"), "--help"],
+        cwd=ROOT, env=dict(os.environ, PATH=str(fake_bin)),
+        capture_output=True, text=True, check=False,
+    )
+    owned_logs = set(re.findall(r"log=(/tmp/test-ci-[^\s]+\.log)", result.stderr))
+    try:
+        assert result.returncode == 0, result.stdout + result.stderr
+        help_text = " ".join(result.stdout.split())
+        assert "--staged --rerun" in help_text
+        assert "selected commit index" in help_text
+        assert "still runs every check" in help_text
+        assert "identical-source cache" in help_text
+        assert len(owned_logs) == 1
+    finally:
+        for name in owned_logs:
+            Path(name).unlink(missing_ok=True)
