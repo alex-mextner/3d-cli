@@ -126,15 +126,24 @@ class QualityTier:
         )
         self.last = dict(numbers)
         if numbers["status"] != "ok":
+            self.last.update(
+                presence_observed=None, presence_basis="visibility_unavailable"
+            )
             self.judge.feed(QualityReading(now, numbers, z=ctx.z))
             return []
         label = f"fleck {numbers['fleck_frac']:.3f} order {numbers['order']:.2f}"
         image = PQ.annotated_jpeg(img, region, flecks, label)
         if self.once:
             return self._once(numbers, ctx, image)
-        reading = QualityReading(
-            now, numbers, z=ctx.z, present=self._present(img, ctx.z)
+        present = self._present(img, ctx.z)
+        first_layers = ctx.z <= self.cfg.first_layer_z
+        self.last.update(
+            presence_observed=present if first_layers else None,
+            presence_basis="first_layer_comparison"
+            if first_layers
+            else "assumed_above_first_layers",
         )
+        reading = QualityReading(now, numbers, z=ctx.z, present=present)
         v = self.judge.feed(reading)
         self.last.update(
             state=v.state,
@@ -210,6 +219,24 @@ class QualityTier:
     @staticmethod
     def _finding(f: QualityFinding, image: bytes) -> Finding:
         return Finding(f.kind, f.severity, f.text, dict(f.data), image)
+
+    def observation(self) -> dict[str, Any]:
+        """Actual measurement provenance; the later presence assumption is not evidence."""
+        return {
+            **{
+                key: self.last.get(key)
+                for key in (
+                    "status",
+                    "state",
+                    "reason",
+                    "presence_observed",
+                    "presence_basis",
+                    "fleck_frac",
+                    "order",
+                )
+            },
+            "first_layer_z": self.cfg.first_layer_z,
+        }
 
     def once_report(self) -> dict[str, Any]:
         """The `quality` block of `vision --once`: the numbers, the verdict and what it is based on."""

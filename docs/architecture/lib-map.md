@@ -120,13 +120,30 @@ Target package: `lib/geometry/`, with subpackages only when a real boundary appe
   `move_bounds.py` (G-code moves and arc extremes vs axis travel / printable area),
   `force_hatch.py` (the owner's Telegram hatch approval that `3d printer start --force` needs),
   `watch.py` / `watch_run.py` / `watch_sinks.py` (`3d printer watch`: detectors, streams,
-  the event Dispatcher and its staged sinks; agents first, `tg` (with the frame, after the optional
-  automatic pause) only when nobody can judge, as one short message per incident under a per-printer cooldown: `watch.tg_fallback`, on by default), `subscriptions.py` (`3d printer subscribe`: the agent-subscription
-  registry `subscriptions.yaml` and the `SubscriptionSink` every watcher adds),
-  `auto_pause.py` (`watch.pause_without_agent`: the watcher's own claimed, once-per-job native
-  pause for critical verified findings when no agent took the alert; shares `guard.py`'s claim), and
+  the event Dispatcher applies native protection before notification delivery; live subscribers,
+  temporary agents and optional `tg` fallback carry the actual protection outcome. Detector messages
+  use a per-printer cooldown; `watch.tg_fallback` is on by default), `subscriptions.py` (`3d printer subscribe`: the agent-subscription
+  registry `subscriptions.yaml` and the `SubscriptionSink` every watcher adds; CLI parsing and
+  commands live in `subscription_cli.py`, usage text in `subscription_help.py`), `alert_text.py`
+  (shared alert rendering and mandatory reporting of native pause outcomes through an already
+  authorized user-facing channel, including false visual alarms; receipts prevent duplicates),
+  `auto_pause.py` (the watcher's claimed, once-per-job native pause for qualified critical findings;
+  shares `guard.py`'s claim), `pause_delivery.py` (`watch.pause_without_agent`: applies that policy before
+  notifications, records the outcome and attaches it to the trigger without changing its filters),
+  `pause_notices.py` (persistent native pause notices and actual transport receipts; retries preserve
+  the original event time, job, full text and frame paths outside detector-message cooldowns), and
   `printer_agent.py` (`3d printer agent`: the temporary per-printer omp agent in tmux for
-  alerts no live subscriber took, and its handoff).
+  alerts no live subscriber took, and its handoff). The camera monitor lives in `vision.py`,
+  with live cycles in `vision_cycle.py` and status output in `vision_status.py`;
+  `vision_capture_job.py` binds each capture to matching native history before and after acquisition,
+  while `vision_disagreement.py` and `vision_early_layer.py` track persistent uncertainty.
+  `vision_evidence.py` retains selected raw/display frames before alert suppression, records capture
+  metadata and supports SHA-256 checked raw-only replay. `vision_review.py` coordinates opt-in,
+  bounded asynchronous OMP reviews and submits verified live decisions to the guarded dispatcher;
+  `vision_review_inputs.py` selects archived inputs and native job context,
+  `vision_review_contract.py` validates freshness, image hashes, native receipts and job proof,
+  and `vision_review_decision.py` runs the read-only native review and constructs its decision event.
+  `vision_review_cli.py` exposes historical-only `3d printer vision review`, with no printer action.
 - `lib/printers_cli/` — the self-registering `3d printers <sub>` subs (`Sub` + `discover()`, like `printops/cli/`; one module per sub, `list`/`show` stay in `commands/printers.py`): `spools.py` (what is loaded where + Moonraker active-spool agreement, logic in `_spool_view.py`, which also holds the `PRINTER[/HEAD]` slot addressing), `load.py` (`load`/`unload`/`swap`, thin over `printops.cli.spool` with `--dry-run`), `filament.py` (`filament show|set` over `Adapter.set_head_filament`), `doctor.py` and `fw.py` (thin Subs over the two packages below), `_common.py` (parser, 3d-api client, fleet printer names).
 - `lib/printer_doctor/` — engine of `3d printers doctor` (also `3d printer doctor`): `model.py` (Check/Verdict/Fix with risk class safe/needs-yes/manual-only), `context.py` (per-printer cached, injectable reads: Moonraker, web UI probe, systemd, 3d-api), `engine.py` (run, risk-gated `--fix`, verify by re-running the check), `registry.py` (discovers drop-in `checks/*.py`, each defining `CHECKS`), `journal.py` (settings-change record, offline-safe), `targets.py` (which printers), `render.py`; the checks live in `checks/` (reachability, Klippy, trusted_clients, Spoolman link/CORS, active spool vs PrintOps binding, camera, watch units via `printer_ops/deploy_check.py`, registry drift, ...). Reference: `docs/commands/printers-doctor.md`.
 - `lib/printer_fw/` — engine of `3d printers fw` (alias `firmware`): `profiles.py` (YAML profile schema, validator, loader), `probes.py` (read-only probes), `detect.py` (state detection), `plan.py` (shortest transition path), `guards.py` (the runbooks' pitfalls as data-driven checks), `backup.py` (backup pull, manifest, freshness gate), `engine.py` (status/plan/backup/apply and every apply gate), `runner.py` (`CommandRunner` + key-only `SshRunner`; tests inject a fake), `target.py` (fleet printer to endpoint), `render.py`. The vendor profiles are data in `lib/data/firmware/*.yaml`; schema and the shipped table: `docs/printers/firmware-profiles.md`.
