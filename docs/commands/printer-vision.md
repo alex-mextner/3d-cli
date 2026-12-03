@@ -96,8 +96,9 @@ from the device's `watch:` block in `printer-devices.yaml`).
 | kind | severity | when |
 |---|---|---|
 | `vision_spaghetti` | warning, then critical | the trend of the verified score q crosses the alert / the escalated threshold while printing |
-| `vision_spaghetti_vetoed` | info | the raw detector's trend would warn, but the verifier confirms less than 0.3 of it (texture, not filament) |
-| `vision_part_detached` | warning, then critical | the printed part looks lifted/peeled off the plate: bare build plate shows where the near wall of the part should be (details below); on by default with the camera calibration; never pauses |
+| `vision_spaghetti_vetoed` | info | the raw detector's trend would warn, but the verifier confirms less than 0.3 of it; this is unresolved disagreement, not proof of a healthy print |
+| `vision_detector_disagreement` | warning | strong raw detections remain at the existing critical level while the verifier disagrees for 30 s and at least three distinct frames; requires independent visual review, never authorizes a pause |
+| `vision_part_detached` | warning, then critical | the printed part looks lifted/peeled off the plate: bare build plate shows where the near wall of the part should be (details below); on by default with the camera calibration; a confident critical finding can qualify for the configured pause policy |
 | `vision_model_spaghetti` | warning | tier (b): the whole-frame model scores loose filament >= 0.5 on 3 model runs (30 s apart) in a row; a second opinion next to `vision_spaghetti`, never a pause |
 | `vision_model_part_detached`, `vision_model_empty_bed` | warning | tier (b), **off by default** (no skill zero-shot): only with a fitted head (`fit-head`) or a `threshold` in `watch.vision.model`; `vision_model_empty_bed` is only judged once the print is at least `min_z` (10 mm) high |
 | `quality_stringing_warning`, `quality_stringing_severe` | warning | the print-quality tier: white stringing debris on the plate, against the print's own first layers (below); a WARNING event with the marked frame, once per issue and level, **never a pause** |
@@ -111,8 +112,34 @@ from the device's `watch:` block in `printer-devices.yaml`).
 
 Each event fires once per episode. Camera events (`vision_*`) carry the saved frame path in
 `data.frame` (with boxes); `printer_noodle_verdict` comes from the log and has no frame.
-Nothing is sent to the printer except `camera.start_monitor`: vision never pauses or cancels.
-Decide on the event (`3d printer status`, Fluidd), then pause yourself.
+The camera and detection code itself only sends `camera.start_monitor` to the printer.
+Its events enter the shared dispatcher: the [configured critical pause policy](#pause-without-an-agent)
+may pause a verified failure after ownership and current-job checks. Review other findings with
+`3d printer status` or Fluidd and pause manually when needed.
+
+### When the detector and verifier disagree
+
+A verifier veto is not confirmation that the print is healthy. If the raw detector remains at
+its existing critical level, the verified score remains below 30% of it, and at least three
+distinct bright frames span 30 seconds, `vision_detector_disagreement` requests independent
+review. The event is a warning with `review_required: true` and `confirmation: unresolved`.
+It never changes the verified score or authorizes a hardware pause. Brief spikes, the existing
+U1 texture regression, unchanged camera bytes and dark frames do not confirm this request.
+The confirmation resets on a new print, missing camera evidence or resolved disagreement.
+
+Saved camera evidence includes `raw_frame`, the unmodified JPEG bytes, alongside `frame`,
+the existing marked image. The raw path is also listed in `frames` so subscriber messages
+include it even when numerical detector data is truncated. Files use unique names and atomic
+writes. A storage failure keeps the alarm with `evidence_error` and does not advertise an
+unwritten path. Use the raw frame for independent model review or later replay; a marked
+image cannot reproduce the detector's original input.
+
+The K1 incident regression replays recorded numerical scores and timestamps with synthetic,
+distinct frame bytes. Under that assumption the policy requests review, but the recorded
+sequence still produces no critical event and does not itself authorize native PAUSE.
+The raw incident JPEGs were not retained, so the replay cannot establish their uniqueness,
+improved model accuracy or reliable early adhesion detection. A printer without calibrated
+geometry still has no default dedicated detach check.
 
 ### The part-detached check (`vision_part_detached`)
 
@@ -122,7 +149,9 @@ and the newest layer. The plate colour is learnt from the bed pixels outside the
 `gap` is the share of the eroded wall band with that colour. Warning: `gap ≥ 0.25`, or `gap` ≥ 0.12 above the
 lowest gap of this print, for 3 frames in a row; critical: the rise stays ≥ 0.25 for 12 frames. It abstains
 (no event) on a grey plate (chroma < 25), without enough visible plate, below 1.5 mm, or without footprints.
-Never pauses: [`printer guard`](#one-job-automatic-pause) acts on confirmed spaghetti only. The U1 incident it
+The detector itself emits an event. A critical, non-low-confidence result can qualify for the
+[configured critical pause policy](#pause-without-an-agent); the separate
+[`printer guard`](#one-job-automatic-pause) acts on confirmed spaghetti only. The U1 incident it
 was written for, the numbers on the real frame (gap 0.52), its limits and its unmeasured false-positive rate:
 [printer-vision-detached-part.md](../research/printer-vision-detached-part.md). Tuning:
 
@@ -151,9 +180,9 @@ learnt footprint slides in the picture with every layer) and it abstains on a gr
 
 ## One-job automatic pause
 
-`watch`, `vision` and alert delivery are observation paths. Receiving a critical alert does
-not prove a printer was paused. The separate `guard` command explicitly authorizes an
-automatic native PAUSE of one current Moonraker job:
+Receiving a critical alert from `watch` or `vision` does not prove a printer was paused;
+check the configured policy and its recorded outcome. The separate `guard` command explicitly
+authorizes an automatic native PAUSE of one current Moonraker job:
 
 ```bash
 3d printer guard u1 --job-id 00006D --yes
@@ -271,10 +300,26 @@ Labels of the U1's own detector (unisrv `camera.detect_capture`), from Snapmaker
 
 ## Pause without an agent
 
-Alert delivery (`printer watch`, `printer vision`) tries live subscribed sessions, then the
-temporary agent. When both failed, or the agent did not acknowledge within its window (default
-90 s), the watcher itself pauses the print for a small set of findings and tells you over `tg`.
-It only calls the adapter's native pause, never cancel, resume, G-code or start.
+For a qualifying critical finding, `printer watch` and `printer vision` apply the configured
+pause policy before delivering alerts. A subscriber's acknowledgement does not suppress this
+safety action: a read-only observer cannot stop the printer itself. The watcher only calls the
+adapter's native pause, never cancel, resume, G-code or start. The outcome is included in stdout,
+the local event journal and subscriber delivery. It is also attached to its original alert's text and
+structured data, so `vision_*` and critical-only subscriptions receive the result without changing
+their filters. A receipt for that trigger also covers its outcome. Telegram remains optional.
+An observer must report a confirmed pause, an unverified request or a failed attempt through
+its already authorized user-facing channel even when the visual finding is a false alarm.
+Registered local observers report locally. If no registered session took the outcome, the
+existing Telegram route, when enabled, sends that fact before a private temporary agent;
+its ACK alone is not delivery to the user. Successful notices carry a receipt so agents and
+late hand-backs do not repeat them. This grants no additional messaging or printer authority.
+
+The native pause and its verification are synchronous. Alert delivery and the next vision
+cycle wait for their result; a batch from `printer watch --all` can also delay later printers in
+that batch. Moonraker's default 10-second timeout applies to individual requests, and the
+8-second verification interval is not an overall wall-clock deadline: an outstanding request
+can finish later. Separate per-printer watch and vision services keep this wait out of other
+printers' processes, but do not remove the affected printer's notification latency.
 
 It fires only for one of these events (a single table, `QUALIFYING` in
 `lib/printer_ops/auto_pause.py`), at most 10 minutes old:
@@ -300,21 +345,28 @@ Unset means `critical-only` only for a printer that is in the fleet registry wit
 `owner: own` and `access: full`, uses the `moonraker` adapter, and has a camera; everything else
 is `off`. An explicit `critical-only` for another owner's printer, a read-only/offline one or a
 non-Moonraker adapter is refused at startup (exit 2): the watcher never pauses somebody else's
-printer. Set `off` to turn it off.
+printer. Set `off` to turn it off. For compatibility, an existing quiet installation with
+`tg_fallback: false` and no explicit pause policy stays off. To enable protection with local
+reporting only, set `pause_without_agent: critical-only` while keeping `tg_fallback: false`.
 
-The `tg` message is one short message per incident (≤ 5 lines): the worst event as the headline,
+The immediate `tg` message is one short message per incident (≤ 5 lines): the worst event as the headline,
 at most one `+N related: kind, kind` line, and one line about the pause — what job was paused and
 how to resume (Resume on the printer's touchscreen or in Fluidd/Mainsail, `http://HOST` of the
 printer), or `Watcher could NOT pause the print — check the printer.` The watcher never resumes
-or cancels by itself. The pause itself is never limited; only the messages are
-(`watch.message_cooldown_minutes`, default 10: later alerts of the same or lower severity fold
-into one `+N more` line).
+or cancels by itself. An unverified request says that PAUSE was requested but not confirmed.
+Native action notices bypass detector-message cooldowns; ordinary later alerts of the same or
+lower severity still fold into one `+N more` line
+(`watch.message_cooldown_minutes`, default 10). A failed native notice retains its full text and
+frame paths in a private local outbox until actual transport success. Maintenance retries it outside
+that cooldown, with one extra line naming the original event time and job. This delayed message
+reports a historical action, not the current printer state; an unavailable frame falls back to text.
 
-The pause is the step before the emergency `tg` message, so it needs `watch.tg_fallback` (on by
-default): with `tg_fallback: false` the default policy is `off` and an explicit `critical-only` is
-refused (a pause nobody is told about). The acknowledgement window is `watch.agent_ack_seconds`
-(default 90). Every outcome is counted (`auto_pause_*` in `3d printer agent list`) and recorded as
-an `auto_pause` event in `printer-agents/NAME/events.jsonl` and the journal.
+An explicit pause policy is independent of `watch.tg_fallback` and the agent acknowledgement
+window. Subscribers receive the result first. A configured Telegram notice for an otherwise
+unclaimed actionable outcome precedes the private temporary agent; ordinary detector alerts
+retain the subscriber, temporary-agent, Telegram-fallback order. Every pause outcome is counted (`auto_pause_*` in `3d printer agent list`), emitted as
+an `auto_pause` event to local output and subscribers, and recorded in
+`printer-agents/NAME/events.jsonl` and the settings journal. `--dry-run` never creates a pauser.
 
 ## How it decides
 

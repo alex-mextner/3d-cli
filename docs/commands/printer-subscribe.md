@@ -1,4 +1,4 @@
-# `3d printer subscribe` — printer alerts go to an AI agent first, to the user only when nobody can judge
+# `3d printer subscribe` — printer alerts and automatic pause outcomes
 
 Camera and firmware detectors are noisy: a U1 "noodle" alert (raw p 0.832) on a healthy print
 went straight to the user's phone. Now every `3d printer watch` and `3d printer vision` delivers
@@ -13,13 +13,23 @@ and messages the user only when it is
 1. a **verified-live** omp session that **explicitly** subscribed with `3d printer subscribe`
    (no session is ever guessed; liveness is asked afresh before every delivery and a send
    counts only with the session's `accepted` receipt — a dead session is never sent to);
-2. otherwise, for warning+ events, the printer's
+2. an actionable native pause outcome that no registered session took is reported through the
+   configured `tg` route, when enabled, before a private temporary agent can accept it;
+3. otherwise, for warning+ events, the printer's
    [temporary agent](#the-temporary-printer-agent) — an omp session in tmux started for it;
-3. only when **nobody can judge** — no live subscriber, and the agent cannot start (3 tries) or is
-   not up within 90 s even after one silent restart — the watcher tells the user itself through
-   `tg`: one short message per incident, with the frame
+4. for other alerts, when **nobody can judge** — no live subscriber, and the agent cannot start
+   (3 tries) or is not up within 90 s even after one silent restart — the watcher tells the user
+   itself through `tg`: one short message per incident, with the frame
    ([When nobody can judge](#when-nobody-can-judge)); `watch.tg_fallback` is on unless set to
-   `false`. This is the only case where a printer alert goes straight to the user.
+   `false`.
+
+Configured critical protection runs before these notification routes. A live subscriber or a
+false-alarm visual assessment does not undo an already applied native pause. Confirmed pauses,
+unverified requests and failed attempts must reach an already authorized user-facing channel,
+even when the image looks healthy. Registered local observers report locally; a private tmux
+pane is not delivery to the user. A successful native notice carries a receipt so the temporary
+agent and late hand-backs do not repeat it. This adds no messaging or printer authority.
+See [Configured critical pauses](#configured-critical-pauses).
 
 ## Usage
 
@@ -268,6 +278,31 @@ pauses with `3d printer pause` if that command exists and calls the user with `t
 3d printer agent handoff u1 --summary 'two noodle alerts, both false (purge line); user not told'
 ```
 
+## Configured critical pauses
+
+`watch.pause_without_agent: critical-only` applies the existing evidence, ownership, adapter
+and current-job checks before any subscriber or fallback delivery. A successful observer
+acknowledgement cannot suppress it. The native action remains once per job and never resumes
+or cancels the print. Its result is recorded locally and attached to the triggering alert,
+so restrictive kind/severity subscriptions receive the operational outcome as well.
+
+Telegram is optional. With `watch.tg_fallback: false`, an omitted pause policy keeps the
+legacy `off` default; an explicit `pause_without_agent: critical-only` enables protection
+with local reporting. Explicit `off` and dry-run remain inert. The pause is independent of
+message cooldowns. When Telegram is already enabled and no registered session takes an
+actionable outcome, its factual notice also bypasses detector-message cooldowns and precedes
+the private temporary agent. The pending alert batch is included once; only qualifying findings
+from the same frame and job inherit the pause result. A successful send marks the actual delivered
+batch, so later fallback does not send it again. Its successful send starts the ordinary-alert
+cooldown without discarding previously folded alerts; a new native action still bypasses that
+cooldown. A failed send changes neither the delivery receipt nor the limiter. The full native
+notice and its frame paths remain in a private local outbox for maintenance retries, independently
+of ordinary alert cooldowns. A delayed notice adds the original event time and job; it reports that
+historical action, not the current printer state. A missing or refused frame falls back to the same
+factual text. Only actual transport success marks the notice delivered.
+Full qualification rules and synchronous timing limits are documented in
+[Pause without an agent](printer-vision.md#pause-without-an-agent).
+
 ## When nobody can judge
 
 No live subscriber took a warning+ event and the temporary agent could not (every start try
@@ -275,19 +310,15 @@ failed, it did not show up in `omp-live` within the acknowledgement window even 
 restart, or it was restarted less than 10 minutes ago). Then the watcher does not drop it and
 does not log it away:
 
-1. **Pause** — for the few high-confidence critical findings of a printer with
-   `watch.pause_without_agent: critical-only` (the default for own, `access: full` printers with
-   a camera), the watcher first pauses the print itself, once per job, and never resumes or
-   cancels: [Pause without an agent](printer-vision.md#pause-without-an-agent). The pause is
-   never limited by the message cooldown below.
-2. **Tell the user** — ONE short `tg --tag problem [--photo FRAME]... "<text>"` per incident,
-   at most 5 lines: `<printer>: <the most severe event, first line, ≤ 200 chars>`, then at most
+1. **Tell the user** — when `watch.tg_fallback` is enabled, ONE short `tg --tag problem [--photo FRAME]... "<text>"` per incident,
+   at most 5 immediate lines (a delayed native notice adds one timestamp/job line):
+   `<printer>: <the most severe event, first line, ≤ 200 chars>`, then at most
    one `+N related: kind, kind` line for the other events of the batch (kinds only, deduped), then
-   one line about the pause (`Watcher PAUSED the print (FILE). Resume: printer screen or
-   Fluidd/Mainsail http://HOST` / `Watcher could NOT pause the print — check the printer.`). The
+   the factual native pause outcome if one was attempted (confirmed, unverified or failed). The
    exception, the G-code error and the PAUSED state of one incident arrive in one batch and make
    one message. The text never says why no agent took it and carries no raw G-code or data. A
-   refused tag or photo is retried as plain text: the words always go out. `tg` is found in
+   refused tag or photo is retried as plain text. If that also fails, a native pause notice remains
+   pending with its full factual text. `tg` is found in
    `PATH`, then `~/.local/bin` (a unit's `PATH` is minimal).
    **Cooldown:** after a message, further alerts of the same or lower severity for that printer
    (default 10 minutes, `watch.message_cooldown_minutes`) are only counted
@@ -296,7 +327,7 @@ does not log it away:
    severity than anything already sent in the incident passes once. The state is shared by every
    watcher process (`limiter` in `printer-subscriptions.json`), so `watch` and `vision` together
    keep to one message.
-3. **Count it** — every link of the chain that fails bumps a per-printer counter in
+2. **Count it** — every link of the chain that fails bumps a per-printer counter in
    `printer-subscriptions.json`, shown by `3d printer agent list` and `3d printer subscriptions`
    (`delivery failures u1: agent_start_failed 1, subscriber_dead 3`):
 
@@ -312,8 +343,9 @@ does not log it away:
 | `fallback_tg_folded` | alerts held by the message cooldown (sent as one `+N more` line) |
 | `auto_pause_paused`, `_pause_unverified`, `_failed`, `_skipped` | outcomes of the automatic pause |
 
-`watch.tg_fallback: false` removes the guarantee (and the automatic pause with it: a pause
-nobody is told about is refused). `watch.agent_fallback: false` only removes the temporary agent.
+`watch.tg_fallback: false` disables this direct Telegram fallback. An explicitly configured
+critical pause still runs and is reported through local stdout, audit and subscription delivery.
+`watch.agent_fallback: false` only removes the temporary agent.
 
 **A service never holds alerts.** `--dry-run` makes every sink print instead of send. It is
 refused when stderr is the journal (`3d printer watch|vision --dry-run` in a systemd unit exits 2
@@ -324,7 +356,8 @@ delivered") — the 2026-10-22 PAUSED alert was swallowed by a unit that ran `wa
 ## Delivery order
 
 1. The watcher's per-printer filters run first: `--min-severity` and the dedup window.
-2. FIRST stage: stdout, `--exec`, `--steer` targets and the session subscriptions. One
+2. Configured critical protection runs and attaches its factual result to the triggering alert.
+3. FIRST stage: stdout, `--exec`, `--steer` targets and the session subscriptions. One
    `tg-ctl omp-live status` call per batch, **never cached**, resolves every session (it drops a
    registry entry whose pid is gone, probes each socket within 10 s). A dead, ambiguous or
    unreachable session is never sent to: it is recorded in the state file, counted, marked dead
@@ -332,8 +365,11 @@ delivered") — the 2026-10-22 PAUSED alert was swallowed by a unit that ran `wa
    never stops the watcher. A send counts only with the host's `accepted` receipt for that
    request id and session (no receipt, or no answer within 30 s = failed). `--steer all` with no
    session up does not count as a delivery.
-3. LAST_RESORT stage: the temporary printer agent, for warning+ events no agent took.
-4. FALLBACK stage: [pause, then `tg`](#when-nobody-can-judge) — on unless
+4. If no registered session took a `paused`, `pause_unverified` or `failed` native outcome,
+   report that fact through the existing `tg` route when enabled. Its successful delivery receipt
+   accompanies the alert; a private temporary agent's ACK cannot replace this user-facing notice.
+5. LAST_RESORT stage: the temporary printer agent, for warning+ events no agent took.
+6. FALLBACK stage: [direct `tg` delivery](#when-nobody-can-judge) — on unless
    `watch.tg_fallback: false` in `printer-devices.yaml`, only for the warning+ events no agent
    took (info events never page the user), as one short message per incident. The removed `--tg` /
    `--tg-always` flags and the yaml key `tg:` are still read, as `tg_fallback: true` with a

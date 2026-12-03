@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 
 from printer_ops.base import PAUSED, PRINTING, PrinterCommError
 from printer_ops.camera import MONITOR_PATH
+from printer_ops.vision_disagreement import DisagreementTracker
 
 KEEPALIVE_S = (
     60.0  # camera.start_monitor renewal; the U1 monitor lapses after a few minutes
@@ -68,34 +69,48 @@ class Frame:
 EOI_TAIL_MAX = 64
 
 
+def _jpeg_next_marker(data: bytes, offset: int, scanned: bool) -> int | None:
+    if data[offset] == 0xFF:
+        return offset
+    if not scanned:
+        return None
+    offset = data.find(b"\xff", offset)
+    return offset if 0 <= offset < len(data) - 1 else None
+
+
+def _jpeg_segment_end(data: bytes, offset: int) -> int | None:
+    if offset + 3 >= len(data):
+        return None
+    end = offset + 2 + int.from_bytes(data[offset + 2 : offset + 4], "big")
+    return end if end <= len(data) else None
+
+
+def _jpeg_standalone(marker: int) -> bool:
+    """Byte stuffing, TEM and restart markers have no length-bearing payload."""
+    return marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD7
+
+
 def _jpeg_end(data: bytes) -> int | None:
-    """Index just past the EOI that closes the image, walking the marker segments by length
-    (so FFD9/FFDA bytes inside APP/COM payloads or an EXIF thumbnail never count), or None when
-    the data ends before EOI. Scan data byte-stuffs 0xFF, so there FFxx is a real marker."""
-    i, n, scanned = 2, len(data), False
-    while i + 1 < n:
-        if data[i] != 0xFF:
-            if not scanned:
-                return None  # garbage between header segments
-            i = data.find(b"\xff", i)  # skip entropy-coded scan data to the next 0xFF
-            if i == -1:
-                return None
-            continue
-        marker = data[i + 1]
-        if marker == 0xFF:  # fill byte before a marker
-            i += 1
-        elif marker in (0x00, 0x01) or 0xD0 <= marker <= 0xD7:  # stuffed 0xFF / TEM / RSTn
-            i += 2
-        elif marker == 0xD9:
-            return i + 2 if scanned else None
-        elif i + 3 >= n:
+    """Find the real EOI, ignoring marker bytes inside APP/COM payloads and thumbnails."""
+    offset, scanned = 2, False
+    while offset + 1 < len(data):
+        marker_offset = _jpeg_next_marker(data, offset, scanned)
+        if marker_offset is None:
             return None
+        offset = marker_offset
+        marker = data[offset + 1]
+        if marker == 0xFF:
+            offset += 1
+        elif _jpeg_standalone(marker):
+            offset += 2
+        elif marker == 0xD9:
+            return offset + 2 if scanned else None
         else:
-            seg_end = i + 2 + int.from_bytes(data[i + 2 : i + 4], "big")
-            if seg_end > n:
+            end = _jpeg_segment_end(data, offset)
+            if end is None:
                 return None
             scanned = scanned or marker == 0xDA
-            i = seg_end
+            offset = end
     return None
 
 
@@ -177,7 +192,9 @@ class MoonrakerCamera:
         # A camera streamer (mjpg-streamer, ustreamer, go2rtc) sends whole in-memory frames, so
         # encoder padding is safe there; a file under Moonraker's /server/files/ (the U1
         # monitor.jpg) is rewritten in place, so a tail could belong to the previous frame.
-        in_place = "/server/files/" in urlsplit(self.url).path  # also behind a proxy prefix
+        in_place = (
+            "/server/files/" in urlsplit(self.url).path
+        )  # also behind a proxy prefix
         self.tail_max = 0 if in_place else EOI_TAIL_MAX
         self._last_keepalive = float("-inf")
 
@@ -285,36 +302,44 @@ def _line_ts(h: str, m: str, s: str, frac: str, now: float) -> float:
     return t.timestamp()
 
 
-def parse_klippy_verdicts(text: str, now: float | None = None) -> list[NpuVerdict]:
-    now = time.time() if now is None else now
+def _line_verdicts(line: str, now: float) -> list[NpuVerdict]:
+    match = _VERDICT.match(line)
+    if not match:
+        return []
+    try:
+        info = ast.literal_eval(match.group(5))
+    except (ValueError, SyntaxError):
+        return []
+    result = info.get("result") if isinstance(info, dict) else None
+    if not isinstance(result, dict):
+        return []
+    timestamp = _line_ts(
+        match.group(1), match.group(2), match.group(3), match.group(4), now
+    )
     out: list[NpuVerdict] = []
-    for line in text.splitlines():
-        m = _VERDICT.match(line)
-        if not m:
+    for label, value in result.items():
+        if not isinstance(value, dict) or "obj_probs" not in value:
             continue
         try:
-            info = ast.literal_eval(m.group(5))
-        except (ValueError, SyntaxError):
-            continue
-        result = info.get("result") if isinstance(info, dict) else None
-        if not isinstance(result, dict):
-            continue
-        ts = _line_ts(m.group(1), m.group(2), m.group(3), m.group(4), now)
-        for label, v in result.items():
-            if not isinstance(v, dict) or "obj_probs" not in v:
-                continue
-            try:  # firmware-controlled values: a malformed one skips the entry, not the loop
-                out.append(
-                    NpuVerdict(
-                        ts,
-                        str(label).strip().lower(),  # compared against fixed label names
-                        float(v.get("obj_probs") or 0.0),
-                        float(v.get("obj_areas") or 0.0),
-                        int(v.get("obj_cnts") or 0),
-                    )
+            out.append(
+                NpuVerdict(
+                    timestamp,
+                    str(label).strip().lower(),
+                    float(value.get("obj_probs") or 0.0),
+                    float(value.get("obj_areas") or 0.0),
+                    int(value.get("obj_cnts") or 0),
                 )
-            except (TypeError, ValueError):
-                continue
+            )
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def parse_klippy_verdicts(text: str, now: float | None = None) -> list[NpuVerdict]:
+    now = time.time() if now is None else now
+    out = [
+        verdict for line in text.splitlines() for verdict in _line_verdicts(line, now)
+    ]
     # The log is chronological; only the date is guessed. A line dated after a later line is
     # from an earlier day (a tail spanning midnight or a day of silence), not "just now".
     later = None
@@ -368,6 +393,19 @@ class KlippyLogTap:
             raise PrinterCommError(
                 f"klippy.log from {self.host}: HTTP {status}", command="printer vision"
             )
+        complete = self._consume(status, data, headers)
+        # klippy.log times are the printer's clock; the monitor compares them with the host's.
+        # Date the lines by the printer's own `Date:` header and shift them onto the host clock,
+        # so a skewed printer clock neither hides nor replays verdicts.
+        host_now = time.time() if now is None else now
+        printer_now = _http_date(headers.get("date"))
+        skew = 0.0 if printer_now is None or now is not None else printer_now - host_now
+        verdicts = parse_klippy_verdicts(
+            complete.decode("utf-8", "replace"), host_now + skew
+        )
+        return [replace(v, ts=v.ts - skew) for v in verdicts] if skew else verdicts
+
+    def _consume(self, status: int, data: bytes, headers: dict[str, str]) -> bytes:
         start = (
             0 if status == 200 else (_content_start(headers.get("content-range")) or 0)
         )
@@ -380,16 +418,7 @@ class KlippyLogTap:
             data = data.split(b"\n", 1)[1] if b"\n" in data else b""
         self.offset = end
         complete, _, self._partial = (self._partial + data).rpartition(b"\n")
-        # klippy.log times are the printer's clock; the monitor compares them with the host's.
-        # Date the lines by the printer's own `Date:` header and shift them onto the host clock,
-        # so a skewed printer clock neither hides nor replays verdicts.
-        host_now = time.time() if now is None else now
-        printer_now = _http_date(headers.get("date"))
-        skew = 0.0 if printer_now is None or now is not None else printer_now - host_now
-        verdicts = parse_klippy_verdicts(
-            complete.decode("utf-8", "replace"), host_now + skew
-        )
-        return [replace(v, ts=v.ts - skew) for v in verdicts] if skew else verdicts
+        return complete
 
 
 @dataclass(frozen=True)
@@ -594,14 +623,24 @@ class NpuLabel(NamedTuple):
 
 
 NPU_LABELS: dict[str, NpuLabel] = {
-    "noodle": NpuLabel(True, "loose filament (spaghetti)", "the U1 pauses itself after several hits"),
-    "residue": NpuLabel(True, "residue on the print", "the U1 pauses itself after several hits"),
-    "item": NpuLabel(True, "a foreign object on the bed", "the U1 pauses the start (dirty bed)"),
+    "noodle": NpuLabel(
+        True, "loose filament (spaghetti)", "the U1 pauses itself after several hits"
+    ),
+    "residue": NpuLabel(
+        True, "residue on the print", "the U1 pauses itself after several hits"
+    ),
+    "item": NpuLabel(
+        True, "a foreign object on the bed", "the U1 pauses the start (dirty bed)"
+    ),
     "nozzle": NpuLabel(False, "the nozzle itself", "no action"),
-    "legend_text": NpuLabel(False, "the markings printed on the build plate", "no action"),
+    "legend_text": NpuLabel(
+        False, "the markings printed on the build plate", "no action"
+    ),
     "extrusion_line": NpuLabel(False, "a purge/extrusion line on the bed", "no action"),
 }
-UNKNOWN_NPU_LABEL = NpuLabel(True, "a label this firmware version did not document", "check the camera")
+UNKNOWN_NPU_LABEL = NpuLabel(
+    True, "a label this firmware version did not document", "check the camera"
+)
 
 
 @dataclass(frozen=True)
@@ -660,17 +699,25 @@ class VisionMonitor:
     )
     _spaghetti: _Edge = field(default_factory=_Edge)
     _vetoed: _Edge = field(default_factory=_Edge)
+    _disagreement: _Edge = field(default_factory=_Edge)
+    _disagreement_watch: DisagreementTracker = field(
+        default_factory=DisagreementTracker
+    )
     _stale: _Edge = field(default_factory=_Edge)
     _dark: _Edge = field(default_factory=_Edge)
     _npu: _Edge = field(default_factory=_Edge)
     _findings: dict[str, _Edge] = field(default_factory=dict)  # per Finding.kind
 
     def lost_contact(self, now: float) -> None:
-        """The printer did not answer a status poll. Only the FIRST failure of an outage counts: the
-        next `set_job` measures how long the printer was gone. Trackers and the last job stay as
-        they are, so a blip changes nothing."""
+        """Keep the job and score history across a blip, but restart continuous observation.
+
+        Only the first failure dates the outage for `set_job`. Missing status polls break the
+        evidence sequence even when the same job returns before the new-print timeout.
+        """
         if self.lost_since is None:
             self.lost_since = now
+        self._disagreement_watch.reset()
+        self._disagreement.rise(None)
 
     def set_job(
         self,
@@ -707,6 +754,8 @@ class VisionMonitor:
         if started:
             self.tracker.reset_print()
             self.raw_tracker.reset_print()
+            self._disagreement_watch.reset()
+            self._disagreement.rise(None)
         if state not in (PRINTING, PAUSED):
             self.progress = None
         elif progress is not None or started:
@@ -732,13 +781,7 @@ class VisionMonitor:
             self.last_change = now
         events: list[Any] = []
         if not self.printing:
-            for edge in (self._stale, self._dark, self._spaghetti, self._vetoed):
-                edge.rise(None)
-            for edge in self._findings.values():
-                edge.rise(None)
-            self.last_change = self.last_digest = (
-                None  # idle frames are not fetched: restart the clock
-            )
+            self._reset_idle()
             return None, events
         stale_for = now - self.last_change
         if self._stale.rise(WARNING if stale_for >= self.limits.stale_s else None):
@@ -755,6 +798,8 @@ class VisionMonitor:
                 )
             )
         if self._stale.active or frame is None:
+            self._disagreement_watch.reset()
+            self._disagreement.rise(None)
             return None, events
         s = self.score(frame.jpeg)
         if self._dark.rise(WARNING if s.luma < self.limits.dark_luma else None):
@@ -770,9 +815,28 @@ class VisionMonitor:
                     {"luma": round(s.luma, 1)},
                 )
             )
-        level = self.tracker.update(s.signal)
-        raw = self.raw_tracker.update(s.p) if s.q is not None else None
-        data = {
+        events += self._spaghetti_events(frame, s, now)
+        events += self._finding_events(frame, s)
+        return s, events
+
+    def _reset_idle(self) -> None:
+        self._disagreement_watch.reset()
+        for edge in (
+            self._stale,
+            self._dark,
+            self._spaghetti,
+            self._vetoed,
+            self._disagreement,
+        ):
+            edge.rise(None)
+        for edge in self._findings.values():
+            edge.rise(None)
+        self.last_change = self.last_digest = (
+            None  # idle frames are not fetched: restart the clock
+        )
+
+    def _score_data(self, s: FrameScore) -> dict[str, Any]:
+        return {
             "p": round(s.p, 3),
             "q": None if s.q is None else round(s.q, 3),
             "trend": round(self.tracker.adjusted, 3),
@@ -786,6 +850,12 @@ class VisionMonitor:
                 )
             ],
         }
+
+    def _spaghetti_events(self, frame: Frame, s: FrameScore, now: float) -> list[Any]:
+        level = self.tracker.update(s.signal)
+        raw = self.raw_tracker.update(s.p) if s.q is not None else None
+        data = self._score_data(s)
+        events: list[Any] = []
         if self._spaghetti.rise(level) and level is not None:
             what = (
                 "print looks like spaghetti"
@@ -806,7 +876,8 @@ class VisionMonitor:
             )
         # The detector alone would have alerted but the verifier disagrees (it confirms less
         # than VETO_RATIO of the raw score): an info event (to subscribers that asked for info)
-        # so an agent can audit the veto; never a warning. A verified failure whose trend just
+        # so an agent can audit the veto. Sustained strong disagreement also requests
+        # independent review below. A verified failure whose trend just
         # lags the raw one is not a veto.
         vetoed = (
             INFO
@@ -824,14 +895,57 @@ class VisionMonitor:
                     self._vetoed,
                     f"the spaghetti detector fires but the verifier sees no loose filament "
                     f"({self._describe(s)}, raw trend {self.raw_tracker.adjusted:.2f}); "
-                    "probably texture, not a failure",
+                    "detectors disagree; this does not establish that the print is healthy",
                     frame,
                     s,
                     {**data, "raw_trend": round(self.raw_tracker.adjusted, 3)},
                 )
             )
-        events += self._finding_events(frame, s)
-        return s, events
+        events += self._review_disagreement(frame, s, now, raw, level, data)
+        return events
+
+    def _review_disagreement(
+        self,
+        frame: Frame,
+        s: FrameScore,
+        now: float,
+        raw: str | None,
+        level: str | None,
+        data: dict[str, Any],
+    ) -> list[Any]:
+        review = self._disagreement_watch.update(
+            qualifying=(
+                raw == CRITICAL
+                and level != CRITICAL
+                and s.q is not None
+                and s.q < VETO_RATIO * s.p
+                and s.luma >= self.limits.dark_luma
+            ),
+            now=now,
+            jpeg=frame.jpeg,
+        )
+        if self._disagreement_watch.confirmed and not review:
+            return []  # repeated bytes do not publish evidence or end the active episode
+        if not self._disagreement.rise(WARNING if review else None) or not review:
+            return []
+        return [
+            self._event(
+                "vision_detector_disagreement",
+                WARNING,
+                self._disagreement,
+                "persistent strong spaghetti detections disagree with the crop verifier; "
+                "a print failure has NOT been ruled out. Inspect the raw camera frame "
+                "independently; do not treat the verifier's veto as a healthy print",
+                frame,
+                s,
+                {
+                    **data,
+                    "raw_trend": round(self.raw_tracker.adjusted, 3),
+                    "review_required": True,
+                    "confirmation": "unresolved",
+                },
+            )
+        ]
 
     def _finding_events(self, frame: Frame, s: FrameScore) -> list[Any]:
         """One event per episode of each Finding kind; a kind absent from this frame clears."""
@@ -861,7 +975,11 @@ class VisionMonitor:
     def npu(self, verdicts: list[NpuVerdict], now: float) -> list[Any]:
         """The printer's own detector: one warning per noodle episode, while printing."""
         ignored = self.limits.npu_ignored_labels
-        hits = [v for v in verdicts if v.label not in ignored and v.prob >= self.limits.npu_threshold]
+        hits = [
+            v
+            for v in verdicts
+            if v.label not in ignored and v.prob >= self.limits.npu_threshold
+        ]
         if hits:
             self.last_npu = max(hits, key=lambda v: v.prob)
         recent = (
@@ -906,14 +1024,9 @@ class VisionMonitor:
     ) -> Any:
         from printer_ops.watch import Event
 
+        data = dict(data)  # Evidence paths/errors belong to this event, not its sibling events.
         if frame is not None and self.evidence_dir is not None:
-            data["frame"] = str(self._save(kind, frame, score))
-            if (
-                image is not None
-            ):  # e.g. reference | now | changed pixels, next to the frame
-                path = Path(data["frame"]).with_suffix(".evidence.jpg")
-                path.write_bytes(image)
-                data["evidence"] = str(path)
+            self._retain_evidence(kind, frame, score, data, image)
         ts = frame.ts if frame is not None else time.time()
         return Event(
             self.printer,
@@ -925,17 +1038,46 @@ class VisionMonitor:
             ts=ts,
         )
 
+    def _retain_evidence(
+        self,
+        kind: str,
+        frame: Frame,
+        score: FrameScore | None,
+        data: dict[str, Any],
+        image: bytes | None,
+    ) -> None:
+        from printer_ops.vision_evidence import atomic_bytes
+
+        try:
+            path = self._save(kind, frame, score)
+            raw_path = str(path.with_suffix(".raw.jpg"))
+            data.update(frame=str(path), raw_frame=raw_path)
+            # Existing subscription messages enumerate data.frames outside their truncated
+            # numerical payload. Keep the legacy marked data.frame and expose the raw input.
+            previous = data.get("frames", [])
+            data["frames"] = [
+                raw_path,
+                *(previous if isinstance(previous, list) else [previous]),
+            ]
+            if image is not None:
+                evidence = path.with_suffix(".evidence.jpg")
+                atomic_bytes(evidence, image)
+                data["evidence"] = str(evidence)
+        except OSError as exc:
+            # Evidence storage must not swallow an otherwise valid failure alarm.
+            data["evidence_error"] = f"camera evidence could not be saved: {exc}"
+
     def _save(self, kind: str, frame: Frame, score: FrameScore | None) -> Path:
         assert self.evidence_dir is not None
-        self.evidence_dir.mkdir(parents=True, exist_ok=True)
+        from printer_ops.vision_evidence import save_pair
+
         stamp = datetime.fromtimestamp(frame.ts, timezone.utc).strftime(
             "%Y%m%dT%H%M%SZ"
         )
-        path = self.evidence_dir / f"{self.printer}-{stamp}-{kind}.jpg"
+        stem = f"{self.printer}-{stamp}-{kind}"
         data = (
             self.annotate(frame.jpeg, score)
             if self.annotate and score and score.boxes
             else frame.jpeg
         )
-        path.write_bytes(data)
-        return path
+        return save_pair(self.evidence_dir, stem, frame.jpeg, data)

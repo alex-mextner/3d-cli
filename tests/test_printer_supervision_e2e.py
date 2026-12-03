@@ -10,7 +10,7 @@ omp, tmux, systemctl or Home Assistant:
 
 The watch half is `MoonrakerStream.run()` against the scripted websocket of test_printer_watch_power_cycle.py;
 the vision half is `VisionCycle` (test_printer_vision_cycle.py's fakes) feeding the REAL Dispatcher chain of
-test_printer_alert_delivery.py (subscriptions -> temporary agent -> tg -> AutoPauser)."""
+test_printer_alert_delivery.py (AutoPauser -> subscriptions -> temporary agent -> tg)."""
 
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ def xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         ("XDG_CONFIG_HOME", "config"),
         ("XDG_STATE_HOME", "state"),
         ("XDG_CACHE_HOME", "cache"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_RUNTIME_DIR", "runtime"),
     ):
         monkeypatch.setenv(var, str(tmp_path / sub))
     monkeypatch.chdir(tmp_path)
@@ -75,6 +77,11 @@ def critical_finding(clock: Clock, n: int) -> Event:
     )  # fmt: skip
 
 
+def injection_due(synthetic: bool, state: str, elapsed: float, injected: int, resumed: bool) -> bool:
+    return (synthetic and state in ("printing", "paused") and elapsed >= PRINT_AT + 120
+            and (injected == 0 or (injected == 1 and resumed)))
+
+
 def the_day(
     xdg: Path, monkeypatch: pytest.MonkeyPatch, scores: list[float], *, synthetic: bool
 ) -> Day:
@@ -95,9 +102,8 @@ def the_day(
     printer = rig.printer
     printer.down = True
     claims = xdg / "claims"
-    chain.tg_sink.attach(
-        "u1",
-        pauser=AutoPauser(
+    chain.set_pauser(
+        AutoPauser(
             "u1",
             adapter=lambda: printer,
             claim_dir=claims,
@@ -124,12 +130,7 @@ def the_day(
         day.unreachable_cycles += report.error is not None
         if report.frame is not None and day.first_frame_at is None:
             day.first_frame_at = clock.now
-        if (
-            synthetic
-            and printer.state in ("printing", "paused")
-            and t >= PRINT_AT + 120
-            and (injected == 0 or (injected == 1 and resumed))
-        ):
+        if injection_due(synthetic, printer.state, t, injected, resumed):
             injected += 1
             chain.d.process([critical_finding(clock, injected)])
         chain.agents.join(30)

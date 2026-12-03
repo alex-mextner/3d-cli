@@ -1,108 +1,22 @@
 #!/bin/bash
-# =============================================================================
-# 3d-cli REPO-DEV pre-commit gate (TRACKED source of truth).
-#
-# Runs the repo's own dev gate before each commit: ruff -> shellcheck -> pytest -> mypy,
-# with pytest limited to the tests the changed files can affect (`tests/run_gate.py --fast`);
-# the full suite runs in CI (which `gh ship` waits for) and on demand via `dev run test`.
-# Prefer `dev run test` (the primary runner surface). If the external dev CLI is
-# unavailable or cannot execute the repo script, fall back to the literal
-# rig.yaml scripts.test command. The commit is blocked if any step fails or no
-# runner can execute checks.
-#
-# This is DISTINCT from the `3d init` user-facing template
-# (assets/templates/pre-commit): that one gates a *user's* .scad project via
-# `3d check`. This hook gates THIS repo's own Python source. Both can exist;
-# they live in different repos and never collide.
-#
-# Install into .git/hooks/pre-commit with: scripts/install-dev-hooks.sh
-# Bypass (rare, discouraged): git commit --no-verify
-# =============================================================================
+# 3d-cli repo gate; orchestration lives in the adjacent Python helper.
+# Install both files with scripts/install-dev-hooks.sh. The helper selects the
+# staged full-CI snapshot, or the compatible gate on an older linked worktree.
+# This is distinct from assets/templates/pre-commit for users' .scad projects.
 set -euo pipefail
 
-cd "$(git rev-parse --show-toplevel)" || exit 1
-
-echo "=== 3d-cli pre-commit: ruff -> shellcheck -> pytest (changed files) -> mypy ==="
-
-# The installed hook is shared by every worktree; a branch cut before the fast gate has a
-# run_gate.py that would hand `--fast` to pytest as an unknown option, so it gets the full gate.
-gate_args=""
-if [ -f tests/run_gate.py ] && [[ "$(< tests/run_gate.py)" == *'FAST_FLAG = "--fast"'* ]]; then
-    gate_args="--fast"
-fi
-export PRECOMMIT_GATE_ARGS="$gate_args"
-
-# Use the project-scoped dev runner; rig.yaml scripts.test owns the actual command.
-if command -v dev >/dev/null 2>&1; then
-    set +e
-    if [ -n "$gate_args" ]; then
-        dev run --repo-only test -- "$gate_args"
-    else
-        dev run --repo-only test
-    fi
-    dev_rc=$?
-    set -e
-    if [ "$dev_rc" -eq 0 ]; then
-        exit 0
-    fi
-    if [ "$dev_rc" -ne 2 ] && [ "$dev_rc" -ne 127 ]; then
-        exit "$dev_rc"
-    fi
-    echo "[pre-commit] dev CLI could not execute repo-local scripts.test (exit $dev_rc); falling back to rig.yaml scripts.test." >&2
-else
-    echo "[pre-commit] dev CLI not found; falling back to rig.yaml scripts.test." >&2
-fi
-
-python_bin=".venv/bin/python"
-if [ ! -x "$python_bin" ] && command -v python3 >/dev/null 2>&1; then
-    python_bin="$(command -v python3)"
-fi
+hook_path="${BASH_SOURCE[0]}"
+case "$hook_path" in
+    /*) ;;
+    *) hook_path="$PWD/$hook_path" ;;
+esac
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+python_bin="$root/.venv/bin/python"
 if [ ! -x "$python_bin" ]; then
-    echo "[pre-commit] neither .venv/bin/python nor python3 is available; cannot read rig.yaml." >&2
-    exit 1
+    if ! python_bin="$(command -v python3)"; then
+        echo "[pre-commit] neither .venv/bin/python nor python3 is available; cannot run the gate." >&2
+        exit 1
+    fi
 fi
-
-"$python_bin" - <<'PY'
-from __future__ import annotations
-
-import os
-import subprocess
-import sys
-from pathlib import Path
-from typing import Any, cast
-
-root = Path.cwd()
-rig_path = root / "rig.yaml"
-
-
-try:
-    text = rig_path.read_text(encoding="utf-8")
-except Exception as exc:
-    print(f"[pre-commit] failed to read {rig_path}: {exc}", file=sys.stderr)
-    sys.exit(1)
-
-try:
-    import yaml
-except ImportError:
-    print("[pre-commit] PyYAML is required to read rig.yaml; run `uv sync --extra dev` first.", file=sys.stderr)
-    sys.exit(1)
-
-try:
-    rig = cast(dict[str, Any], yaml.safe_load(text))
-except Exception as exc:
-    print(f"[pre-commit] failed to parse {rig_path}: {exc}", file=sys.stderr)
-    sys.exit(1)
-scripts = rig.get("scripts") if isinstance(rig, dict) else None
-script: object = scripts.get("test") if isinstance(scripts, dict) else None
-
-if not isinstance(script, str) or not script.strip():
-    print("[pre-commit] rig.yaml must define a non-empty scripts.test command.", file=sys.stderr)
-    sys.exit(1)
-
-gate_args = os.environ.get("PRECOMMIT_GATE_ARGS", "")
-print(f"[pre-commit] running rig.yaml scripts.test fallback {gate_args}".rstrip() + ".", flush=True)
-result = subprocess.run(f"{script} {gate_args}".rstrip(), cwd=root, shell=True, executable="/bin/sh")
-sys.exit(result.returncode)
-PY
-
-echo "=== pre-commit checks passed — commit allowed ==="
+exec "$python_bin" "${hook_path%/*}/pre_commit.py" "$@"
