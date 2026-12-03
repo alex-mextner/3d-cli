@@ -669,6 +669,9 @@ def _vision_findings(
             )
         )
     elif vision.doc.get("supervising") is True:
+        if vision.doc.get("observability") == "degraded":
+            add(Finding(WARN, "camera supervision degraded: "
+                        + str(vision.doc.get("observation_reason") or "material has not been visually verified")))
         frame_age = _stamp_age(vision.doc, "last_frame_ts", now)
         if frame_age is None or frame_age > FRAME_STALE_S:
             add(
@@ -880,6 +883,8 @@ def _worker_detail(a: Assessment, kind: str) -> str:
         )
         if frame is not None:
             extra += f", last frame {_age(frame)} ago"
+        if observation := a.vision.doc.get("observability"):
+            extra += f", visual observation {observation}"
     return extra
 
 

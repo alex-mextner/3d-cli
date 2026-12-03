@@ -207,8 +207,9 @@ def _plate_map(
 @dataclass
 class FixedBedDetach:
     """UNCALIBRATED fallback of the same idea, for a printer whose camera and bed do not move
-    against each other (a gantry-moves-Z printer such as the Creality K1 SE: the plate sits at
-    the same pixels at every Z) and that has no camera calibration, so no footprint prism.
+    against each other throughout Z travel, verified for that camera/bed arrangement. It has
+    no camera calibration and therefore no footprint prism; a moving Z bed does not meet
+    the fixed-view assumption merely because the printer uses CoreXY motion.
 
     The footprint is LEARNT instead: a few frames `baseline_gap_s` apart at the start of the
     print; what is not plate colour inside `roi` in ALL of them is the part (the moving

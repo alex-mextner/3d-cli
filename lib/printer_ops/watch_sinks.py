@@ -25,8 +25,12 @@ AGENT FIRST: camera/detector alerts are often false (a U1 "noodle" at p 0.83 on 
   print reached the user), so the watchers message the user themselves only when nobody can
   judge: an agent decides. Sinks run in stages: FIRST (stdout, exec, steer, session
   subscriptions), then LAST_RESORT (the temporary printer agent: only events no agent took),
-  then FALLBACK (tg, optional pause): only events no agent took at all — no live subscriber and
+  then FALLBACK (tg): only events no agent took at all — no live subscriber and
   the agent could not be started, or did not acknowledge in time.
+
+NATIVE SAFETY: configured critical-only pauses run before those delivery stages. A
+  Telegram opt-out or an observer receipt cannot suppress a verified physical runout.
+  The native outcome is recorded locally and travels with the original event to sinks.
 
 DELIVERY IS ACKNOWLEDGED: `OmpLive.send` counts a message as delivered only with the live host's
   `accepted` receipt for that request id and session, and `OmpLive.sessions()` is asked afresh
@@ -187,7 +191,7 @@ class Ledger(Protocol):
 
 
 class Pauser(Protocol):
-    """auto_pause.AutoPauser: pauses the print for a qualifying critical event, once per job."""
+    """Native pause with durable job/episode claims for qualified critical events."""
 
     def pause(self, events: list[Event]) -> PauseResult | None: ...
 
@@ -385,12 +389,15 @@ class TgSink(Sink):
                 continue
             if result is None:
                 continue
-            self._count(printer, f"auto_pause_{result.outcome}")
-            _log(f"{printer}: automatic pause {result.outcome}: {result.detail}")
-            if self.on_pause is not None:
-                self.on_pause(result)
-            out[printer] = pause_lines(result)
+            out[printer] = self._pause_message(result)
         return out
+
+    def _pause_message(self, result: PauseResult) -> list[str]:
+        self._count(result.printer, f"auto_pause_{result.outcome}")
+        _log(f"{result.printer}: automatic pause {result.outcome}: {result.detail}")
+        if self.on_pause is not None:
+            self.on_pause(result)
+        return pause_lines(result)
 
     def startup_test(self, printers: list[str], *, role: str = "watch", now: float | None = None) -> bool | None:
         """Prove at start that the user can be reached: ONE `[TEST]` message through the same `tg` command line
@@ -439,31 +446,37 @@ class TgSink(Sink):
             _log(f"tg refused the tagged/photo message ({first}); sent the text alone")
 
     def deliver(self, events: list[Event], suppressed: int = 0) -> None:
-        paused = self._paused(events)   # before any limiting: the safety step is never held back
+        paused = self._paused(events)
         now = self.clock()
         errors: list[Exception] = []
         for printer in dict.fromkeys(e.printer for e in events):
             mine = [e for e in events if e.printer == printer]
-            cooldown = self.cooldowns.get(printer, DEFAULT_COOLDOWN_S)
-            adm = Admission(True)
-            if self.ledger is not None:
-                adm = self.ledger.admit(printer, max(severity_rank(e.severity) for e in mine),
-                                        [e.kind for e in mine], now, cooldown)
-            if not adm.send:
-                self._count(printer, "fallback_tg_folded", len(mine))
-                _log(f"{printer}: tg message folded by the {cooldown / 60:g} min cooldown "
-                     f"({', '.join(dict.fromkeys(e.kind for e in mine))})")
-                continue
             try:
-                self._send(short_text(printer, mine, paused.get(printer, []), adm), tg_frames(mine))
-                self._count(printer, "fallback_tg_sent")
-            except Exception as exc:  # the other printers of the batch still get theirs
-                self._count(printer, "fallback_tg_failed")
-                if self.ledger is not None:
-                    self.ledger.restore_limiter(printer, adm.before)
+                self._deliver_printer(printer, mine, paused.get(printer, []), now)
+            except Exception as exc:
                 errors.append(exc)
         if errors:
             raise errors[0]
+
+    def _deliver_printer(self, printer: str, events: list[Event], paused: list[str], now: float) -> None:
+        cooldown = self.cooldowns.get(printer, DEFAULT_COOLDOWN_S)
+        admission = Admission(True)
+        if self.ledger is not None:
+            admission = self.ledger.admit(printer, max(severity_rank(e.severity) for e in events),
+                                          [e.kind for e in events], now, cooldown)
+        if not admission.send:
+            self._count(printer, "fallback_tg_folded", len(events))
+            _log(f"{printer}: tg message folded by the {cooldown / 60:g} min cooldown "
+                 f"({', '.join(dict.fromkeys(e.kind for e in events))})")
+            return
+        try:
+            self._send(short_text(printer, events, paused, admission), tg_frames(events))
+            self._count(printer, "fallback_tg_sent")
+        except Exception:
+            self._count(printer, "fallback_tg_failed")
+            if self.ledger is not None:
+                self.ledger.restore_limiter(printer, admission.before)
+            raise
 
     def maintain(self) -> None:
         """Send the `+N more: kinds` line of every printer whose cooldown has ended."""
@@ -529,12 +542,13 @@ class OmpLive:
             matchers.append(lambda h: t.lower() in str(h.get("title") or "").lower())
         for match in matchers:
             sel = [h for h in hosts if match(h)]
-            if sel:
-                if len(sel) > 1:
-                    names = "; ".join(f"{h.get('pid')} {h.get('title')!r}" for h in sel)
-                    raise RuntimeError(f"steer target {t!r} matches {len(sel)} sessions ({names}); "
-                                       "use the sessionId (prefix) or pid")
-                return sel
+            if not sel:
+                continue
+            if len(sel) > 1:
+                names = "; ".join(f"{h.get('pid')} {h.get('title')!r}" for h in sel)
+                raise RuntimeError(f"steer target {t!r} matches {len(sel)} sessions ({names}); "
+                                   "use the sessionId (prefix) or pid")
+            return sel
         raise RuntimeError(f"no live omp session matches {t!r} (see: omp-steer list)")
 
     def send(self, host: dict[str, Any], text: str) -> None:
@@ -651,6 +665,8 @@ class Dispatcher:
         self._startup: threading.Thread | None = None
         self._lock = threading.RLock()   # process() vs late fallbacks from sink threads
         self.last_event: dict[str, dict[str, Any]] = {}
+        self.pausers: dict[str, Pauser] = {}
+        self.pause_ledgers: dict[str, Ledger] = {}
 
     def add(self, printer: str, sinks: Iterable[Sink], min_severity: str = INFO,
             dedup_s: float | None = None) -> None:
@@ -677,12 +693,17 @@ class Dispatcher:
         """Route one printer by its validated `watch_run.settings_for` result, plus the
         `3d printer subscribe` registry (every printer, so watch and vision reach subscribers
         without flags; the registry is re-read when it changes)."""
-        from printer_ops.printer_agent import PrinterAgents, PrinterAgentSink, record_event
+        from printer_ops.printer_agent import PrinterAgents, PrinterAgentSink
         from printer_ops.subscriptions import DeliveryState, SubscriptionSink
 
         if dry_run:
             refuse_dry_run_service(printer)
         state = DeliveryState()
+        if settings.get("pause_policy", "off") != "off" and not dry_run:
+            from printer_ops.auto_pause import AutoPauser
+
+            self.pausers[printer] = AutoPauser(printer)
+            self.pause_ledgers[printer] = state
         sinks = [*sinks_for(settings["sinks"], dry_run=dry_run), SubscriptionSink(dry_run=dry_run, state=state)]
         # Managed subscribers may be intentionally read-only. Never replace a missing
         # managed agent with a broader default agent when the operator disables fallback.
@@ -694,13 +715,7 @@ class Dispatcher:
         if route is not None and isinstance(route.sink, TgSink) and printer in route.printers:
             tg = route.sink
             tg.ledger = state
-            tg.on_pause = lambda result: record_event(result.to_event())
-            pauser = None
-            if settings.get("pause_policy", "off") != "off":
-                from printer_ops.auto_pause import AutoPauser
-
-                pauser = AutoPauser(printer)
-            tg.attach(printer, pauser=pauser, cooldown_s=settings.get("message_cooldown_s", DEFAULT_COOLDOWN_S))
+            tg.attach(printer, cooldown_s=settings.get("message_cooldown_s", DEFAULT_COOLDOWN_S))
 
     def startup_test(self, printers: list[str], role: str = "watch") -> dict[str, bool | None]:
         """Send each real tg route's `[TEST]` message (`TgSink.startup_test`); a dry-run route is not tg and sends none.
@@ -764,21 +779,43 @@ class Dispatcher:
         with self._lock:
             return self._process(batch)
 
-    def _process(self, batch: list[Event]) -> list[Event]:
+    def process_review(self, batch: list[Event]) -> dict[str, dict[str, Any]]:
+        """Return factual native guard receipts independently of notification delivery."""
+        with self._lock:
+            receipts: dict[str, dict[str, Any]] = {}
+            self._process(batch, review_receipts=receipts)
+            return receipts
+
+    def process_protection(self, batch: list[Event]) -> dict[str, dict[str, Any]]:
+        """Correlate guard outcomes with exact camera triggers, never observer ACKs."""
+        with self._lock:
+            receipts: dict[str, dict[str, Any]] = {}
+            self._process(batch, protection_receipts=receipts)
+            return receipts
+
+    def _process(self, batch: list[Event], *, review_receipts: dict[str, dict[str, Any]] | None = None,
+                 protection_receipts: dict[str, dict[str, Any]] | None = None) -> list[Event]:
+        # Protection is independent of notification severity floors and deduplication.
+        outcomes = self._pause_before_delivery(batch)
         now = self.clock()
         events = [e for e in batch if self.accept(e, now)]
+        if review_receipts is not None:
+            from printer_ops.vision_pause_receipts import review_receipts as native_review_receipts
+
+            review_receipts.update(native_review_receipts(outcomes))
+        if protection_receipts is not None:
+            from printer_ops.vision_pause_receipts import protection_receipts as native_protection_receipts
+
+            protection_receipts.update(native_protection_receipts(batch, outcomes))
+        events = [*events, *outcomes]
         for e in events:
             self.last_event[e.printer] = e.to_json()
+        return self._deliver_accepted(events, now)
+
+    def _deliver_accepted(self, events: list[Event], now: float) -> list[Event]:
         taken: set[int] = set()
         for route in sorted(self.routes.values(), key=lambda r: r.sink.stage):
-            mine = [e for e in events if e.printer in route.printers]
-            if route.sink.stage != FIRST:
-                left = [e for e in mine if id(e) not in taken]
-                if route.sink.stage == FALLBACK:
-                    route.sink.stats.left_to_agent += len(mine) - len(left)
-                    # what no agent is meant to take (info) is no emergency
-                    left = [e for e in left if severity_rank(e.severity) >= severity_rank(WARNING)]
-                mine = left
+            mine = self._events_for_route(route, events, taken)
             if not mine:
                 continue
             got = self._deliver(route, mine, now)
@@ -786,20 +823,52 @@ class Dispatcher:
                 taken.update(id(e) for e in got)
         return [e for e in events if id(e) in taken]
 
+    @staticmethod
+    def _events_for_route(route: _Route, events: list[Event], taken: set[int]) -> list[Event]:
+        mine = [e for e in events if e.printer in route.printers]
+        if route.sink.stage == FIRST:
+            return mine
+        left = [e for e in mine if id(e) not in taken]
+        if route.sink.stage == FALLBACK:
+            route.sink.stats.left_to_agent += len(mine) - len(left)
+            return [e for e in left if severity_rank(e.severity) >= severity_rank(WARNING)]
+        return left
+
+    def _pause_before_delivery(self, events: list[Event]) -> list[Event]:
+        outcomes: list[Event] = []
+        for printer in dict.fromkeys(e.printer for e in events):
+            pauser = self.pausers.get(printer)
+            if pauser is None:
+                continue
+            try:
+                result = pauser.pause([e for e in events if e.printer == printer])
+            except Exception as exc:
+                _log(f"{printer}: automatic pause crashed: {exc.__class__.__name__}: {exc}")
+                continue
+            if result is None:
+                continue
+            outcome = result.to_event()
+            outcomes.append(outcome)
+            _log(f"{printer}: automatic pause {result.outcome}: {result.detail}")
+            self._record_pause_outcome(result, outcome)
+        return outcomes
+
+    def _record_pause_outcome(self, result: PauseResult, outcome: Event) -> None:
+        from printer_ops.printer_agent import record_event
+
+        try:
+            ledger = self.pause_ledgers.get(result.printer)
+            if ledger is not None:
+                ledger.bump(result.printer, f"auto_pause_{result.outcome}", 1)
+            record_event(outcome)
+        except Exception as exc:
+            _log(f"{result.printer}: could not record automatic pause outcome: {exc}")
+
     def _deliver(self, route: _Route, events: list[Event], now: float) -> list[Event]:
         """-> the events that reached the sink's target ([] when held back or failed)."""
         sink = route.sink
-        if sink.rate is not None:
-            limit, per = sink.rate
-            while route.sent and now - route.sent[0] > per:
-                route.sent.popleft()
-            critical = any(e.severity == CRITICAL for e in events)
-            if len(route.sent) >= limit and not critical:
-                route.held += len(events)
-                sink.stats.suppressed += len(events)
-                # a --steer agent that is only rate-limited and was reached last time still has
-                # them (its next message counts them); a dead one does not
-                return events if sink.agent and route.last_ok else []
+        if self._rate_limited(route, events, now):
+            return events if sink.agent and route.last_ok else []
         try:
             got = sink.deliver(events, suppressed=route.held)
         except Exception as exc:  # a sink must never kill the watcher
@@ -815,6 +884,20 @@ class Dispatcher:
         reached = events if got is None else list(got)
         sink.stats.delivered += len(reached)
         return reached
+
+    @staticmethod
+    def _rate_limited(route: _Route, events: list[Event], now: float) -> bool:
+        if route.sink.rate is None:
+            return False
+        limit, per = route.sink.rate
+        while route.sent and now - route.sent[0] > per:
+            route.sent.popleft()
+        critical = any(e.severity == CRITICAL for e in events)
+        if len(route.sent) >= limit and not critical:
+            route.held += len(events)
+            route.sink.stats.suppressed += len(events)
+            return True
+        return False
 
     # ---- threaded front -----------------------------------------------------------------
     def submit(self, event: Event) -> None:

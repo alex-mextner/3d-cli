@@ -12,10 +12,10 @@ and level, a debris trend), then hands the result to VisionMonitor as `Finding`s
                             can reach the auto-pauser, and this tier cannot produce one);
                             notice -> an INFO event (subscribers that asked for info), report only otherwise.
 
-PRESENCE: during the first layers (Z <= `first_layer_z`) the print's first frame is the empty-plate reference and
-  the part stands on the plate once a frame differs from it (the same colour difference as the bed check); past
-  them a part is always there. A print adopted mid-way has no empty reference: judged from its first layer-above
-  frame on, its baseline is whatever it looks like then. Needs the camera
+PRESENCE: during the first layers (Z <= `first_layer_z`) the first observed frame is a comparison reference;
+  it is not proof of an empty plate or absent material. Later frames use the same colour difference as the bed
+  check. Above this phase the existing judge assumes presence, while observation metadata explicitly remains
+  unknown. A print adopted mid-way has only the baseline visible then. Needs the camera
   position context (`ContextTap`: the print's Z and the plate region at that Z); without it the tier is silent
   and says why in `--once`.
 
@@ -126,15 +126,17 @@ class QualityTier:
         )
         self.last = dict(numbers)
         if numbers["status"] != "ok":
+            self.last.update(
+                presence_observed=None, presence_basis="visibility_unavailable"
+            )
             self.judge.feed(QualityReading(now, numbers, z=ctx.z))
             return []
         label = f"fleck {numbers['fleck_frac']:.3f} order {numbers['order']:.2f}"
         image = PQ.annotated_jpeg(img, region, flecks, label)
         if self.once:
             return self._once(numbers, ctx, image)
-        reading = QualityReading(
-            now, numbers, z=ctx.z, present=self._present(img, ctx.z)
-        )
+        present = self._presence_observation(img, ctx.z)
+        reading = QualityReading(now, numbers, z=ctx.z, present=present)
         v = self.judge.feed(reading)
         self.last.update(
             state=v.state,
@@ -167,9 +169,27 @@ class QualityTier:
             )
         ]
 
+    def _presence_observation(self, img: np.ndarray, z: float) -> bool:
+        had_reference = self.base is not None
+        present = self._present(img, z)
+        observed: bool | None = None
+        basis = "assumed_above_first_layers"
+        if z <= self.cfg.first_layer_z:
+            basis = (
+                "first_layer_comparison" if had_reference else "first_layer_baseline"
+            )
+        # Pixel differences also contain gantry motion, glare and illumination changes.
+        # They remain useful to the existing quality judge, but neither a changed nor
+        # an unchanged baseline independently verifies deposited material.
+        changed = present if had_reference and z <= self.cfg.first_layer_z else None
+        self.last.update(
+            presence_observed=observed, presence_basis=basis, appearance_changed=changed
+        )
+        return present  # Preserve the existing quality judge's boolean input.
+
     def _present(self, img: np.ndarray, z: float) -> bool:
-        """The part stands on the plate. Past the first layers it certainly does; during them the frame must differ
-        from the print's first (empty-plate) frame."""
+        """Compare early frames with the first observed frame, which may already contain material.
+        Above the configured early phase the existing quality judge assumes presence."""
         import cv2
 
         if z > self.cfg.first_layer_z:
@@ -210,6 +230,25 @@ class QualityTier:
     @staticmethod
     def _finding(f: QualityFinding, image: bytes) -> Finding:
         return Finding(f.kind, f.severity, f.text, dict(f.data), image)
+
+    def observation(self) -> dict[str, Any]:
+        """Actual measurement provenance; the later presence assumption is not evidence."""
+        return {
+            **{
+                key: self.last.get(key)
+                for key in (
+                    "status",
+                    "state",
+                    "reason",
+                    "presence_observed",
+                    "presence_basis",
+                    "appearance_changed",
+                    "fleck_frac",
+                    "order",
+                )
+            },
+            "first_layer_z": self.cfg.first_layer_z,
+        }
 
     def once_report(self) -> dict[str, Any]:
         """The `quality` block of `vision --once`: the numbers, the verdict and what it is based on."""

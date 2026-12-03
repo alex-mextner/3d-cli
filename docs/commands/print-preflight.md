@@ -130,7 +130,7 @@ entries), else from `Tn` tool-change lines, else tool 0.
 
 Options:
 
-- `--printer NAME` — a printer from [`3d printer list`](printer.md); its state is read, never changed. Axis limits come from its `axis_limits` in `printer-devices.yaml`, else Moonraker printers report Klipper's `stepper_x`/`stepper_y` `position_min`/`position_max`: `3d print-preflight out/part.gcode --printer u1`
+- `--printer NAME` — a printer from [`3d printer list`](printer.md); its state is read, never changed. Axis limits come from its `axis_limits` in `printer-devices.yaml`, else Moonraker printers report Klipper's `stepper_x`/`stepper_y` `position_min`/`position_max`: `3d print-preflight out/part.gcode --printer u1`. Live Moonraker preflight also checks physical presence sensors for the G-code's used heads. Absent filament, disabled protection or an unreadable presence sensor FAILs. Unused heads, feed-inlet flags and RFID do not establish required-path presence; ordinary motion encoders cannot verify static filament and report SKIP.
 - `--axis-limits SPEC` — X/Y travel as `X0:X1,Y0:Y1`, or a printer name whose `axis_limits` (and `trusted_macros`) come from `printer-devices.yaml` (no network); overrides the limits `--printer` reports: `3d print-preflight out/roof.gcode --axis-limits -5:229,-0.5:227`, `3d print-preflight out/roof.gcode --axis-limits k1se`
 - `--source-3mf FILE` — the project 3MF the G-code was sliced from: runs the head-sequence check on it and `3d halves-check`: `3d print-preflight out/base.gcode --printer u1 --source-3mf print/base.3mf`
 - `--visible [OBJ:]SPEC` — a visible side for `3d visible-faces --gcode` (`x<V`, `y>V`, `all`; repeatable): `3d print-preflight out/walls.gcode --visible 'WALL*:y<104.8'`

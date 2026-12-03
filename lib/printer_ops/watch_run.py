@@ -15,9 +15,9 @@ WHAT: one thread per printer keeps a websocket open and feeds its detector (watc
 
 READ-ONLY: the only frames ever sent on the stream are the JSON-RPC queries above and the K1
   heartbeat reply — never a G-code, start, pause or cancel. The single, opt-out exception is
-  outside the stream: for a printer with `watch.pause_without_agent` (default on for own
-  printers with access full and a camera) a high-confidence critical finding that NO agent could
-  judge pauses the print through the adapter (auto_pause.py), once per job, never resume/cancel.
+  outside the stream: an explicit `watch.pause_without_agent: critical-only` policy pauses
+  qualified critical findings before alert delivery, independently of Telegram or agent
+  receipts. Native job binding and durable job/filament-episode claims remain mandatory.
 
 HEARTBEAT: a JSON file (default ~/.local/state/3d-cli/watch/<names>.json) rewritten every
   `heartbeat_s` with per-printer connection/state/last-message age and per-sink counters,
@@ -75,7 +75,8 @@ RETRY_MAX_S = 30.0         # a powered-off printer is polled at most this far ap
 GOOD_SESSION_S = 120.0     # a session that ran this long resets the wait to RETRY_FIRST_S
 
 USAGE = """3d printer watch NAME... | --all [options]
-  Subscribe to the printers' live state (read-only) and report anomalies as events:
+  Read the printers' live state and report anomalies as events; a configured critical-only
+  policy can also pause a verified failure before notification delivery:
   state changes (paused/error/cancelled/complete/started), printer exceptions (U1 defect
   detection, e.g. code 2 "detected noodle"), G-code errors (`!!`) and warnings, filament
   runout/motion stop, heaters not reaching or drifting off target, bed target dropped to 0
@@ -116,11 +117,13 @@ Sinks (several at once; per printer also from printer-devices.yaml `<name>.watch
                           line (at most once an hour across restarts) and asserts tg's exit code: a tg
                           that refuses is an `ERROR` line in the log and `failed` / `last_error` of the
                           `tg` sink in the heartbeat file; the watcher keeps running. Not in --dry-run.
-  pause (emergency)       before that message, a high-confidence critical finding (verified
-                          vision_spaghetti, vision_part_detached; docs/commands/printer-vision.md
+  pause (emergency)       before alert delivery, a high-confidence critical finding (verified
+                          physical filament absence, vision_spaghetti, vision_part_detached; docs/commands/printer-vision.md
                           #pause-without-an-agent) pauses the print if `watch.pause_without_agent`
                           is `critical-only` (the default for own, access: full printers with a
-                          camera; `off` disables it). Never resumes or cancels.
+                          camera; `off` disables it). An explicit policy also works with
+                          tg_fallback: false. Legacy quiet installs remain off unless explicitly
+                          enabled. Outcomes are journalled locally. Never resumes or cancels.
 
 Options:
   --all                    every printer in printer-devices.yaml
@@ -265,12 +268,8 @@ def settings_for(device: Device, opts: dict[str, Any]) -> dict[str, Any]:
     from printer_ops.auto_pause import resolve_policy
 
     pause_policy = resolve_policy(device, cfg.get("pause_without_agent"))
-    if pause_policy != "off" and not sinks["tg_fallback"]:
-        if cfg.get("pause_without_agent") is not None:
-            raise InvalidArgument(f"{where}.pause_without_agent", str(cfg["pause_without_agent"]),
-                                  ["off", f"or tg_fallback: true ({device.name}: a pause nobody is told about)"],
-                                  command="printer", extra=f"Fix {device.source}.")
-        pause_policy = "off"   # the default never pauses silently
+    if cfg.get("pause_without_agent") is None and not sinks["tg_fallback"]:
+        pause_policy = "off"  # Legacy quiet installs stay off; explicit safety policy is independent of delivery.
     return {
         "sinks": sinks,
         "pause_policy": pause_policy,

@@ -14,6 +14,7 @@ from the device's `watch:` block in `printer-devices.yaml`).
                        [--lead-in N] [--printer NAME] [--no-verify] [--scene] [--no-detach] [--json]
                        [--model [--model-class CLASS]]
 3d printer vision record NAME DIR [--interval S] [--max N] [--timeout S] [--snapshot URL|PATH] [--no-keepalive]
+3d printer vision review SOURCE --model PROVIDER/MODEL [--context CONTEXT.json] [--timeout S] [--output DIR] [--json]
 3d printer vision fetch-model [--tier a|b|all]
 3d printer vision doctor [NAME...] [--json]
 3d printer vision fit-head --class CLASS --pos PATH... --neg PATH... [--every N] [--l2 X]
@@ -30,7 +31,7 @@ from the device's `watch:` block in `printer-devices.yaml`).
 - `--snapshot` — camera URL or Moonraker path, overriding the printer's `watch.vision.camera`.
 - `--no-keepalive` — do not send `camera.start_monitor` (only `moonraker-monitor` cameras need it; see U1 camera below).
 - `--no-npu` — do not read the printer's own detector verdicts from klippy.log (read only where the printer has one: `watch.vision.npu`, default on for a `moonraker-monitor` camera).
-- `--evidence` — where event frames are saved (default `~/.cache/3d-cli/vision/evidence/`).
+- `--evidence` — where original frames, overlays and capture manifests are saved (default `~/.local/share/3d-cli/vision/evidence/`, respecting `XDG_DATA_HOME`). Originals are retained separately for replay and independent review.
 - `--no-verify` — skip stage 2 (the CLIP verifier); the trend then runs on the raw Obico score,
   which on the U1 fires on speckled walls. For debugging only.
 - `--no-geometry` — ignore the camera calibration (no bed-volume mask, no bed-change or part-detached detectors).
@@ -97,7 +98,7 @@ from the device's `watch:` block in `printer-devices.yaml`).
 |---|---|---|
 | `vision_spaghetti` | warning, then critical | the trend of the verified score q crosses the alert / the escalated threshold while printing |
 | `vision_spaghetti_vetoed` | info | the raw detector's trend would warn, but the verifier confirms less than 0.3 of it (texture, not filament) |
-| `vision_part_detached` | warning, then critical | the printed part looks lifted/peeled off the plate: bare build plate shows where the near wall of the part should be (details below); on by default with the camera calibration; never pauses |
+| `vision_part_detached` | warning, then critical | the printed part looks lifted/peeled off the plate: bare build plate shows where the near wall of the part should be (details below); on by default with camera calibration; critical, high-confidence findings can request a guarded pause |
 | `vision_model_spaghetti` | warning | tier (b): the whole-frame model scores loose filament >= 0.5 on 3 model runs (30 s apart) in a row; a second opinion next to `vision_spaghetti`, never a pause |
 | `vision_model_part_detached`, `vision_model_empty_bed` | warning | tier (b), **off by default** (no skill zero-shot): only with a fitted head (`fit-head`) or a `threshold` in `watch.vision.model`; `vision_model_empty_bed` is only judged once the print is at least `min_z` (10 mm) high |
 | `quality_stringing_warning`, `quality_stringing_severe` | warning | the print-quality tier: white stringing debris on the plate, against the print's own first layers (below); a WARNING event with the marked frame, once per issue and level, **never a pause** |
@@ -111,7 +112,7 @@ from the device's `watch:` block in `printer-devices.yaml`).
 
 Each event fires once per episode. Camera events (`vision_*`) carry the saved frame path in
 `data.frame` (with boxes); `printer_noodle_verdict` comes from the log and has no frame.
-Nothing is sent to the printer except `camera.start_monitor`: vision never pauses or cancels.
+With protection disabled, vision only reads observations and may call `camera.start_monitor`. With `watch.pause_without_agent: critical-only`, verified critical evidence can request the native PAUSE through the guarded action path described below. Vision never resumes or cancels.
 Decide on the event (`3d printer status`, Fluidd), then pause yourself.
 
 ### The part-detached check (`vision_part_detached`)
@@ -269,52 +270,47 @@ Labels of the U1's own detector (unisrv `camera.detect_capture`), from Snapmaker
 | `extrusion_line` | in the clean-bed answer: a purge/extrusion line; the firmware ignores it | no |
 | anything else | a label a later firmware may add | yes (better a question than a miss) |
 
-## Pause without an agent
+## Guarded automatic pause
 
-Alert delivery (`printer watch`, `printer vision`) tries live subscribed sessions, then the
-temporary agent. When both failed, or the agent did not acknowledge within its window (default
-90 s), the watcher itself pauses the print for a small set of findings and tells you over `tg`.
-It only calls the adapter's native pause, never cancel, resume, G-code or start.
+Protection runs before notification delivery. It does not wait for an agent or require a
+Telegram route. It calls only the adapter's native PAUSE; resume and cancel remain operator
+decisions. `watch.pause_without_agent: critical-only|off` controls this path separately from
+`tg_fallback` and `agent_fallback`.
 
-It fires only for one of these events (a single table, `QUALIFYING` in
-`lib/printer_ops/auto_pause.py`), at most 10 minutes old:
+Eligible evidence is listed in `QUALIFYING` in `lib/printer_ops/auto_pause.py`. Events must be
+critical and fresh (normally at most 10 minutes old); malformed or future timestamps fail closed.
 
-| event | needs |
+| event | required evidence |
 |---|---|
-| `vision_spaghetti` | severity critical; the CLIP verifier ran (`q` is a number) and `q >= 0.3 * p`; at least one box verified >= 0.5 (the evidence bar of `printer guard`) |
-| `vision_part_detached` | severity critical and not `confidence: low` |
+| `vision_spaghetti` | CLIP verifier ran, `q >= 0.3 * p`, and at least one region verified >= 0.5 |
+| `vision_part_detached` | critical and not `confidence: low` |
+| `vision_review_confirmed` | persisted, validated CONFIRMED_FAILURE review; matching native job and intact original-image evidence |
+| `filament` | enabled physical presence sensor on the active path reports absent; a fresh printer query confirms the same file and absence |
 
-Warnings, infos and every other kind (`printer_noodle_verdict`, camera, state, exception,
-filament events) never pause. At the moment of the pause the watcher re-reads the printer: it
-must be `printing`, the newest history record must be the `in_progress` job of the current file,
-and the alert must not predate that job's start; otherwise it does nothing and says why.
+Warnings, uncertain camera observations, and model verdict UNRESOLVED never authorize PAUSE.
+The current printer state and native history are checked before creating the exclusive claim
+and again immediately before the command. Capture-bound events must belong to that exact
+native job, including repeated prints of the same filename. Host capture time is not compared
+to a different printer clock when native capture proof is available.
 
-Once per job: an exclusive claim `~/.local/state/3d-cli/guard/NAME-JOBID.json` (XDG paths apply)
-is created before the request. It is the same file `printer guard` uses, so whichever of the two
-tried first wins and the other skips; the claim stays whatever the outcome and nothing is retried.
-The result is `paused`, `pause_unverified` (accepted, but not `paused` after 8 s) or `failed`
-(both critical), and one `print.pause` line goes to the settings journal.
+Vision uses the same exclusive `~/.local/state/3d-cli/guard/NAME-JOBID.json` claim as
+`printer guard` (XDG paths apply). Once PAUSE is entered, the claim remains and an unknown
+command outcome is never retried. A refusal known to occur before the command can release
+only its own claim after a durable audit, allowing a later fresh observation. Physical filament
+absence has separate per-sensor episodes: only a verified reload followed by resume rearms a
+previously confirmed pause; an uncertain or failed PAUSE stays latched.
 
-Policy, per printer: `watch.pause_without_agent: critical-only|off` in `printer-devices.yaml`.
-Unset means `critical-only` only for a printer that is in the fleet registry with
-`owner: own` and `access: full`, uses the `moonraker` adapter, and has a camera; everything else
-is `off`. An explicit `critical-only` for another owner's printer, a read-only/offline one or a
-non-Moonraker adapter is refused at startup (exit 2): the watcher never pauses somebody else's
-printer. Set `off` to turn it off.
+The native result is `paused`, `pause_unverified`, `failed`, or `skipped`, with an explicit
+action status. It is written to the journal and local guard evidence independently of any
+observer receipt. A notification being accepted does not prove a pause, and a failed
+notification does not erase a successful pause.
 
-The `tg` message is one short message per incident (≤ 5 lines): the worst event as the headline,
-at most one `+N related: kind, kind` line, and one line about the pause — what job was paused and
-how to resume (Resume on the printer's touchscreen or in Fluidd/Mainsail, `http://HOST` of the
-printer), or `Watcher could NOT pause the print — check the printer.` The watcher never resumes
-or cancels by itself. The pause itself is never limited; only the messages are
-(`watch.message_cooldown_minutes`, default 10: later alerts of the same or lower severity fold
-into one `+N more` line).
-
-The pause is the step before the emergency `tg` message, so it needs `watch.tg_fallback` (on by
-default): with `tg_fallback: false` the default policy is `off` and an explicit `critical-only` is
-refused (a pause nobody is told about). The acknowledgement window is `watch.agent_ack_seconds`
-(default 90). Every outcome is counted (`auto_pause_*` in `3d printer agent list`) and recorded as
-an `auto_pause` event in `printer-agents/NAME/events.jsonl` and the journal.
+When unset, policy is enabled only for a camera-equipped Moonraker printer registered in the
+fleet with `owner: own` and `access: full`, with the existing Telegram fallback enabled.
+Quiet installations with `tg_fallback: false` retain the `off` default unless
+`pause_without_agent: critical-only` is explicit. Explicit `critical-only` works independently
+of notifications and is refused for a known foreign, read-only, or unsupported printer.
+Use `off` to disable automatic action.
 
 ## How it decides
 
@@ -550,3 +546,71 @@ generated Home Assistant artifacts.
 THREED_VISION_DEVICE=cpu 3d printer vision u1    # keep the GPU free for something else
 3d printer vision fit-head --class part_detached --pos ~/vision/detached/* --neg ~/vision/ok/*
 ```
+
+
+## Independent image review and observation limits
+
+A zero detector score means no failure was detected by that model. It does not verify
+that material has been deposited. First-layer image differences include changes in the
+gantry position and glare; `quality_observation.appearance_changed` records that measurement
+without treating it as `presence_observed: true`. A first frame is an observation baseline,
+not a known empty plate.
+
+When commanded extrusion increases but material remains visually unverified across three
+distinct camera frames, the continuing live loop raises `vision_early_layer_unverified`.
+This also covers an observer adopted after the first-layer phase. The event is a warning
+requesting independent review. Occlusion, an invisible model and an unavailable inference
+service remain uncertainty; they do not become confirmed failure or an automatic pause.
+
+Enable independent review explicitly for each device:
+
+```yaml
+watch:
+  pause_without_agent: critical-only
+  tg_fallback: false
+  agent_fallback: false
+  vision:
+    omp_review:
+      enabled: true
+      model: anthropic/claude-sonnet-5-5
+      timeout_seconds: 60
+```
+
+The provider/model is explicit configuration, not an inferred model capability. A native
+OMP image call receives at least two distinct fresh original captures and their context,
+with tools disabled. An archived native receipt records the exact image hashes, actual
+model and terminal result. Review work runs outside the camera cycle. The incident has
+a durable attempt budget (at most three attempts, at least 60 seconds apart), and duplicate
+images, restarts, stale input and a job change cannot reset that budget into repeated action.
+
+The three results have different meanings:
+
+- `UNRESOLVED`: the available images cannot decide the concern. The uncertainty remains
+  visible and cannot authorize a pause.
+- `CLEAR`: the reviewer found affirmative visible evidence against that specific concern.
+  This is not a certification of the whole print.
+- `CONFIRMED_FAILURE`: directly visible failed printing, with a supported failure type.
+  A pause still requires the configured policy, retained valid native evidence, current
+  native job identity, a durable action claim and verification through the normal AutoPauser.
+
+The status JSON includes `omp_review`, `observability`, `observation_reason` and
+`material_verified` separately from `p`, `q` and worker liveness. Persistent unresolved
+observation or unavailable evidence is reported as `degraded` by `printer supervise status`.
+A stopped or completed job is not labelled an actively verified print.
+
+Each capture used for live action records native history before and after acquisition.
+Both observations must identify the same active job. Original JPEGs, hashes, timestamps,
+capture identity errors, input request, model response and actual action receipt remain
+private durable artifacts. A capture with missing native binding can be reviewed
+historically, but cannot authorize a live action.
+
+`3d printer vision review SOURCE --model PROVIDER/MODEL` reanalyses an archived directory,
+its `meta.jsonl`, or one indexed capture manifest. It never constructs a printer adapter or
+sends a hardware command. `--context` adds explicitly labelled historical facts; it does not
+invent missing timestamps or job binding. Legacy annotated-only inputs are supported via
+repeated `--annotated-frame JPEG --printer NAME`, with the missing originals stated explicitly.
+The historical output includes paths to the request, result and native event receipt.
+
+The separate one-job `printer guard` command remains a confirmed-spaghetti guard. For
+continuous image review, run the supervised `printer vision` worker with the configuration
+above; a successful camera fetch by `guard` does not establish material presence.

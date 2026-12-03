@@ -72,6 +72,10 @@ class VisionStatus:
         supervising: bool = False,
         job: dict[str, Any] | None = None,
         interval_s: float | None = None,
+        evidence_error: str | None = None,
+        native_binding_error: str | None = None,
+        early_layer: dict[str, Any] | None = None,
+        review: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Record one cycle and write the file; `score` is the frame's FrameScore (None: no frame).
 
@@ -114,6 +118,8 @@ class VisionStatus:
             },
             "last_event": self.last_event,
             "camera_error": camera_error,
+            "evidence_error": evidence_error,
+            "native_binding_error": native_binding_error,
             "last_poll_ok": _epoch(last_poll_ok),
             "unreachable_since": _epoch(unreachable_since),
             "reachable": bool(reachable),
@@ -123,6 +129,9 @@ class VisionStatus:
             if job is None
             else {"file": job.get("file"), "started": _epoch(job.get("started"))},
             "interval_s": _num(interval_s),
+            "omp_review": review or {"enabled": False, "state": "disabled", "verdict": None},
+            **observation_status(state, filename, score, early_layer, review,
+                                 camera_error or evidence_error or native_binding_error),
         }
         self._write(doc)
         return doc
@@ -151,3 +160,34 @@ def _epoch(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return round(float(value), 3) if math.isfinite(value) else None
+
+
+def observation_status(
+    state: str | None, filename: str | None, score: Any,
+    early: dict[str, Any] | None, review: dict[str, Any] | None, error: str | None,
+) -> dict[str, Any]:
+    """Liveness and zero failure scores do not establish visible deposited material."""
+    quality = getattr(score, "quality", None) or {}
+    early, review = early or {}, review or {}
+    current = review.get("filename") == filename and review.get("decision_current") is True
+    verdict = review.get("verdict") if current else None
+    verified = quality.get("presence_observed") is True
+    observed, reason = "unverified", "No affirmative material observation for this job"
+    if state != "printing":
+        observed, reason, verified = "idle", "No active print is being assessed", False
+    elif error:
+        observed, reason = "degraded", str(error)
+    elif verdict == "CONFIRMED_FAILURE":
+        observed, reason = "failure_confirmed", "Independent review confirmed a visible printing failure"
+    elif quality.get("status") == "blind":
+        observed, reason = "degraded", "The camera cannot inspect the print surface"
+    elif verdict == "CLEAR":
+        observed, reason = "concern_cleared", "Independent review found affirmative evidence against the reported concern"
+    elif early.get("confirmed") or verdict == "UNRESOLVED":
+        observed, reason = "degraded", "Commanded extrusion has no affirmative material observation; visual review is unresolved"
+    elif review.get("state") in {"blocked", "failed", "exhausted"} and review.get("filename") == filename:
+        observed, reason = "degraded", "Independent visual review is unavailable or unresolved"
+    elif verified:
+        observed, reason = "material_observed", "Material was verified in this observation segment"
+    return {"observability": observed, "observation_reason": reason,
+            "material_verified": verified, "quality_observation": quality}

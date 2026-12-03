@@ -85,7 +85,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        --gcode is given; GET only (see `3d printer evidence --help`)
   guard NAME --job-id ID --yes         one-job automatic PAUSE on confirmed camera failure;
                                        local evidence only (see `3d printer guard --help`)
-  watch NAME...|--all [options]        live read-only subscription: anomaly events to
+  watch NAME...|--all [options]        live state subscription; configured native pause protection;
+                                       anomaly events to
                                        stdout JSONL / --exec / --steer SESSION / subscribers
                                        (see `3d printer watch --help`)
   watch NAME --job --yes [options]     guard ONE running print: every 60 s and at the first-layer /
@@ -114,6 +115,8 @@ USAGE = """3d printer [-n NAME] <subcommand> [args]
                                        and print quality (stringing, lost bead pattern, uneven first layer:
                                        warnings only, --no-quality) into the same event sinks as watch; also
                                        `vision eval --pos P.. --neg N..`, `vision record NAME DIR [--timeout S]`,
+                                       `vision review SOURCE --model PROVIDER/MODEL` (historical OMP reanalysis,
+                                       no printer action; also accepts legacy --annotated-frame inputs),
                                        `vision fetch-model [--tier a|b|all]`, `vision fit-head ..`,
                                        `vision doctor` (read-only: does any service run --dry-run?)
                                        (see docs/commands/printer-vision.md)
@@ -561,6 +564,7 @@ def _preflight_report(name: str, adapter: Adapter, st: PrinterStatus, original: 
     """Run and print the preflight on the snapshot; the report is relabelled with the original path."""
     from printer_ops import bridge_max_for
     from printer_ops.colour_fix import DEFAULT_SLOT_DELTA_E, parse_delta_e
+    from printer_ops.filament_sensors import with_filament_status
     from printer_ops.preflight import check_bed, run_preflight
     from printer_ops.printops_checks import context_from_options
 
@@ -572,6 +576,7 @@ def _preflight_report(name: str, adapter: Adapter, st: PrinterStatus, original: 
     # when configured, else fleet facts only)
     printops = context_from_options(name, axis_limits=None, api=None, offline=False, snapshot=None,
                                     command="printer")
+    st = with_filament_status(adapter, st)
     report = run_preflight(local, status=st, source_3mf=source, axis_limits=limits, limits_source=limits_source,
                            trusted_macros=adapter.trusted_macros, origin=original,
                            bridge_max=bridge, bridge_source=bridge_source, printops=printops,
@@ -606,12 +611,15 @@ def _require_preflight_pass(report: Any, name: str, original: Path, local_hash: 
     print(f"FORCED: starting despite preflight FAIL ({forced}); owner approved on Telegram ({approval})")
 
 
-def _start_and_report(adapter: Adapter, name: str, remote: str) -> None:
+def _start_and_report(adapter: Adapter, name: str, remote: str, *, used_tools: list[int] | None = None) -> None:
     """Send the start and print the state after it; any unreadable outcome is reported as UNKNOWN."""
     from printer_ops.base import UNKNOWN, PrinterCommError
+    from printer_ops.filament_sensors import require_filament
     from printer_ops.render import render_status
 
-    _refuse_if_busy(name, adapter.status(), "state changed during preflight")
+    current = adapter.status()
+    _refuse_if_busy(name, current, "state changed during preflight")
+    require_filament(adapter, current, used_tools if used_tools is not None else [0])
     dont_resend = [f"Do NOT resend blindly. Check: 3d printer status {name}"]
     try:
         adapter.start(remote)
@@ -670,6 +678,7 @@ def _after_start(name: str, original: Path, opts: dict[str, str]) -> None:
 def _start_snapshot(name: str, file: str, original: Path, local: Path, source: Path | None,
                     opts: dict[str, str]) -> int:
     from printer_ops.base import safe_remote_name
+    from printer_ops.preflight import read_gcode_meta
 
     safe_remote_name(local, opts.get("--as"))  # a name the printer would refuse fails before anything is written
     adapter = _adapter(name, opts, write=True)
@@ -685,7 +694,7 @@ def _start_snapshot(name: str, file: str, original: Path, local: Path, source: P
     local_hash = _verify_remote_identity(adapter, name, file, remote, local)
     report = _preflight_report(name, adapter, st, original, local, source, opts)
     _require_preflight_pass(report, name, original, local_hash, remote, opts)
-    _start_and_report(adapter, name, remote)
+    _start_and_report(adapter, name, remote, used_tools=read_gcode_meta(local).used_tools)
     _after_start(name, original, opts)
     return 0
 
@@ -745,6 +754,10 @@ VISION_DEPS = "numpy,opencv-python-headless,onnxruntime,pyyaml,scipy"
 def _cmd_vision(argv: list[str]) -> int:
     """`vision NAME ...` is shorthand for `vision run NAME ...`; eval/record/fetch-model pass
     through."""
+    if argv and argv[0] == "review":  # historical-only; no adapter or vision model runtime
+        from printer_ops.vision_review_cli import run as review
+
+        return review(argv[1:])
     if argv and argv[0] == "doctor":  # stdlib-only: never starts the vision toolchain
         from printer_ops.deploy_check import run as doctor
 

@@ -120,6 +120,9 @@ USAGE = """3d print-preflight FILE.gcode [--printer NAME] [--axis-limits X0:X1,Y
 Options:
   --printer NAME          a printer from printer-devices.yaml (see `3d printer list`); its state
                           is read (never changed); Moonraker printers also report axis limits
+                          and physical filament sensors for the G-code's used heads. An absent,
+                          disabled or unreadable presence sensor FAILs. Motion-only encoders
+                          cannot verify static presence; unused heads and RFID are not required.
   --axis-limits SPEC      X/Y travel as X0:X1,Y0:Y1, or a printer NAME whose axis_limits come
                           from printer-devices.yaml (no network); overrides --printer's limits
   --source-3mf FILE       the project 3MF the G-code was sliced from: head-sequence + halves-check
@@ -288,6 +291,7 @@ def _connect(opts: dict[str, str], profile: Device | None, gcode: Path, source: 
     """Device, live status, axis limits and trusted macros for the run; reads the printer if --printer
     (and, with --fix, rewrites the file to the loaded colours)."""
     from printer_ops import adapter_by_name, limits_from_option
+    from printer_ops.filament_sensors import with_filament_status
 
     device, trusted = _static_device(opts, profile)
     limits: Limits | None = None
@@ -299,7 +303,7 @@ def _connect(opts: dict[str, str], profile: Device | None, gcode: Path, source: 
             print("--fix: no live --printer, the colours were not aligned (thumbnails only)", file=sys.stderr)
         return _Target(device, None, limits, limits_source, trusted)
     adapter = adapter_by_name(opts["--printer"], secs=opts.get("--secs"), command="print-preflight")
-    status = adapter.status()
+    status = with_filament_status(adapter, adapter.status())
     if "--fix" in opts:
         _fix_colours(gcode, source, status, opts)
     if "--axis-limits" not in opts:
