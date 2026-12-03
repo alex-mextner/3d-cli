@@ -48,6 +48,7 @@ def xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         ("XDG_STATE_HOME", "state"),
         ("XDG_CACHE_HOME", "cache"),
         ("XDG_DATA_HOME", "data"),
+        ("XDG_RUNTIME_DIR", "runtime"),
     ):
         monkeypatch.setenv(var, str(tmp_path / sub))
     monkeypatch.chdir(tmp_path)
@@ -108,7 +109,13 @@ class Chain:
                 self.tg_sink,
             ],
         )
-        self.tg_sink.attach("u1", pauser=pauser)
+        self.tg_sink.attach("u1")
+        if pauser is not None:
+            self.set_pauser(pauser)
+
+    def set_pauser(self, pauser: Any) -> None:
+        self.d.emergency_pauses.pausers["u1"] = pauser
+        self.d.emergency_pauses.ledgers["u1"] = self.state
 
     def process(self, *events: Event) -> list[Event]:
         got = self.d.process(list(events))
@@ -662,7 +669,7 @@ def test_a_test_never_messages_the_user_about_a_held_service(
     assert watch_sinks.notify_held_service("u1") is False
 
 
-# ---- the automatic pause is the LAST step -----------------------------------------------------
+# ---- the automatic pause precedes notification delivery --------------------------------------
 
 
 class Pauser:
@@ -696,33 +703,33 @@ class OrderedTg(Tg):
         return super().__call__(cmd, **kw)
 
 
-def test_the_pause_only_happens_after_every_channel_failed_and_before_the_tg_message(
+def test_the_critical_pause_precedes_every_notification_channel(
     xdg: Path,
 ) -> None:
     order: list[str] = []
     pauser = Pauser(order)
-    # 1. a live subscriber takes it: no pause, no tg
+    # 1. a live subscriber receives the already applied pause; no tg
     subscribe()
     c = Chain(Fake(), tg=OrderedTg(order), pauser=pauser)
     c.process(noodle(sev=CRITICAL))
-    assert pauser.calls == 0 and order == []
-    # 2. the subscriber is dead but the agent starts: still no pause, no tg
+    assert pauser.calls == 1 and order == ["pause"]
+    # 2. a private agent cannot suppress the human pause notice
     Registry().remove(lambda s: True)
     subscribe("deadbeef")
     c = Chain(Fake(), tg=OrderedTg(order), pauser=pauser)
     c.process(noodle(sev=CRITICAL))
-    assert pauser.calls == 0 and order == []
-    # 3. nobody can judge: pause FIRST, then the message that says so
+    assert pauser.calls == 2 and order == ["pause", "pause", "tg"]
+    # 3. nobody can judge: the fallback message reports the applied pause
     c = Chain(Fake(tmux_ok=False), tg=OrderedTg(order), pauser=pauser)
     c.process(noodle(sev=CRITICAL))
-    assert order == ["pause", "tg"] and pauser.calls == 1
+    assert order == ["pause", "pause", "tg", "pause", "tg"] and pauser.calls == 3
     text = c.tg.calls[0][-1]
     assert (
         "PAUSED the print (a.gcode)" in text
         and "Resume:" in text
         and "http://192.168.0.26" in text
     )
-    assert c.counters()["auto_pause_paused"] == 1
+    assert c.counters()["auto_pause_paused"] == 3
 
 
 def test_a_crashing_pauser_never_stops_the_words_from_reaching_the_user(
@@ -735,7 +742,8 @@ def test_a_crashing_pauser_never_stops_the_words_from_reaching_the_user(
     c = Chain(Fake(tmux_ok=False), pauser=Boom())
     c.process(noodle(sev=CRITICAL))
     (call,) = c.tg.calls
-    assert "automatic pause crashed" in call[-1] and "NOT paused" in call[-1]
+    assert "could NOT pause the print" in call[-1] and "Watcher PAUSED" not in call[-1]
+    assert "OSError: moonraker exploded" in call[-1]
     assert (
         c.counters()["auto_pause_failed"] == 1 and c.counters()["fallback_tg_sent"] == 1
     )
@@ -770,12 +778,11 @@ def test_the_dispatcher_records_the_pause_as_an_event_and_wires_the_policy(
     tg_on, tg_off = on.routes["tg"].sink, off.routes["tg"].sink
     assert isinstance(tg_on, TgSink) and isinstance(tg_off, TgSink)
     assert (
-        isinstance(tg_on.pausers.get("u1"), auto_pause.AutoPauser)
-        and "u1" not in tg_off.pausers
+        isinstance(on.emergency_pauses.pausers.get("u1"), auto_pause.AutoPauser)
+        and "u1" not in off.emergency_pauses.pausers
     )
     assert (
         tg_on.ledger is not None
-        and tg_on.on_pause is not None
         and tg_on.cooldowns == {"u1": 120.0}
     )
     agent = on.routes["printer-agent"].sink
@@ -784,7 +791,7 @@ def test_the_dispatcher_records_the_pause_as_an_event_and_wires_the_policy(
         and agent.agents is not None
         and agent.agents.ready_timeout_s == 33.0
     )
-    # no tg route (tg_fallback false) -> no pauser can exist
+    # Explicit critical protection remains available without a Telegram route.
     quiet = Dispatcher()
     quiet.add_settings(
         "u1",
@@ -794,18 +801,18 @@ def test_the_dispatcher_records_the_pause_as_an_event_and_wires_the_policy(
             "pause_policy": "critical-only",
         },
     )
-    assert "tg" not in quiet.routes
+    assert "tg" not in quiet.routes and "u1" in quiet.emergency_pauses.pausers
     # the recorded event lands in events.jsonl for the next agent and on stderr for the journal
     result = auto_pause.PauseResult(
         "u1", "paused", "pretend", "00006D", "a.gcode", noodle(sev=CRITICAL), None
     )
-    assert tg_on.on_pause is not None
-    tg_on.on_pause(result)
+    monkeypatch.setattr(on.emergency_pauses.pausers["u1"], "pause", lambda events: result)
+    on.emergency_pauses.process([result.event])
     line = json.loads((agent_dir("u1") / "events.jsonl").read_text().splitlines()[-1])
     assert line["kind"] == "auto_pause" and line["data"]["outcome"] == "paused"
 
 
-def test_settings_refuse_a_pause_nobody_would_be_told_about(
+def test_quiet_default_is_preserved_but_explicit_pause_policy_is_independent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from printer_ops import devices
@@ -828,8 +835,7 @@ def test_settings_refuse_a_pause_nobody_would_be_told_about(
         tmp_path,
         watch={"tg_fallback": False, "pause_without_agent": "critical-only"},
     )
-    with pytest.raises(Exception, match="a pause nobody is told about"):
-        watch_run.settings_for(explicit, {})
+    assert watch_run.settings_for(explicit, {})["pause_policy"] == "critical-only"
     on = devices.Device(
         "u1", "moonraker", "h", 7125, None, tmp_path, watch={"agent_ack_seconds": 45}
     )
@@ -1123,7 +1129,7 @@ def test_a_failed_send_hands_its_slot_back(xdg: Path) -> None:
     assert lim.texts()[-1] == "u1: vision_spaghetti #1" and len(lim.tg.calls) == 3
 
 
-def test_the_pause_is_never_limited_only_the_message_is(xdg: Path) -> None:
+def test_each_applied_native_pause_notice_bypasses_detector_message_cooldown(xdg: Path) -> None:
     order: list[str] = []
     pauser = Pauser(order)
     c = Chain(Fake(tmux_ok=False), pauser=pauser)
@@ -1132,10 +1138,11 @@ def test_the_pause_is_never_limited_only_the_message_is(xdg: Path) -> None:
     c.process(
         noodle(frame_file(xdg), sev=CRITICAL)
     )  # same severity inside the cooldown
-    assert pauser.calls == 2 and len(c.tg.calls) == 1
+    assert pauser.calls == 2 and len(c.tg.calls) == 2
     assert (
         c.counters()["auto_pause_paused"] == 2
-        and c.counters()["fallback_tg_folded"] == 1
+        and c.counters()["fallback_tg_sent"] == 2
+        and c.counters().get("fallback_tg_folded", 0) == 0
     )
 
 

@@ -576,7 +576,9 @@ def test_a_verified_critical_for_an_unregistered_job_pauses_once_and_sends_one_t
     from printer_ops.watch import CRITICAL
     from printer_ops.watch_sinks import Dispatcher, TgSink
 
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    for name in ("CONFIG", "STATE", "DATA", "CACHE"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
     clock = Clock()
     tg_calls: list[list[str]] = []
 
@@ -604,7 +606,10 @@ def test_a_verified_critical_for_an_unregistered_job_pauses_once_and_sends_one_t
         clock=clock,
         sleep=clock.advance,
     )
-    sink.attach("u1", pauser=pauser)
+    from printer_ops.subscriptions import DeliveryState
+
+    dispatcher.emergency_pauses.pausers["u1"] = pauser
+    dispatcher.emergency_pauses.ledgers["u1"] = DeliveryState()
 
     rig.print_file(0.3)  # started by nobody this process knows of
     for _ in range(40):
