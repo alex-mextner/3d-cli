@@ -32,23 +32,21 @@ if [ -f tests/run_gate.py ] && [[ "$(< tests/run_gate.py)" == *'FAST_FLAG = "--f
 fi
 export PRECOMMIT_GATE_ARGS="$gate_args"
 
-# Use the project-scoped dev runner; rig.yaml scripts.test owns the actual command.
+# Resolve availability before executing the gate: dev propagates the command's exit code,
+# so codes 2/127 AFTER a run are failures, not evidence that dev was unavailable.
 if command -v dev >/dev/null 2>&1; then
-    set +e
-    if [ -n "$gate_args" ]; then
-        dev run --repo-only test -- "$gate_args"
-    else
-        dev run --repo-only test
-    fi
-    dev_rc=$?
-    set -e
-    if [ "$dev_rc" -eq 0 ]; then
-        exit 0
-    fi
-    if [ "$dev_rc" -ne 2 ] && [ "$dev_rc" -ne 127 ]; then
+    if dev has-script --repo-only test >/dev/null 2>&1; then
+        set +e
+        if [ -n "$gate_args" ]; then
+            dev run --repo-only test -- "$gate_args"
+        else
+            dev run --repo-only test
+        fi
+        dev_rc=$?
+        set -e
         exit "$dev_rc"
     fi
-    echo "[pre-commit] dev CLI could not execute repo-local scripts.test (exit $dev_rc); falling back to rig.yaml scripts.test." >&2
+    echo "[pre-commit] dev CLI could not resolve repo-local scripts.test; falling back to rig.yaml scripts.test." >&2
 else
     echo "[pre-commit] dev CLI not found; falling back to rig.yaml scripts.test." >&2
 fi

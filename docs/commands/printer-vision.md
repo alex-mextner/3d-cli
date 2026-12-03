@@ -96,7 +96,8 @@ from the device's `watch:` block in `printer-devices.yaml`).
 | kind | severity | when |
 |---|---|---|
 | `vision_spaghetti` | warning, then critical | the trend of the verified score q crosses the alert / the escalated threshold while printing |
-| `vision_spaghetti_vetoed` | info | the raw detector's trend would warn, but the verifier confirms less than 0.3 of it (texture, not filament) |
+| `vision_spaghetti_vetoed` | info | the raw detector's trend would warn, but the verifier confirms less than 0.3 of it; this is unresolved disagreement, not proof of a healthy print |
+| `vision_detector_disagreement` | warning | strong raw detections remain at the existing critical level while the verifier disagrees for 30 s and at least three distinct frames; requires independent visual review, never authorizes a pause |
 | `vision_part_detached` | warning, then critical | the printed part looks lifted/peeled off the plate: bare build plate shows where the near wall of the part should be (details below); on by default with the camera calibration; never pauses |
 | `vision_model_spaghetti` | warning | tier (b): the whole-frame model scores loose filament >= 0.5 on 3 model runs (30 s apart) in a row; a second opinion next to `vision_spaghetti`, never a pause |
 | `vision_model_part_detached`, `vision_model_empty_bed` | warning | tier (b), **off by default** (no skill zero-shot): only with a fitted head (`fit-head`) or a `threshold` in `watch.vision.model`; `vision_model_empty_bed` is only judged once the print is at least `min_z` (10 mm) high |
@@ -113,6 +114,27 @@ Each event fires once per episode. Camera events (`vision_*`) carry the saved fr
 `data.frame` (with boxes); `printer_noodle_verdict` comes from the log and has no frame.
 Nothing is sent to the printer except `camera.start_monitor`: vision never pauses or cancels.
 Decide on the event (`3d printer status`, Fluidd), then pause yourself.
+
+### When the detector and verifier disagree
+
+A verifier veto is not confirmation that the print is healthy. If the raw detector remains at
+its existing critical level, the verified score remains below 30% of it, and at least three
+distinct bright frames span 30 seconds, `vision_detector_disagreement` requests independent
+review. The event is a warning with `review_required: true` and `confirmation: unresolved`.
+It never changes the verified score or authorizes a hardware pause. Brief spikes, the existing
+U1 texture regression, unchanged camera bytes and dark frames do not confirm this request.
+The confirmation resets on a new print, missing camera evidence or resolved disagreement.
+
+Saved camera evidence includes `raw_frame`, the unmodified JPEG bytes, alongside `frame`,
+the existing marked image. The raw path is also listed in `frames` so subscriber messages
+include it even when numerical detector data is truncated. Files use unique names and atomic
+writes. A storage failure keeps the alarm with `evidence_error` and does not advertise an
+unwritten path. Use the raw frame for independent model review or later replay; a marked
+image cannot reproduce the detector's original input.
+
+The K1 incident regression replays recorded numerical scores. It proves that this disagreement
+now requests review; it does not prove improved model accuracy or reliable early adhesion
+detection. A printer without calibrated geometry still has no default dedicated detach check.
 
 ### The part-detached check (`vision_part_detached`)
 

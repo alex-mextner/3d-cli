@@ -566,43 +566,48 @@ per-call, and `3d doctor` prints the exact install command for anything still mi
 Repository development commands live in `rig.yaml` scripts:
 
 ```bash
-dev run test              # full gate: ruff + shellcheck + pytest (whole suite) + mypy — all must pass
-dev run test -- -k registry
-dev run test -- --fast    # fast gate (what pre-commit runs): pytest only on the changed files' tests
+dev run test                       # full native CI gate for tracked and explicitly staged worktree paths
+dev run test -- --staged            # full native CI gate for Git's selected commit index
+dev run test -- --staged --retry    # explicitly replace a verified terminal run
 ```
+
+The gate runs Ruff, shellcheck, pytest and mypy in genuine CI. Pytest selectors such
+as `-k registry` are rejected before source publication. Legacy `--fast` selects
+the commit index and still runs the full CI gate. See the
+[test-gate workflow](docs/workflows/test-gate.md) for prerequisites, public source
+transport, cancellation, result reuse and logs.
 
 #### Contributing — install the repo-dev pre-commit gate
 
-A fresh clone has **no** dev pre-commit gate until you wire it in (git never tracks
-`.git/hooks/`). The gate (ruff → shellcheck → pytest → mypy via `dev run test -- --fast`) lives as a **tracked**
-source at [`scripts/hooks/pre-commit`](scripts/hooks/pre-commit); install it once:
+A fresh clone has **no** dev pre-commit gate until you wire it in (Git never tracks
+`.git/hooks/`). The tracked [hook](scripts/hooks/pre-commit) is short shell glue
+for the adjacent Python helper; install both through the normal installer:
 
 ```bash
-scripts/install-dev-hooks.sh        # copies the tracked hook into .git/hooks/pre-commit
+scripts/install-dev-hooks.sh
 ```
 
-It is idempotent (safe to re-run) and the installed hook blocks any commit whose repo
-test gate fails. The hook prefers `dev run test`, so `rig.yaml` scripts remain the
-primary development runner surface. If the external agent-tools `dev` runner is missing
-from the PATH that Git hooks receive, or cannot execute this repo's test script, the hook
-falls back to reading `rig.yaml` with Python/PyYAML and running the literal
-`scripts.test` command. The hook still fails **closed** when neither path can execute the
-checks. In a fresh clone/worktree, run `uv sync --extra dev` first so `.venv/bin/python`,
-PyYAML, ruff, pytest, and mypy are available; the fallback also expects `uv` to be on the
-hook PATH because `scripts.test` is a `uv run ...` command. `shellcheck` is a system binary
-(`brew install shellcheck` / `sudo apt-get install shellcheck`); without it the local gate
-prints a SKIP line for that step, while CI installs it and always runs it.
+The installer is idempotent and uses the common Git hooks directory for linked
+worktrees. The hook probes whether `dev` can resolve this repository's script
+before choosing its runner. It executes the selected test gate exactly once;
+a test exit of 2 or 127 is preserved and never starts another gate. If `dev`
+cannot resolve the script, the hook reads and runs the literal `scripts.test`
+command from `rig.yaml`. Missing prerequisites fail closed.
 
-The hook runs the **fast** gate: ruff, shellcheck and mypy in full, but pytest only on the
-tests the changed (staged and unstaged) files can affect plus a small smoke set, so a commit
-touching one module takes well under two minutes. `tests/run_gate.py` does the selection: a
-changed `lib/` module selects its namesake tests and every test that imports it (directly or
-through a `tests/` helper), a changed test file runs itself, and gate files map through
-`PATH_TESTS`. The **full** suite runs in CI with coverage on every PR, and `gh ship` merges
-only after that run is green; run it locally with `dev run test`. Like any working-tree gate,
-the hook judges your working tree, not the exact staged snapshot (an unstaged fix can green a
-commit; an unrelated unstaged break can block one). pytest's `tmp_path` dirs go to
-`$XDG_CACHE_HOME/3d-cli/pytest` (default `~/.cache/3d-cli/pytest`) instead of `/tmp`.
+Run `uv sync --extra dev` when preparing the checkout. The current client uses
+Python's standard library; hook script resolution also needs PyYAML. The
+configured native catalog, GitHub authentication and installed secret scanner
+must be available as described in the linked workflow. The native job installs
+the complete test dependency profile, including shellcheck.
+
+Pre-commit copies the selected index into private scratch, including temporary
+indexes created by `git commit -a` or `git commit --only`. Unstaged edits cannot
+approve the staged commit. The full gate may take about an hour, with a
+90-minute native job budget. An identical completed run is reused only after
+fresh native result and current-source checks. PR CI retains its independent
+coverage checks, and `gh ship` requires green CI. Heavy tests have no workstation
+fallback; bounded lightweight checks remain available for specific changes.
+pytest's temporary directories use `$XDG_CACHE_HOME/3d-cli/pytest` by default.
 
 This repo-dev gate is **distinct from** the `3d init` user-facing pre-commit template
 ([`assets/templates/pre-commit`](assets/templates/pre-commit)): that one gates a *user's*

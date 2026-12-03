@@ -642,10 +642,10 @@ def test_installed_hook_runs_dev_run_test_when_present(repo_env: tuple[Path, dic
     )
     assert res.returncode == 0, res.stderr
     assert marker.exists(), "the installed hook must invoke dev (the dev gate)"
-    assert run_log.read_text().splitlines() == ["run --repo-only test"]
+    assert run_log.read_text().splitlines() == ["has-script --repo-only test", "run --repo-only test"]
 
 
-def test_installed_hook_falls_back_when_dev_runner_cannot_execute(
+def test_installed_hook_falls_back_when_dev_cannot_resolve_script(
     repo_env: tuple[Path, dict[str, str]],
 ) -> None:
     repo, env = repo_env
@@ -655,7 +655,9 @@ def test_installed_hook_falls_back_when_dev_runner_cannot_execute(
     runner = repo.parent / "dev-127"
     runner.mkdir()
     _run_git(runner, env, "init", "-q", "--template=")
-    _install_fake_dev(runner, env, exit_code=2, stderr="DEV-UNUSABLE")
+    dev_log = runner / "dev.log"
+    _install_fake_dev(runner, env, exit_code=2, run_log=dev_log)
+    env["DEV_PROBE_EXIT_CODE"] = "2"
     run_log = runner / "uv.log"
     _install_fake_rig_test_gate(runner, env, run_log=run_log, with_uv=True)
 
@@ -663,8 +665,8 @@ def test_installed_hook_falls_back_when_dev_runner_cannot_execute(
         ["bash", str(dest)], cwd=runner, env=env, capture_output=True, text=True,
     )
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "DEV-UNUSABLE" in res.stderr
-    assert "dev CLI could not execute repo-local scripts.test (exit 2); falling back" in res.stderr
+    assert dev_log.read_text().splitlines() == ["has-script --repo-only test"]
+    assert "dev CLI could not resolve repo-local scripts.test; falling back" in res.stderr
     assert "python tests/run_gate.py" in run_log.read_text(encoding="utf-8").strip()
 
 
@@ -717,7 +719,7 @@ def test_installed_hook_runs_the_fast_gate_through_dev(repo_env: tuple[Path, dic
 
     res = subprocess.run(["bash", str(dest)], cwd=runner, env=env, capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
-    assert run_log.read_text().splitlines() == ["run --repo-only test -- --fast"]
+    assert run_log.read_text().splitlines() == ["has-script --repo-only test", "run --repo-only test -- --fast"]
 
 
 def test_installed_hook_fallback_appends_fast_to_the_rig_script(repo_env: tuple[Path, dict[str, str]]) -> None:

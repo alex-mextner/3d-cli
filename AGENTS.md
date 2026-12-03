@@ -74,29 +74,46 @@ orchestration + the pure score math).
 ## Testing
 
 ```bash
-dev run test              # FULL gate: ruff, shellcheck, pytest (whole suite), then mypy — all must pass
-dev run test -- -k errors  # forward args to pytest
-dev run test -- --fast    # FAST gate (what pre-commit runs): pytest limited to the changed files' tests
+dev run test               # Full gate in genuine CI; tracked and explicitly staged paths
+dev run test -- --staged   # Full gate for the selected index; the normal pre-commit mode
+dev run test -- --fast     # Legacy hook compatibility: selected index, full CI gate
+dev run test -- --staged --retry  # Replace only a verified terminal native run
 ```
 
-**Fast vs full.** The pre-commit hook runs the fast gate: ruff, shellcheck and mypy in full,
-but pytest only on the test files the staged and unstaged changes can affect —
-`tests/run_gate.py` maps each changed `lib/` module to `tests/test_<module>.py`,
-`tests/test_<package>_<module>.py`, `tests/e2e/test_<module>_workflows.py` and every test that
-imports it (directly, via `importlib.import_module("…")`, or through a `tests/` helper such as
-`*_fixtures.py`; a renamed module counts under its old and new name), runs changed test files
-themselves, maps gate files (`bin/3d`, `rig.yaml`, the hook) through `PATH_TESTS`, and always
-adds the `SMOKE_TESTS` contracts (`test_imports.py`, `test_architecture_structure.py`); any
-`conftest.py` change runs the whole suite. A one-module commit finishes in well
-under two minutes. The **full suite** (about 4500 tests, roughly 10 minutes) runs in CI with
-coverage on every PR, and `gh ship` refuses to merge until that CI run is green — so a test
-the fast selection misses (a module that reaches it only through another `lib/` module, a
-command exercised only by name through `bin/3d`, a `lib/data` file; see #153) still blocks the
-merge. Run the full gate yourself with
-`dev run test` (under the machine lock, or on a Runpod pod — see Machine resources) before
-asking for review of a cross-cutting change. pytest's `tmp_path` dirs live in
-`$XDG_CACHE_HOME/3d-cli/pytest` (default `~/.cache/3d-cli/pytest`), not `/tmp`, which is a RAM
-tmpfs on the shared workstation (`tests/conftest.py`; `--basetemp` still overrides).
+**Remote gate.** Owner policy requires heavyweight verification on actual CI or RunPod.
+The repository's `rig.yaml` invokes the stdlib `scripts/test_ci.py` client. It uses the
+released native `3d-snapshot.yml` workflow in the canonical agent-tools Forgejo repository,
+resolved through `rig config get agent_tools_source --global --json`. Global secret,
+language, complexity and review hooks remain active. A missing adapter, failed check,
+ambiguous provider result or mismatched source blocks the commit; there is no workstation
+fallback. See [the test-gate workflow](docs/workflows/test-gate.md) for prerequisites,
+the public source transport, logging, cancellation and cleanup.
+
+The client captures an immutable binary patch using a private Git index. Manual mode
+updates only tracked or explicitly staged paths to their working versions; other
+untracked files are excluded. Pre-commit and legacy `--fast` copy only the selected
+index, including Git transaction indexes. Neither mode modifies the real index. Binary
+or custom-diff changes are refused; the installed secret scanner still checks the exact
+private tree before public text publication. The base HEAD must already be available
+in the fixed public repository; this client does not publish local commit history.
+The native controller executes the fixed full
+gate on Python 3.11 with the dev extra and complete tool dependency profile. `--fast`
+is consumed because the immutable CI checkout has no staged diff; pytest selectors and
+unknown arguments are refused before publication.
+
+A prior run for identical source and workflow can be reused only after fresh native
+run/job/attempt checks, the controller's matching result receipt, and a new comparison
+with the current selected source. The private cache stores request/run identifiers,
+never a local PASS. An unknown dispatch remains pending and is reconciled before any
+new submission. Explicit `--retry` can replace a verified terminal run, including one
+with expired logs, after fresh run/job checks; active or unknown requests stay protected.
+
+The complete suite can take about an hour; the native job budget is 90 minutes, with
+up to 30 minutes allowed for scheduling by the client. Existing PR CI still runs its
+independent coverage checks, and `gh ship` requires green CI. Bounded lightweight
+regression checks may run locally to diagnose a specific change. pytest's `tmp_path`
+directories live in `$XDG_CACHE_HOME/3d-cli/pytest` (default `~/.cache/3d-cli/pytest`),
+not the shared workstation's RAM-backed `/tmp` (`--basetemp` still overrides).
 
 **Complexity gate (#707).** The pre-commit hook `30-lint-check` runs `rig lint check` on the WHOLE
 content of every staged file (cognitive complexity <= 15, cyclomatic <= 20), not on your diff, and
@@ -182,13 +199,16 @@ desktop. `lib/cli/resources.py` is the ONE place that sizes parallelism:
 - `tests/conftest.py` applies the same caps to the suite, and `pytest -n auto`
   (pytest-xdist, if installed) gets `max_workers()` workers instead of one per core.
 
-Heavy runs on the shared machine (a full `dev run test`, big mesh/G-code checks) go one at a
-time under the machine lock with a memory cap, `flock /tmp/3d-cli-heavy.lock systemd-run
---user --scope -q -p MemoryMax=6G
--p MemorySwapMax=0 -p CPUQuota=600% nice -n 10 <cmd>`. With the load average above ~12, run a
-full suite on a Runpod pod instead (`runpod-run --cpu cpu3c-8 --apt openscad,imagemagick --
-uv run pytest tests -q`, skill `runpod-offload`). A slow tool is a bug: profile it
-(`py-spy record`, cProfile) and fix the algorithm before adding hardware.
+Heavy tests, full suites, coverage and whole-repository type checks run through the
+genuine CI gate described in Testing above. `dev run test` submits the immutable source
+snapshot; it does not run the heavy gate on this workstation. A machine lock, memory cap
+or a locally set `CI=1` does not authorize a local heavy test run. Local verification is
+limited to bounded lightweight checks.
+
+Other heavy work follows the owner's global server-offload policy. Keep the shared
+parallelism and thread caps above; profile a slow tool (`py-spy record`, cProfile) and fix
+the algorithm before adding hardware. Heavy profiling also uses the authorized server
+route.
 
 ## A ready project 3MF exists: patch it, do not re-slice
 

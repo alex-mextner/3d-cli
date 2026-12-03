@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any
 
 from errors import ThreeDError, UsageError
+from printer_ops.alert_text import PAUSE_REPORT_INSTRUCTION
 from printer_ops.subscriptions import (
     DeliveryState,
     Registry,
@@ -167,6 +168,8 @@ ROLE = """You are the TEMPORARY alert agent for the 3D printer `{printer}`.
 No omp session is subscribed to this printer's alerts right now, so you judge them before the
 user hears anything. The camera/firmware detectors are noisy: most alerts are false alarms.
 
+""" + PAUSE_REPORT_INSTRUCTION + """
+
 For every alert message you get (the first one is below, later ones arrive while you idle):
 1. Look at the evidence: open every frame path with your read tool; check
    `3d printer status {printer}`; the full event history is in {events}.
@@ -177,7 +180,8 @@ For every alert message you get (the first one is below, later ones arrive while
    `tg --photo FRAME "{printer}: <что видно>, <что советуешь>"`. Send AT MOST ONE tg message
    per incident: alerts of the same or lower severity within 10 minutes of your message get no
    new message (note them for yourself); only an escalation or a material change gets one short
-   follow-up. False alarm: do not message the user; one line for yourself is enough.
+   follow-up. False alarm without an automatic pause outcome: do not message the user;
+   one line for yourself is enough.
 4. Never pause, cancel, or send G-code or any command to the printer without the user's
    explicit ok. ONE exception (policy D5), for serious faults: the wrong material loaded, a
    wrong or dangerous temperature, carbon-fibre (CF) filament on a brass nozzle. Then pause the
@@ -209,6 +213,11 @@ def config_note(cwd: Path) -> str:
 def agent_alert(events: list[Event], printer: str) -> str:
     return alert_text(events, f"[3d printer alert -> temporary {printer} agent]",
                       [f"Event history: {agent_dir(printer) / 'events.jsonl'}. You stay running for the next alert."])
+
+
+def _attachment_args(events: list[Event]) -> list[str]:
+    paths = dict.fromkeys(path for event in events for path in frames_of(event))
+    return [f"@{path}" for path in paths if Path(path).is_file()]
 
 
 class SpawnRefused(RuntimeError):
@@ -407,7 +416,7 @@ class PrinterAgents:
         role = d / "role.md"
         role.write_text(ROLE.format(printer=printer, events=d / "events.jsonl", fresh=fresh_frame_hint(printer))
                         + config_note(Path.cwd()), encoding="utf-8")
-        frames = [f"@{f}" for f in dict.fromkeys(f for e in events for f in frames_of(e)) if Path(f).is_file()]
+        frames = _attachment_args(events)
         env = [x for k in _PASS_ENV if os.environ.get(k) for x in ("-e", f"{k}={os.environ[k]}")]
         r = self._tmux("new-session", "-d", "-s", session_name(printer), "-c", str(d), "-x", "200", "-y", "50",
                        *env, "--", omp, "--append-system-prompt", str(role), agent_alert(events, printer), *frames,
@@ -622,6 +631,33 @@ Examples:
   3d printer agent handoff u1 --summary 'two noodle alerts, both false (purge line); user not told'"""
 
 
+def _agent_list_row(agents: PrinterAgents, printer: str, hosts: list[dict[str, Any]] | None,
+                    full: dict[str, Any]) -> dict[str, Any]:
+    host = agents.host(printer, hosts) if hosts is not None else None
+    return {"printer": printer, "session": session_name(printer), "running": agents.running(printer),
+            "live": None if hosts is None else host is not None, "pid": host.get("pid") if host else None,
+            "dir": str(agent_dir(printer)), "attach": attach_hint(printer), "state": full["agents"].get(printer, {}),
+            "counters": full["counters"].get(printer, {})}
+
+
+def _print_agent_row(r: dict[str, Any]) -> None:
+    st = r["state"]
+    live = {True: f"live pid {r['pid']}", False: "not in omp-live", None: "omp-live unknown"}[r["live"]]
+    print(f"{r['printer']}  {r['session']}: {'running' if r['running'] else 'stopped'}, {live}")
+    print(f"  started {st.get('started') or '-'}; last alert {st.get('last_ts') or '-'} "
+          f"{','.join(st.get('last_kinds') or [])}; handoff asked {st.get('handoff_asked_ts') or '-'}")
+    if st.get("last_error"):
+        streak = st.get("consecutive_errors")
+        print(f"  last error: {st.get('last_error_ts')} {st['last_error']}"
+              + (f" ({streak} in a row)" if isinstance(streak, int) and streak > 1 else ""))
+    if st.get("dry_run_ts"):
+        print(f"  DRY-RUN: {st.get('dry_run_events', '?')} alert(s) were swallowed by a `--dry-run` watcher, the last at "
+              f"{st['dry_run_ts']}: it prints them and starts no agent. Fix the unit: "
+              f"3d printers doctor {r['printer']} --check watch-units-dry-run")
+    print(f"  dir: {r['dir']}")
+    print(f"  attach: {r['attach']}")
+
+
 def cmd_list(argv: list[str]) -> int:
     _, opts = parse(argv, {"--json"}, "agent list")
     agents = PrinterAgents()
@@ -632,14 +668,7 @@ def cmd_list(argv: list[str]) -> int:
     except Exception:
         hosts = None
     full = agents.state.read()
-    state = full["agents"]
-    rows = []
-    for p in printers:
-        h = agents.host(p, hosts) if hosts is not None else None
-        rows.append({"printer": p, "session": session_name(p), "running": agents.running(p),
-                     "live": None if hosts is None else h is not None, "pid": h.get("pid") if h else None,
-                     "dir": str(agent_dir(p)), "attach": attach_hint(p), "state": state.get(p, {}),
-                     "counters": full["counters"].get(p, {})})
+    rows = [_agent_list_row(agents, printer, hosts, full) for printer in printers]
     if opts.get("--json"):
         print(json.dumps(rows, ensure_ascii=False, indent=1))
         return 0
@@ -647,22 +676,8 @@ def cmd_list(argv: list[str]) -> int:
         print("no temporary printer agents")
     for line in counter_lines(full["counters"]):
         print(f"delivery failures {line}")
-    for r in rows:
-        st = r["state"]
-        live = {True: f"live pid {r['pid']}", False: "not in omp-live", None: "omp-live unknown"}[r["live"]]
-        print(f"{r['printer']}  {r['session']}: {'running' if r['running'] else 'stopped'}, {live}")
-        print(f"  started {st.get('started') or '-'}; last alert {st.get('last_ts') or '-'} "
-              f"{','.join(st.get('last_kinds') or [])}; handoff asked {st.get('handoff_asked_ts') or '-'}")
-        if st.get("last_error"):
-            streak = st.get("consecutive_errors")
-            print(f"  last error: {st.get('last_error_ts')} {st['last_error']}"
-                  + (f" ({streak} in a row)" if isinstance(streak, int) and streak > 1 else ""))
-        if st.get("dry_run_ts"):
-            print(f"  DRY-RUN: {st.get('dry_run_events', '?')} alert(s) were swallowed by a `--dry-run` watcher, the last at "
-                  f"{st['dry_run_ts']}: it prints them and starts no agent. Fix the unit: "
-                  f"3d printers doctor {r['printer']} --check watch-units-dry-run")
-        print(f"  dir: {r['dir']}")
-        print(f"  attach: {r['attach']}")
+    for row in rows:
+        _print_agent_row(row)
     return 0
 
 
