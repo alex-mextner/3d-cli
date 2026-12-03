@@ -19,6 +19,13 @@ model gates ──> slice ──> G-code gates ──> print-preflight ──> p
 | 3 | fits and sockets | [`3d fit-check --spec fits.yaml`](../commands/fit-check.md) | an insert already printed no longer fits its socket (size, gap, overlap, depth), or the socket is **not open** along the insertion direction — capped over the insert or undercut (`open: none` for an insert captured between parts) |
 | 4 | halves | [`3d halves-check PLATE.3mf`](../commands/halves-check.md) | split halves that no longer mate |
 | 5 | mixed colour on walls | [`3d mix check PLATE.3mf`](../commands/mix.md) | a part in a mixed filament (layer pattern or Local-Z) lying with its coloured face horizontal: a layer mix reads only on walls, a flat top shows one filament |
+| 6 | functional covers | [`3d lint --assembly assembly.yaml`](../commands/assembly.md#functional-cover-contracts) | incomplete walls/side windows, excessive gaps, ribs in air, thin/free backing and contacts too far from the roof; physical retention remains UNVERIFIED |
+
+For a cover, carry its functional contract into the actual print project with
+`3d assembly position assembly.yaml --3mf PROJECT.3mf --yes`. Preflight automatically
+reruns embedded cover contracts on the project's actual meshes; a failing contract
+blocks printing. Missing source 3MF/contracts are explicitly SKIP, not proof of fit.
+CAD coverage/contact PASS is shown separately from physical fit/retention UNVERIFIED.
 
 ## 2. Slice, and record what the slicer said
 

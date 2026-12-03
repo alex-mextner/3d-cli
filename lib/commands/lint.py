@@ -1,4 +1,5 @@
 """3d lint — advisory repository and OpenSCAD model lint rules."""
+
 from __future__ import annotations
 
 import json
@@ -9,6 +10,7 @@ from cli.registry import Command
 from errors import GateFailure, InvalidArgument, UsageError
 
 USAGE = """3d lint [--all | paths...] [options]
+       3d lint --assembly SPEC [--json]
        3d lint --printops [--live] [--fleet FILE] [--weigh-days N] [--api URL] [--token TOKEN] [--json]
   Run advisory lint rules over repository Python files and OpenSCAD model metadata.
 
@@ -24,6 +26,10 @@ Model options:
   --warn ID             set a model rule to warning level for this run
   --error ID            set a model rule to error level for this run
   --list-rules          print registered model rules
+
+Assembly options:
+  --assembly SPEC       run the normal assembly check, including every functional cover contract
+                        (actual meshes, coverage to roof, supported contact; physical fit UNVERIFIED)
 
 PrintOps data options (fleet/printers.yaml rules fleet/schema, fleet/device, fleet/model-known;
 fleet/maintenance-rules.yaml rule maintenance/rules-schema):
@@ -49,6 +55,7 @@ Examples:
   3d lint --all --rule no-subject-leakage --json
   3d lint examples/cube.scad --format json
   3d lint bracket.scad --strict --error naming/id-kebab
+  3d lint --assembly assembly.yaml --json
   3d lint --printops
   3d lint --printops --live --json"""
 
@@ -67,17 +74,14 @@ def run(argv: list[str]) -> int:
     if options["help"]:
         print(USAGE)
         return 0
+    if options["assembly"] is not None:
+        return _run_assembly_lint(options)
     if options["list_rules"]:
         _print_model_rules()
         return 0
     if options["printops"]:
         return _run_printops_lint(options)
-    if options["live"] or options["fleet"] is not None:
-        raise UsageError("--live and --fleet need --printops", command="lint",
-                         remediation=["Run `3d lint --printops --live` or `3d lint --printops --fleet FILE`."])
-    if options["weigh_days"] is not None or options["api"] is not None or options["token"] is not None:
-        raise UsageError("--weigh-days, --api and --token need --printops", command="lint",
-                         remediation=["Run `3d lint --printops --weigh-days 14`."])
+    _check_printops_dependencies(options)
 
     paths = options["paths"]
     scan_all = options["scan_all"]
@@ -105,6 +109,7 @@ def _parse_args(argv: list[str]) -> dict[str, Any]:
         "overrides": {},
         "model_flag_seen": False,
         "help": False,
+        "assembly": None,
         "printops": False,
         "live": False,
         "fleet": None,
@@ -114,72 +119,64 @@ def _parse_args(argv: list[str]) -> dict[str, Any]:
     }
     i = 0
     while i < len(argv):
-        arg = argv[i]
-        if arg in ("-h", "--help"):
-            options["help"] = True
-            i += 1
-            continue
-        if arg == "--all":
-            options["scan_all"] = True
-            i += 1
-        elif arg == "--json":
-            options["json_output"] = True
-            i += 1
-        elif arg == "--rule":
-            options["rule_ids"].append(_need_value(argv, i, "--rule"))
-            i += 2
-        elif arg == "--format":
-            options["model_flag_seen"] = True
-            fmt = _need_value(argv, i, "--format")
-            if fmt not in ("text", "json"):
-                raise InvalidArgument("--format", fmt, ["text", "json"], command="lint")
-            options["format"] = fmt
-            i += 2
-        elif arg == "--strict":
-            options["model_flag_seen"] = True
-            options["strict"] = True
-            i += 1
-        elif arg == "--off":
-            options["model_flag_seen"] = True
-            _set_level_override(options, argv, i, "--off", "off")
-            i += 2
-        elif arg == "--warn":
-            options["model_flag_seen"] = True
-            _set_level_override(options, argv, i, "--warn", "warn")
-            i += 2
-        elif arg == "--error":
-            options["model_flag_seen"] = True
-            _set_level_override(options, argv, i, "--error", "error")
-            i += 2
-        elif arg == "--list-rules":
-            options["model_flag_seen"] = True
-            options["list_rules"] = True
-            i += 1
-        elif arg in ("--printops", "--live"):
-            options[arg[2:]] = True
-            i += 1
-        elif arg == "--fleet":
-            options["fleet"] = Path(_need_value(argv, i, "--fleet"))
-            i += 2
-        elif arg == "--weigh-days":
-            raw = _need_value(argv, i, "--weigh-days")
-            if not raw.isdigit() or int(raw) < 1:
-                raise UsageError(f"--weigh-days needs a whole number of days >= 1, got {raw!r}", command="lint")
-            options["weigh_days"] = int(raw)
-            i += 2
-        elif arg in ("--api", "--token"):
-            options[arg[2:]] = _need_value(argv, i, arg)
-            i += 2
-        elif arg.startswith("-"):
-            raise UsageError(
-                f"unknown option '{arg}'",
-                command="lint",
-                remediation=["Run `3d lint --help` for accepted options."],
-            )
-        else:
-            options["paths"].append(Path(arg))
-            i += 1
+        i += _parse_option(options, argv, i)
     return options
+
+
+def _parse_option(options: dict[str, Any], argv: list[str], i: int) -> int:
+    arg = argv[i]
+    booleans = {
+        "-h": "help",
+        "--help": "help",
+        "--all": "scan_all",
+        "--json": "json_output",
+        "--strict": "strict",
+        "--list-rules": "list_rules",
+        "--printops": "printops",
+        "--live": "live",
+    }
+    if arg in booleans:
+        options[booleans[arg]] = True
+        options["model_flag_seen"] |= arg in ("--strict", "--list-rules")
+        return 1
+    levels = {"--off": "off", "--warn": "warn", "--error": "error"}
+    if arg in levels:
+        options["model_flag_seen"] = True
+        _set_level_override(options, argv, i, arg, levels[arg])
+        return 2
+    if arg == "--rule":
+        options["rule_ids"].append(_need_value(argv, i, arg))
+        return 2
+    if arg in ("--format", "--fleet", "--weigh-days", "--api", "--token", "--assembly"):
+        _parse_value(options, arg, _need_value(argv, i, arg))
+        return 2
+    if arg.startswith("-"):
+        raise UsageError(
+            f"unknown option '{arg}'",
+            command="lint",
+            remediation=["Run `3d lint --help` for accepted options."],
+        )
+    options["paths"].append(Path(arg))
+    return 1
+
+
+def _parse_value(options: dict[str, Any], arg: str, value: str) -> None:
+    if arg == "--format":
+        if value not in ("text", "json"):
+            raise InvalidArgument("--format", value, ["text", "json"], command="lint")
+        options["model_flag_seen"] = True
+        options["format"] = value
+    elif arg == "--weigh-days":
+        if not value.isdigit() or int(value) < 1:
+            raise UsageError(
+                f"--weigh-days needs a whole number of days >= 1, got {value!r}",
+                command="lint",
+            )
+        options["weigh_days"] = int(value)
+    elif arg in ("--fleet", "--assembly"):
+        options[arg[2:]] = Path(value)
+    else:
+        options[arg[2:]] = value
 
 
 def _need_value(
@@ -238,14 +235,24 @@ def _validate_path_mix(paths: list[Path], options: dict[str, Any]) -> None:
         raise UsageError(
             "model lint options require .scad input files",
             command="lint",
-            remediation=["Use repository lint options for Python files, or pass a .scad model."],
+            remediation=[
+                "Use repository lint options for Python files, or pass a .scad model."
+            ],
         )
 
 
 def _run_printops_lint(options: dict[str, Any]) -> int:
-    if options["paths"] or options["scan_all"] or options["model_flag_seen"] or options["rule_ids"]:
-        raise UsageError("--printops lints the PrintOps data files; it takes no paths, --all, --rule or model options",
-                         command="lint", remediation=["Run `3d lint --printops [--live] [--fleet FILE] [--json]`."])
+    if (
+        options["paths"]
+        or options["scan_all"]
+        or options["model_flag_seen"]
+        or options["rule_ids"]
+    ):
+        raise UsageError(
+            "--printops lints the PrintOps data files; it takes no paths, --all, --rule or model options",
+            command="lint",
+            remediation=["Run `3d lint --printops [--live] [--fleet FILE] [--json]`."],
+        )
     from printops.fleet_lint import ERROR, lint_fleet
     from printops.maintenance_rules import lint_rules_file
 
@@ -255,17 +262,41 @@ def _run_printops_lint(options: dict[str, Any]) -> int:
     findings = [*findings, *rules_findings, *data_findings]
     errors = sum(1 for f in findings if f.level == ERROR)
     warnings = len(findings) - errors
+    _print_printops(options, path, findings, errors, warnings, data_note)
+    return 1 if errors else 0
+
+
+def _print_printops(
+    options: dict[str, Any],
+    path: Path | None,
+    findings: list[Any],
+    errors: int,
+    warnings: int,
+    data_note: str,
+) -> None:
     if options["json_output"]:
-        summary = {"file": str(path) if path else None, "live": options["live"], "errors": errors, "warnings": warnings,
-                   "data": data_note}
-        print(json.dumps({"summary": summary, "findings": [f.as_dict() for f in findings]}, indent=2, sort_keys=True))
+        summary = {
+            "file": str(path) if path else None,
+            "live": options["live"],
+            "errors": errors,
+            "warnings": warnings,
+            "data": data_note,
+        }
+        print(
+            json.dumps(
+                {"summary": summary, "findings": [f.as_dict() for f in findings]},
+                indent=2,
+                sort_keys=True,
+            )
+        )
     else:
         for f in findings:
             print(f"  {f.level.upper():<5} {f.rule:<20} {f.message}")
         live = ", live" if options["live"] else ""
         print(f"  data rules: {data_note}")
-        print(f"lint --printops: {'FAIL' if errors else 'PASS'} ({path}{live}: {errors} error(s), {warnings} warning(s))")
-    return 1 if errors else 0
+        print(
+            f"lint --printops: {'FAIL' if errors else 'PASS'} ({path}{live}: {errors} error(s), {warnings} warning(s))"
+        )
 
 
 def _printops_data_findings(options: dict[str, Any]) -> tuple[list[Any], str]:
@@ -277,21 +308,43 @@ def _printops_data_findings(options: dict[str, Any]) -> tuple[list[Any], str]:
     try:
         api = ApiClient.from_config(api=options["api"], token=options["token"])
     except ApiConfigError:
-        return [], "skipped (no 3d-api configured: set PRINTOPS_API and PRINTOPS_TOKEN, or pass --api/--token)"
+        return (
+            [],
+            "skipped (no 3d-api configured: set PRINTOPS_API and PRINTOPS_TOKEN, or pass --api/--token)",
+        )
     try:
         res = api.get("/v1/lint", weigh_days=options["weigh_days"])
     except ApiError as e:
-        return ([Finding("printops/api", ERROR, api.base_url, f"spool data rules not run: {e.message}")],
-                f"FAILED ({api.base_url})")
-    found = [Finding(str(f["rule"]), str(f["level"]), str(f["subject"]), str(f["message"])) for f in res["findings"]]
-    return found, f"{api.base_url}: {res['spools']} spool(s), rules {', '.join(res['rules'])}"
+        return (
+            [
+                Finding(
+                    "printops/api",
+                    ERROR,
+                    api.base_url,
+                    f"spool data rules not run: {e.message}",
+                )
+            ],
+            f"FAILED ({api.base_url})",
+        )
+    found = [
+        Finding(str(f["rule"]), str(f["level"]), str(f["subject"]), str(f["message"]))
+        for f in res["findings"]
+    ]
+    return (
+        found,
+        f"{api.base_url}: {res['spools']} spool(s), rules {', '.join(res['rules'])}",
+    )
 
 
 def _run_repository_lint(options: dict[str, Any]) -> int:
     rule_ids = options["rule_ids"]
-    unknown_modelish_rules = [rule_id for rule_id in rule_ids if rule_id not in REPO_RULES]
+    unknown_modelish_rules = [
+        rule_id for rule_id in rule_ids if rule_id not in REPO_RULES
+    ]
     if unknown_modelish_rules:
-        raise InvalidArgument("--rule", unknown_modelish_rules[0], sorted(REPO_RULES), command="lint")
+        raise InvalidArgument(
+            "--rule", unknown_modelish_rules[0], sorted(REPO_RULES), command="lint"
+        )
 
     from linting import builtin_registry, lint_paths
 
@@ -301,6 +354,13 @@ def _run_repository_lint(options: dict[str, Any]) -> int:
     registry = builtin_registry()
     summary_rules = rule_ids or registry.ids()
 
+    _print_repository(options, findings, summary_rules)
+    return 1 if findings else 0
+
+
+def _print_repository(
+    options: dict[str, Any], findings: list[Any], summary_rules: list[str]
+) -> None:
     if options["json_output"]:
         payload = {
             "summary": {"findings": len(findings), "rules": summary_rules},
@@ -308,7 +368,9 @@ def _run_repository_lint(options: dict[str, Any]) -> int:
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
     elif findings:
-        print(f"lint: FAIL ({len(findings)} finding{'s' if len(findings) != 1 else ''})")
+        print(
+            f"lint: FAIL ({len(findings)} finding{'s' if len(findings) != 1 else ''})"
+        )
         for finding in findings:
             print(
                 f"{finding.path}:{finding.line}:{finding.column}: "
@@ -317,9 +379,9 @@ def _run_repository_lint(options: dict[str, Any]) -> int:
             print(f"  text: {finding.text}")
             print(f"  remediation: {finding.remediation}")
     else:
-        print(f"lint: PASS ({len(summary_rules)} rule{'s' if len(summary_rules) != 1 else ''})")
-
-    return 1 if findings else 0
+        print(
+            f"lint: PASS ({len(summary_rules)} rule{'s' if len(summary_rules) != 1 else ''})"
+        )
 
 
 def _run_model_lint(options: dict[str, Any]) -> int:
@@ -331,8 +393,7 @@ def _run_model_lint(options: dict[str, Any]) -> int:
     from model_lint import Level, lint_file, reports_as_dict, resolve_levels
 
     overrides = {
-        rule_id: Level(level)
-        for rule_id, level in options["overrides"].items()
+        rule_id: Level(level) for rule_id, level in options["overrides"].items()
     }
     levels = resolve_levels(overrides)
     reports = [
@@ -395,3 +456,51 @@ COMMAND = Command(
     usage=USAGE,
     run=run,
 )
+
+
+def _run_assembly_lint(options: dict[str, Any]) -> int:
+    incompatible = (
+        "paths",
+        "scan_all",
+        "rule_ids",
+        "model_flag_seen",
+        "printops",
+        "live",
+        "fleet",
+        "weigh_days",
+        "api",
+        "token",
+    )
+    if any(options[key] for key in incompatible):
+        raise UsageError(
+            "--assembly accepts a spec/project and --json only",
+            command="lint",
+            remediation=["Run `3d lint --assembly assembly.yaml --json`."],
+        )
+    from commands.assembly import run as run_assembly
+
+    args = ["check", str(options["assembly"])]
+    if options["json_output"]:
+        args.append("--json")
+    return run_assembly(args)
+
+
+def _check_printops_dependencies(options: dict[str, Any]) -> None:
+    if options["live"] or options["fleet"] is not None:
+        raise UsageError(
+            "--live and --fleet need --printops",
+            command="lint",
+            remediation=[
+                "Run `3d lint --printops --live` or `3d lint --printops --fleet FILE`."
+            ],
+        )
+    if (
+        options["weigh_days"] is not None
+        or options["api"] is not None
+        or options["token"] is not None
+    ):
+        raise UsageError(
+            "--weigh-days, --api and --token need --printops",
+            command="lint",
+            remediation=["Run `3d lint --printops --weigh-days 14`."],
+        )

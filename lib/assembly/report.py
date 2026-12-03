@@ -43,53 +43,19 @@ def check_lines(rep: dict[str, Any]) -> list[str]:
         f"{s['blocking']} blocking ({s['blocking_volume_mm3']} mm3), {s['allowed']} allowed "
         f"({s['allowed_volume_mm3']} mm3), {s['contacts']} contact(s)"
     )
-    if rep["blocking"]:
-        lines.append("BLOCKING intersections:")
-        for i, r in enumerate(rep["blocking"], 1):
-            lines.append(
-                f"  [{i}] {r['a']} x {r['b']}: depth {r['depth_mm']:.3f} mm, {r['volume_mm3']:.3f} mm3 at "
-                f"{_xyz(r['center'])}  box {_xyz(r['bbox']['min'])}..{_xyz(r['bbox']['max'])}"
-            )
-            for part, face in r.get("faces", {}).items():
-                lines.append(
-                    f"      {part}: face normal {face['normal']}, {face['area_mm2']} mm2 of surface"
-                )
-            lines.append(f"      why: {r['reason']}")
-            lines.append(f"      fix: {r['suggestion']}")
-            if r.get("image"):
-                lines.append(f"      image: {r['image']}")
-    if rep["allowed"]:
-        lines.append("ALLOWED (designed) interference:")
-        for r in rep["allowed"]:
-            lines.append(
-                f"  {r['a']} x {r['b']} [{r['mate']}]: depth {r['depth_mm']:.3f} mm (limit {r['allowed_depth_mm']:.3f}), "
-                f"{r['volume_mm3']:.3f} mm3 at {_xyz(r['center'])}"
-            )
-            if r.get("material_note"):
-                lines.append(f"      note: {r['material_note']}")
-            if r.get("image"):
-                lines.append(f"      image: {r['image']}")
-    if rep["mates"]:
-        lines.append("MATES:")
-        for m in rep["mates"]:
-            fit, cl, v = m["fit"], m["clearance"], m["verdict"]
-            fb = " [default row]" if fit["fallback"] else ""
-            gap = (
-                "-"
-                if cl["measured_min_gap_mm"] is None
-                else f"{cl['measured_min_gap_mm']:.3f}"
-            )
-            lines.append(
-                f"  {MARK[v['status']]}  {m['name']} ({m['a']} - {m['b']}, {m['kind']}, fit {fit['fit_type']} "
-                f"{fit['clearance_mm']:+.2f} +/- {fit['tol_mm']:.2f} mm, {fit['source']}{fb}): min gap {gap} mm "
-                f"(need >= {cl['required_min_mm']:.3f}); {'; '.join(v['reasons'])}"
-            )
+    lines.extend(_blocking_lines(rep))
+    lines.extend(_allowed_lines(rep))
+    lines.extend(_mate_lines(rep))
+    lines.extend(_cover_lines(rep.get("covers", [])))
     if rep.get("drift"):
         lines.append("3MF DRIFT (file no longer matches its recorded layout):")
         lines.extend(f"  {d['part']}: {d['reason']}" for d in rep["drift"])
+    qualification = (
+        " geometry only; cover physical fit UNVERIFIED" if rep.get("covers") else ""
+    )
     lines.append(
         f">>> ASSEMBLY CHECK: {'PASS' if rep['ok'] else 'FAIL'}  "
-        f"({rep['elapsed_s']} s, peak {rep.get('resources', {}).get('peak_rss_mb', '?')} MB)"
+        f"({rep['elapsed_s']} s, peak {rep.get('resources', {}).get('peak_rss_mb', '?')} MB){qualification}"
     )
     return lines
 
@@ -116,30 +82,7 @@ def sweep_lines(rep: dict[str, Any]) -> list[str]:
         lines.append(
             f"  first BLOCKING: {fb['travelled']:g} {fb['unit']} along the path: {fb['reason']} at {_xyz(fb['center'])}"
         )
-    if rep.get("snap"):
-        sv = rep["snap"]
-        lines.append(f"  snap hooks: {MARK[sv['verdict']['status']]}")
-        for h in sv["hooks"]:
-            lim = (
-                "unknown"
-                if h["flex_limit_mm"] is None
-                else f"{h['flex_limit_mm']:.3f} mm"
-            )
-            lines.append(
-                f"    {h['hook']}: max interference {h['max_interference_mm']:.3f} mm, implied tip deflection "
-                f"{h['implied_deflection_mm']:.3f} mm, flex limit {lim} ({h['flex_limit_source']})"
-            )
-            f = h.get("forces")
-            if f:
-                lines.append(
-                    "      forces: "
-                    + (
-                        f"flex {f['deflection_force_n']} N, push-in {f['push_in_force_n']} N, pull-off {f['pull_off_force_n']} N"
-                        if f.get("available")
-                        else f"unavailable: {f.get('reason')}"
-                    )
-                )
-        lines.extend(f"    {r}" for r in sv["verdict"]["reasons"])
+    lines.extend(_snap_lines(rep))
     lines.append(f"  note: {rep['resolution_note']}")
     lines.append(f">>> ASSEMBLY SWEEP: {'PASS' if rep['ok'] else 'FAIL'}")
     return lines
@@ -149,35 +92,7 @@ def order_lines(rep: dict[str, Any]) -> list[str]:
     lines = [
         f"assembly order: base {rep['base']}, {len(rep['parts'])} parts, step {rep['step_mm']:g} mm"
     ]
-    if rep["feasible"]:
-        lines.append("  assembly order:")
-        for s in rep["order"]:
-            if s["action"] == "place":
-                lines.append(
-                    f"    {s['step']}. place {', '.join(s['parts'])} ({s['note']})"
-                )
-            else:
-                passes = "".join(
-                    f"; passes {p['class']} {p['pair'][0]}x{p['pair'][1]} depth {p['depth_mm']:.2f}"
-                    for p in s["passes"]
-                )
-                lines.append(
-                    f"    {s['step']}. move {', '.join(s['parts'])} along {s['move_along_label']} "
-                    f"(straight path free for {s['clear_travel_mm']:g} mm){passes}"
-                )
-        lines.append(
-            "  disassembly = the same steps in reverse, each part leaving along the opposite direction"
-        )
-    else:
-        st = rep["stuck"]
-        lines.append(
-            f"  NOT FEASIBLE by straight-line moves: stuck with {', '.join(st['remaining'])} assembled"
-        )
-        for b in st["blocked"]:
-            for blk in b["blockers"][:3]:
-                lines.append(  # noqa: PERF401 — a formatted row per item reads better than a comprehension
-                    f"    {b['part']} blocked along {blk['removal_direction']} at {blk['at_mm']} mm by {blk['blocker']}"
-                )
+    lines.extend(_order_steps(rep))
     lines.append(f"  note: {rep['resolution_note']}")
     lines.append(
         f">>> ASSEMBLY ORDER: {'FEASIBLE' if rep['feasible'] else 'INFEASIBLE'}"
@@ -230,5 +145,150 @@ def position_lines(rep: dict[str, Any]) -> list[str]:
         v = rep["verification"]
         lines.append(
             f"  verified: {v['objects']} objects, tags ok, non-printable on plates: {v['non_printable_on_plates'] or 'none'}"
+        )
+    return lines
+
+
+def _blocking_lines(rep: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if rep["blocking"]:
+        lines.append("BLOCKING intersections:")
+        for i, r in enumerate(rep["blocking"], 1):
+            lines.append(
+                f"  [{i}] {r['a']} x {r['b']}: depth {r['depth_mm']:.3f} mm, {r['volume_mm3']:.3f} mm3 at "
+                f"{_xyz(r['center'])}  box {_xyz(r['bbox']['min'])}..{_xyz(r['bbox']['max'])}"
+            )
+            for part, face in r.get("faces", {}).items():
+                lines.append(
+                    f"      {part}: face normal {face['normal']}, {face['area_mm2']} mm2 of surface"
+                )
+            lines.append(f"      why: {r['reason']}")
+            lines.append(f"      fix: {r['suggestion']}")
+            if r.get("image"):
+                lines.append(f"      image: {r['image']}")
+    return lines
+
+
+def _allowed_lines(rep: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if rep["allowed"]:
+        lines.append("ALLOWED (designed) interference:")
+        for r in rep["allowed"]:
+            lines.append(
+                f"  {r['a']} x {r['b']} [{r['mate']}]: depth {r['depth_mm']:.3f} mm (limit {r['allowed_depth_mm']:.3f}), "
+                f"{r['volume_mm3']:.3f} mm3 at {_xyz(r['center'])}"
+            )
+            if r.get("material_note"):
+                lines.append(f"      note: {r['material_note']}")
+            if r.get("image"):
+                lines.append(f"      image: {r['image']}")
+    return lines
+
+
+def _mate_lines(rep: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if rep["mates"]:
+        lines.append("MATES:")
+        for m in rep["mates"]:
+            fit, cl, v = m["fit"], m["clearance"], m["verdict"]
+            fb = " [default row]" if fit["fallback"] else ""
+            gap = (
+                "-"
+                if cl["measured_min_gap_mm"] is None
+                else f"{cl['measured_min_gap_mm']:.3f}"
+            )
+            lines.append(
+                f"  {MARK[v['status']]}  {m['name']} ({m['a']} - {m['b']}, {m['kind']}, fit {fit['fit_type']} "
+                f"{fit['clearance_mm']:+.2f} +/- {fit['tol_mm']:.2f} mm, {fit['source']}{fb}): min gap {gap} mm "
+                f"(need >= {cl['required_min_mm']:.3f}); {'; '.join(v['reasons'])}"
+            )
+    return lines
+
+
+def _snap_lines(rep: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if rep.get("snap"):
+        sv = rep["snap"]
+        lines.append(f"  snap hooks: {MARK[sv['verdict']['status']]}")
+        for h in sv["hooks"]:
+            lim = (
+                "unknown"
+                if h["flex_limit_mm"] is None
+                else f"{h['flex_limit_mm']:.3f} mm"
+            )
+            lines.append(
+                f"    {h['hook']}: max interference {h['max_interference_mm']:.3f} mm, implied tip deflection "
+                f"{h['implied_deflection_mm']:.3f} mm, flex limit {lim} ({h['flex_limit_source']})"
+            )
+            f = h.get("forces")
+            if f:
+                lines.append(
+                    "      forces: "
+                    + (
+                        f"flex {f['deflection_force_n']} N, push-in {f['push_in_force_n']} N, pull-off {f['pull_off_force_n']} N"
+                        if f.get("available")
+                        else f"unavailable: {f.get('reason')}"
+                    )
+                )
+        lines.extend(f"    {r}" for r in sv["verdict"]["reasons"])
+    return lines
+
+
+def _order_steps(rep: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if rep["feasible"]:
+        lines.append("  assembly order:")
+        for s in rep["order"]:
+            if s["action"] == "place":
+                lines.append(
+                    f"    {s['step']}. place {', '.join(s['parts'])} ({s['note']})"
+                )
+            else:
+                passes = "".join(
+                    f"; passes {p['class']} {p['pair'][0]}x{p['pair'][1]} depth {p['depth_mm']:.2f}"
+                    for p in s["passes"]
+                )
+                lines.append(
+                    f"    {s['step']}. move {', '.join(s['parts'])} along {s['move_along_label']} "
+                    f"(straight path free for {s['clear_travel_mm']:g} mm){passes}"
+                )
+        lines.append(
+            "  disassembly = the same steps in reverse, each part leaving along the opposite direction"
+        )
+        return lines
+    st = rep["stuck"]
+    lines.append(
+        f"  NOT FEASIBLE by straight-line moves: stuck with {', '.join(st['remaining'])} assembled"
+    )
+    for b in st["blocked"]:
+        for blk in b["blockers"][:3]:
+            lines.append(  # noqa: PERF401 — a formatted row per item reads better than a comprehension
+                f"    {b['part']} blocked along {blk['removal_direction']} at {blk['at_mm']} mm by {blk['blocker']}"
+            )
+    return lines
+
+
+def _cover_lines(reports: list[dict[str, Any]]) -> list[str]:
+    lines = []
+    for report in reports:
+        lines.append(
+            f"COVER {report['name']}: geometry {report['status'].upper()}; physical fit / retention UNVERIFIED"
+        )
+        lines.extend(
+            f"  {side['status'].upper()} {side['face']}: missing wall {side['missing_wall_area_mm2']:g} mm2; "
+            f"occupied opening allowance {side['exempt_area_mm2']:g} mm2"
+            for side in report["coverage"]
+        )
+        lines.extend(
+            f"  {contact['status'].upper()} {contact['name']}: {contact['reason']}"
+            for contact in report["retention"]["contacts"]
+        )
+        lines.extend(
+            f"  {void['status'].upper()} void {void['seed']}: {void['reason']}"
+            for void in report.get("enclosed_voids", [])
+        )
+        lines.extend(
+            f"  {pin['status'].upper()} source {pin['part']}: {pin.get('reason', 'SHA-256 pin')}"
+            for pin in report.get("source_pins", [])
         )
     return lines

@@ -42,6 +42,8 @@ Subcommands:
       table tolerance) / blocking (pair, depth, xyz, offending face, suggested clearance change); per mate: the
       measured gap against the resolved fit with its provenance. --viz DIR writes a section PNG per overlap and an
       overview, parts in distinct colours with a legend.
+      Every declared covers[] contract is also checked: all four walls to the roof, occupied ports, actual rib
+      interference and continuous backing. --mate does not skip covers. Physical fit / retention stays UNVERIFIED.
       Example: 3d assembly check assembly.yaml --printer k1se --material "Rapid PLA+" --viz out/check
   sweep TARGET --mate NAME [--direction insert|remove|both] [--step MM] [--distance MM] [--ignore PART]...
       move the mate's part along its declared insertion axis (any direction, or a hinge angle) in steps and report the

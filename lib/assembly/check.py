@@ -186,13 +186,7 @@ def classify_region(
         return out
     covering = [m for m in mates if _zone_covers(m, region)]
     if not covering:
-        if mates:
-            names = ", ".join(m.name for m in mates)
-            reason = f"outside the declared zone of mate(s) {names}"
-        else:
-            reason = (
-                f"no mate between {region.a} and {region.b} declares an interference"
-            )
+        reason = _uncovered_reason(region, mates)
         return _blocking(out, region, reason, spec, None)
     mate = covering[0]
     fit = fits[mate.name]
@@ -219,6 +213,14 @@ def classify_region(
     if note and (mate.kind in ("press", "snap") or fit.interference_mm > 0):
         out["material_note"] = note
     return out
+
+
+def _uncovered_reason(region: Region, mates: Sequence[MateSpec]) -> str:
+    if mates:
+        return "outside the declared zone of mate(s) " + ", ".join(
+            m.name for m in mates
+        )
+    return f"no mate between {region.a} and {region.b} declares an interference"
 
 
 def _blocking(
@@ -258,7 +260,7 @@ def _clearance_verdict(
     search: float,
 ) -> tuple[Verdict, dict[str, Any]]:
     """Judge the mate's clearance (or its designed interference) against the resolved fit."""
-    required = max(0.0, fit.clearance_mm - fit.tol_mm) if fit.clearance_mm > 0 else 0.0
+    required = max(0.0, fit.clearance_mm - fit.tol_mm)
     info: dict[str, Any] = {
         "measured_min_gap_mm": None if gap >= search else round(gap, 4),
         "search_mm": round(search, 3),
@@ -266,40 +268,15 @@ def _clearance_verdict(
         "required_min_mm": round(required, 4),
         "tol_mm": round(fit.tol_mm, 4),
     }
-    blocking = [r for r in regions if r["classification"] == "blocking"]
-    allowed = [r for r in regions if r["classification"] == "allowed"]
+    blocking = _region_kind(regions, "blocking")
+    allowed = _region_kind(regions, "allowed")
     if blocking:
         depth = max(r["depth_mm"] for r in blocking)
         return Verdict(
             "fail", [f"{len(blocking)} blocking overlap(s), deepest {depth:.3f} mm"]
         ), info
     if fit.clearance_mm <= 0 or mate.kind == "press":
-        want = fit.interference_mm
-        if not allowed:
-            return (
-                Verdict(
-                    "warn",
-                    [
-                        f"press fit designed for {want:g} mm interference but no overlap exists here "
-                        f"(min gap {'>' + format(search, 'g') if gap >= search else format(gap, '.3f')} mm): loose fit"
-                    ],
-                ),
-                info,
-            )
-        depth = max(r["depth_mm"] for r in allowed)
-        info["measured_interference_mm"] = round(depth, 4)
-        low = max(0.0, want - fit.tol_mm)
-        if depth < low - DEPTH_EPS_MM:
-            return Verdict(
-                "warn",
-                [
-                    f"interference {depth:.3f} mm is below the {low:.3f} mm the press fit needs"
-                ],
-            ), info
-        return Verdict(
-            "pass",
-            [f"interference {depth:.3f} mm within {want:g} +/- {fit.tol_mm:g} mm"],
-        ), info
+        return _press_verdict(fit, gap, allowed, search, info), info
     if allowed:
         return Verdict(
             "pass",
@@ -311,30 +288,60 @@ def _clearance_verdict(
         return Verdict("pass", ["parts seat on each other by design"]), info
     if gap >= search:
         return Verdict("pass", [f"no surface within {search:g} mm in the zone"]), info
+    return _gap_verdict(fit, gap, required), info
+
+
+def _press_verdict(
+    fit: MateFit,
+    gap: float,
+    allowed: list[dict[str, Any]],
+    search: float,
+    info: dict[str, Any],
+) -> Verdict:
+    want = fit.interference_mm
+    if not allowed:
+        measured = ">" + format(search, "g") if gap >= search else format(gap, ".3f")
+        return Verdict(
+            "warn",
+            [
+                f"press fit designed for {want:g} mm interference but no overlap exists here "
+                f"(min gap {measured} mm): loose fit"
+            ],
+        )
+    depth = max(r["depth_mm"] for r in allowed)
+    info["measured_interference_mm"] = round(depth, 4)
+    low = max(0.0, want - fit.tol_mm)
+    if depth < low - DEPTH_EPS_MM:
+        return Verdict(
+            "warn",
+            [
+                f"interference {depth:.3f} mm is below the {low:.3f} mm the press fit needs"
+            ],
+        )
+    return Verdict(
+        "pass", [f"interference {depth:.3f} mm within {want:g} +/- {fit.tol_mm:g} mm"]
+    )
+
+
+def _gap_verdict(fit: MateFit, gap: float, required: float) -> Verdict:
     if gap + NOMINAL_EPS_MM >= fit.clearance_mm:
         return Verdict(
             "pass", [f"gap {gap:.3f} mm >= nominal {fit.clearance_mm:.3f} mm"]
-        ), info
-    if gap + NOMINAL_EPS_MM >= required:
-        return (
-            Verdict(
-                "warn",
-                [
-                    f"gap {gap:.3f} mm is below nominal {fit.clearance_mm:.3f} mm but inside the "
-                    f"{fit.tol_mm:g} mm tolerance (min {required:.3f})"
-                ],
-            ),
-            info,
         )
-    return (
-        Verdict(
-            "fail",
+    if gap + NOMINAL_EPS_MM >= required:
+        return Verdict(
+            "warn",
             [
-                f"gap {gap:.3f} mm is below the required {required:.3f} mm "
-                f"(nominal {fit.clearance_mm:.3f} - tol {fit.tol_mm:g})"
+                f"gap {gap:.3f} mm is below nominal {fit.clearance_mm:.3f} mm but inside the "
+                f"{fit.tol_mm:g} mm tolerance (min {required:.3f})"
             ],
-        ),
-        info,
+        )
+    return Verdict(
+        "fail",
+        [
+            f"gap {gap:.3f} mm is below the required {required:.3f} mm "
+            f"(nominal {fit.clearance_mm:.3f} - tol {fit.tol_mm:g})"
+        ],
     )
 
 
@@ -368,10 +375,175 @@ def _mate_gap(
         first, second = (a, b) if ins.part == a.name else (b, a)
         lift = tuple(
             float(v)
-            for v in Motion("translate", ins.part, (), ins.axis, search).matrix(search)[:3, 3]
+            for v in Motion("translate", ins.part, (), ins.axis, search).matrix(search)[
+                :3, 3
+            ]
         )
     gap, used = sampled_gap(first.mesh, second.mesh, window, search, lift=lift)
     return gap, search, "lateral samples" if lateral else "zone samples", used
+
+
+def _selected_pairs(scene: Scene, wanted: set[str]) -> list[tuple[Body, Body]]:
+    unknown = wanted - {m.name for m in scene.spec.mates}
+    if unknown:
+        raise InvalidArgument(
+            "--mate",
+            sorted(unknown)[0],
+            [m.name for m in scene.spec.mates] or ["(none declared)"],
+            command="assembly",
+        )
+    pairs = scene.pairs()
+    if not wanted:
+        return pairs
+    keep = {m.pair for m in scene.spec.mates if m.name in wanted}
+    return [(a, b) for a, b in pairs if frozenset((a.name, b.name)) in keep]
+
+
+def _pair_regions(
+    scene: Scene,
+    a: Body,
+    b: Body,
+    mates: list[MateSpec],
+    fits: dict[str, MateFit],
+    on_region: Callable[[Scene, dict[str, Any]], None] | None,
+) -> list[dict[str, Any]]:
+    spec = scene.spec
+    try:
+        regions = pair_regions(
+            a.name,
+            a.solid(),
+            b.name,
+            b.solid(),
+            eps_mm3=spec.settings.eps_mm3,
+            pad_mm=spec.settings.pair_pad_mm,
+        )
+    except MemoryError as exc:
+        raise MemoryError(
+            f"out of memory judging {a.name} x {b.name}: lower settings.max_faces"
+        ) from exc
+    classified = [classify_region(r, mates, fits, spec) for r in regions]
+    for rep, region in zip(classified, regions, strict=True):
+        if on_region is not None and rep["classification"] in ("blocking", "allowed"):
+            rep["_region"] = region
+            on_region(scene, rep)
+            rep.pop("_region", None)
+    return classified
+
+
+def _mate_report(
+    mate: MateSpec,
+    a: Body,
+    b: Body,
+    fit: MateFit,
+    classified: list[dict[str, Any]],
+    near: bool,
+    reach: float,
+) -> dict[str, Any]:
+    mine = [
+        c
+        for c in classified
+        if c["mate"] == mate.name
+        or (c["mate"] is None and c["classification"] == "blocking")
+    ]
+    gap, search, method, spacing = (
+        _mate_gap(mate, a, b, fit)
+        if near
+        else (reach, reach, "pruned (far apart)", None)
+    )
+    verdict, info = _clearance_verdict(mate, fit, gap, mine, search)
+    info["method"] = method
+    info["sample_spacing_mm"] = None if spacing is None else round(spacing, 3)
+    return {
+        "name": mate.name,
+        "a": mate.a,
+        "b": mate.b,
+        "kind": mate.kind,
+        "fit": fit.to_dict(),
+        "clearance": info,
+        "regions": [_region_brief(c) for c in mine],
+        "verdict": verdict.to_dict(),
+    }
+
+
+def _pair_report(
+    a: Body, b: Body, mates: list[MateSpec], classified: list[dict[str, Any]]
+) -> dict[str, Any]:
+    blocking = [c for c in classified if c["classification"] == "blocking"]
+    reasons = [c["reason"] for c in blocking]
+    if not reasons:
+        reasons = (
+            ["only designed interference / contact"] if classified else ["no overlap"]
+        )
+    return {
+        "a": a.name,
+        "b": b.name,
+        "verdict": {"status": "fail" if blocking else "pass", "reasons": reasons},
+        "regions": [_region_brief(c) for c in classified],
+        "mates": [m.name for m in mates],
+    }
+
+
+def _check_pairs(
+    scene: Scene,
+    wanted: set[str],
+    fits: dict[str, MateFit],
+    on_region: Callable[[Scene, dict[str, Any]], None] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    pairs = _selected_pairs(scene, wanted)
+    remaining: dict[str, int] = {}
+    for a, b in pairs:
+        remaining[a.name] = remaining.get(a.name, 0) + 1
+        remaining[b.name] = remaining.get(b.name, 0) + 1
+    pair_reports: list[dict[str, Any]] = []
+    mate_reports: list[dict[str, Any]] = []
+    for a, b in pairs:
+        mates = [
+            m
+            for m in scene.spec.mates_of(a.name, b.name)
+            if not wanted or m.name in wanted
+        ]
+        reach = max(
+            [
+                1.0,
+                *(fits[m.name].clearance_mm + fits[m.name].tol_mm + 1.0 for m in mates),
+            ]
+        )
+        near = boxes_overlap(a.box, b.box, reach)
+        classified = _pair_regions(scene, a, b, mates, fits, on_region) if near else []
+        mate_reports.extend(
+            _mate_report(m, a, b, fits[m.name], classified, near, reach) for m in mates
+        )
+        pair_reports.append(_pair_report(a, b, mates, classified))
+        _release_pair(a, b, remaining)
+    return pair_reports, mate_reports
+
+
+def _release_pair(a: Body, b: Body, remaining: dict[str, int]) -> None:
+    for body in (a, b):
+        remaining[body.name] -= 1
+        if remaining[body.name] == 0:
+            body.release()
+
+
+def _check_summary(
+    pair_reports: list[dict[str, Any]],
+    mate_reports: list[dict[str, Any]],
+    blocking: list[dict[str, Any]],
+    allowed: list[dict[str, Any]],
+) -> dict[str, Any]:
+    contacts = _classified_regions(pair_reports, "contact")
+    return {
+        "pairs_checked": len(pair_reports),
+        "pairs_overlapping": sum(1 for p in pair_reports if p["regions"]),
+        "blocking": len(blocking),
+        "allowed": len(allowed),
+        "contacts": len(contacts),
+        "mates": len(mate_reports),
+        "mates_failed": _mate_status_names(mate_reports, "fail"),
+        "mates_warned": _mate_status_names(mate_reports, "warn"),
+        "blocking_volume_mm3": round(sum(r["volume_mm3"] for r in blocking), 4),
+        "allowed_volume_mm3": round(sum(r["volume_mm3"] for r in allowed), 4),
+    }
 
 
 def run_check(
@@ -381,139 +553,20 @@ def run_check(
     mate_filter: Sequence[str] = (),
     on_region: Callable[[Scene, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Check the whole assembly (or only `mate_filter` mates and their pairs) in the assembled pose."""
+    """Check posed pairs and every cover contract; --mate never skips functional covers."""
+    from assembly.cover_check import run_cover_checks
+
     started = time.monotonic()
     spec = scene.spec
     context = ctx or spec.context
-    wanted = set(mate_filter)
-    unknown = wanted - {m.name for m in spec.mates}
-    if unknown:
-        raise InvalidArgument(
-            "--mate",
-            sorted(unknown)[0],
-            [m.name for m in spec.mates] or ["(none declared)"],
-            command="assembly",
-        )
     fits = {m.name: resolve_fit(m, context) for m in spec.mates}
-    pairs = scene.pairs()
-    if wanted:
-        keep = {m.pair for m in spec.mates if m.name in wanted}
-        pairs = [(a, b) for a, b in pairs if frozenset((a.name, b.name)) in keep]
-    remaining: dict[str, int] = {}
-    for a, b in pairs:
-        remaining[a.name] = remaining.get(a.name, 0) + 1
-        remaining[b.name] = remaining.get(b.name, 0) + 1
-
-    pair_reports: list[dict[str, Any]] = []
-    mate_reports: list[dict[str, Any]] = []
-    for a, b in pairs:
-        mates = [
-            m for m in spec.mates_of(a.name, b.name) if not wanted or m.name in wanted
-        ]
-        regions: list[Region] = []
-        # coarse prune: a pair further apart than any mate looks is neither built nor measured
-        reach = max(
-            [1.0, *(fits[m.name].clearance_mm + fits[m.name].tol_mm + 1.0 for m in mates)]
-        )
-        near = boxes_overlap(a.box, b.box, reach)
-        if near:
-            try:
-                regions = pair_regions(
-                    a.name,
-                    a.solid(),
-                    b.name,
-                    b.solid(),
-                    eps_mm3=spec.settings.eps_mm3,
-                    pad_mm=spec.settings.pair_pad_mm,
-                )
-            except MemoryError as exc:
-                raise MemoryError(
-                    f"out of memory judging {a.name} x {b.name}: "
-                    "lower settings.max_faces"
-                ) from exc
-        classified = [classify_region(r, mates, fits, spec) for r in regions]
-        for rep, region in zip(classified, regions, strict=True):
-            if on_region is not None and rep["classification"] in (
-                "blocking",
-                "allowed",
-            ):
-                rep["_region"] = region
-                on_region(scene, rep)
-                rep.pop("_region", None)
-        for mate in mates:
-            mine = [
-                c
-                for c in classified
-                if c["mate"] == mate.name
-                or (c["mate"] is None and c["classification"] == "blocking")
-            ]
-            gap, search, method, spacing = (
-                _mate_gap(mate, a, b, fits[mate.name])
-                if near
-                else (reach, reach, "pruned (far apart)", None)
-            )
-            verdict, info = _clearance_verdict(
-                mate, fits[mate.name], gap, mine, search
-            )
-            info["method"] = method
-            info["sample_spacing_mm"] = None if spacing is None else round(spacing, 3)
-            mate_reports.append(
-                {
-                    "name": mate.name,
-                    "a": mate.a,
-                    "b": mate.b,
-                    "kind": mate.kind,
-                    "fit": fits[mate.name].to_dict(),
-                    "clearance": info,
-                    "regions": [_region_brief(c) for c in mine],
-                    "verdict": verdict.to_dict(),
-                }
-            )
-        blocking = [c for c in classified if c["classification"] == "blocking"]
-        pair_status = "fail" if blocking else "pass"
-        pair_reports.append(
-            {
-                "a": a.name,
-                "b": b.name,
-                "verdict": {
-                    "status": pair_status,
-                    "reasons": [c["reason"] for c in blocking]
-                    or (
-                        ["only designed interference / contact"]
-                        if classified
-                        else ["no overlap"]
-                    ),
-                },
-                "regions": [_region_brief(c) for c in classified],
-                "mates": [m.name for m in mates],
-            }
-        )
-        for body in (a, b):
-            remaining[body.name] -= 1
-            if remaining[body.name] == 0:
-                body.release()
-
-    blocking_all = [
-        r
-        for p in pair_reports
-        for r in p["regions"]
-        if r["classification"] == "blocking"
-    ]
-    allowed_all = [
-        r
-        for p in pair_reports
-        for r in p["regions"]
-        if r["classification"] == "allowed"
-    ]
-    contacts = [
-        r
-        for p in pair_reports
-        for r in p["regions"]
-        if r["classification"] == "contact"
-    ]
-    failed = [m["name"] for m in mate_reports if m["verdict"]["status"] == "fail"]
-    warned = [m["name"] for m in mate_reports if m["verdict"]["status"] == "warn"]
-    ok = not blocking_all and not failed
+    pair_reports, mate_reports = _check_pairs(scene, set(mate_filter), fits, on_region)
+    blocking = _classified_regions(pair_reports, "blocking")
+    allowed = _classified_regions(pair_reports, "allowed")
+    summary = _check_summary(pair_reports, mate_reports, blocking, allowed)
+    covers = run_cover_checks(scene)
+    summary["covers_failed"] = [c["name"] for c in covers if c["status"] == "fail"]
+    ok = not blocking and not summary["mates_failed"] and not summary["covers_failed"]
     return {
         "schema": SCHEMA,
         "kind": "check",
@@ -531,20 +584,10 @@ def run_check(
         "styles": {n: s.to_dict() for n, s in assign_styles(spec.part_list()).items()},
         "pairs": pair_reports,
         "mates": mate_reports,
-        "blocking": blocking_all,
-        "allowed": allowed_all,
-        "summary": {
-            "pairs_checked": len(pair_reports),
-            "pairs_overlapping": sum(1 for p in pair_reports if p["regions"]),
-            "blocking": len(blocking_all),
-            "allowed": len(allowed_all),
-            "contacts": len(contacts),
-            "mates": len(mate_reports),
-            "mates_failed": failed,
-            "mates_warned": warned,
-            "blocking_volume_mm3": round(sum(r["volume_mm3"] for r in blocking_all), 4),
-            "allowed_volume_mm3": round(sum(r["volume_mm3"] for r in allowed_all), 4),
-        },
+        "blocking": blocking,
+        "allowed": allowed,
+        "covers": covers,
+        "summary": summary,
         "elapsed_s": round(time.monotonic() - started, 2),
     }
 
@@ -561,3 +604,24 @@ def with_context(
     return replace(
         base, printer=printer or base.printer, material=material or base.material
     )
+
+
+def _classified_regions(
+    pairs: list[dict[str, Any]], classification: str
+) -> list[dict[str, Any]]:
+    return [
+        region
+        for pair in pairs
+        for region in pair["regions"]
+        if region["classification"] == classification
+    ]
+
+
+def _mate_status_names(mates: list[dict[str, Any]], status: str) -> list[str]:
+    return [mate["name"] for mate in mates if mate["verdict"]["status"] == status]
+
+
+def _region_kind(
+    regions: list[dict[str, Any]], classification: str
+) -> list[dict[str, Any]]:
+    return [region for region in regions if region["classification"] == classification]

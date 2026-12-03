@@ -129,3 +129,118 @@ non-printable objects off every plate and names them, `retarget` and `prep` refu
 Sweeps are sampled. Hook flex is a rigid shift of the arm geometry (conservative for a cantilever). Finger and tool are straight
 capsules. `order` moves one part or declared group at a time along straight lines (no rotations, no closed-loop solving).
 Forces need the S4 hook formulas; without them the reports say so.
+
+## Functional cover contracts
+
+Mesh validity, an enclosing bounding box and a collision-free seated pose cannot establish
+that a cover hides all required sides or stays attached. Add a `covers` list to the ordinary
+assembly spec. `assembly check` and `lint --assembly` always check every cover, including
+when `--mate` restricts the separate collision/mate checks.
+
+This first contract supports **axis-aligned rectangular shrouds with a convex roof**, including
+a sloped roof. Use a local assembly frame aligned to the cover. It is deliberately not a
+general surface-coverage or snap-design solver; concave roofs and arbitrary curved housings
+need a different contract. All values are millimetres in the **assembled** frame.
+
+```yaml
+covers:
+  - name: fastener-cap
+    cover: cap                 # existing parts[] names; actual posed meshes
+    body: carrier
+    region:                    # full body area to hide, not only the part already covered
+      min: [-10, -8, 0]
+      max: [10, 8, 12]
+    opening_face: +Z           # the mouth; roof is in the opposite direction
+    nominal_clearance_mm: 0.04 # per side; project-specific, not a universal PLA fit
+    fit_tolerance_mm: 0.04     # additional permitted distance to the wall
+    min_wall_mm: 1.2
+    entry_depth_mm: 0.6        # local mouth chamfer only; default 0
+    entry_min_wall_mm: 1.0     # its remaining wall; default min_wall_mm
+    void_seeds: [[0, 0, -3]]   # actual air; include every separate enclosed pocket
+    allowed_openings: []       # see below; an empty bounding box is never an exemption
+    retention:
+      mechanism: friction_ribs
+      min_interference_mm: 0.08
+      max_interference_mm: 0.18
+      min_contact_area_mm2: 1.0
+      min_backing_mm: 1.2
+      max_roof_distance_mm: 4.0
+      contacts:
+        - name: left-rib
+          face: -Y
+          zone: {min: [-3, -8.2, -1], max: [-1, -7.88, 0]}
+        # Declare each intended contact separately, including its opposing rib.
+```
+
+The numbers above describe the synthetic example geometry, not recommended retention values.
+Also declare the corresponding `mates` and intended interference: a cover contract does not
+excuse unrelated collisions or replace insertion/removal sweeps.
+
+### What is measured
+
+* **Complete walls:** the four sides perpendicular to `opening_face` are required automatically.
+  Solid projection checks closure over the full `region` height and up to the convex envelope
+  of the actual roof. Directional Minkowski erosion checks continuous material of the declared
+  thickness before projection; this also accepts a farther wall around a closed local relief.
+  The nominal body fit is checked separately at the declared contact/backing zones. A window
+  under the roof fails even if the lower part fully covers the body. Entry chamfers have an
+  explicit depth and remaining thickness; they do not shorten the required body region. Raw
+  missing area and significant missing area are both reported: the latter ignores boundary
+  slivers thinner than 0.0001 mm (the mesh-coordinate numerical tolerance, not a print-fit tolerance).
+* **Occupied ports:** an opening needs `face`, `part`, `zone`, `clearance_mm` and a non-empty
+  `reason`. The exempt area comes from the **actual named component intersecting that wall**,
+  projected and expanded by the declared clearance. The zone selects nominal material before
+  expansion; clipping the result back to nominal bounds would erase the allowed clearance.
+  A broad zone containing only air exempts nothing and fails. The report names every reason
+  and exempt area.
+* **Contact:** each zone must contain real `cover ∩ body` interference, with the declared normal
+  depth and projected area. Contacts can be outside `region`, for example on an adjacent gusset.
+  Ribs near the roof but above the actual carrier are rejected as floating.
+* **Backing:** from each measured contact, an inward-offset ray finds the actual roof.
+  Its distance must stay within the declared limit. A continuous solid wall band of the stated
+  thickness must connect the contact level to the roof. A thin/free strip does not substitute
+  for this backing. This is a geometric condition, not a prediction of stiffness or holding force.
+* **Closed cavities:** `void_seeds` is mandatory. Place a point in each intended enclosed air
+  pocket, including a separate outer hood. The checker closes the intended mouth with a thin
+  virtual plate and adds real mating components with the declared fit allowance. A seed must
+  then belong to a bounded air component, outside material and the fit allowance. A hood with
+  a closed front but a hole in its side fails. Seeds are requirements, never exemption masks.
+* **Identity:** every report carries the parsed-contract SHA-256, source file SHA-256 when
+  available, posed-mesh SHA-256, poses and roles. A project 3MF is checked from its real printed
+  object geometry; drift from its recorded layout still fails the existing assembly gate.
+  Pin every external non-printable mating/port reference with `source_sha256: {part-name: <digest>}`
+  using its actual file hash. Missing/mismatched pins fail. Positioning records the original
+  absolute spec root; external references must remain at that recorded path. To relocate them,
+  move the spec and meshes and regenerate the positioned project. Copying a reference next to
+  an existing 3MF does not retarget it: this is not a portable/self-contained reference bundle.
+
+Example occupied port (dimensions must come from the real bridge and its clearance):
+
+```yaml
+allowed_openings:
+  - face: -X
+    part: existing-bridge
+    zone: {min: [-12, -2, 4], max: [-9, 2, 8]}
+    clearance_mm: 0.05
+    reason: Existing bridge passes through this wall
+```
+
+Unknown keys, non-finite/invalid tolerances and a self-declared physical PASS are invalid input.
+The supported retention mechanism is `friction_ribs`; a snap needs a positive catch, the
+existing `mates[].snap` description and a verified motion/release path. Renaming a flat tab
+to a snap is not a way to pass this gate.
+
+### Print workflow and physical limits
+
+Run `3d lint --assembly assembly.yaml --json`, inspect the seated assembly from four exterior
+sides and underneath, and inspect a section through each contact. Preserve any user-reported
+failure as a negative regression. A passing geometry report always retains separate
+`physical_fit: UNVERIFIED` and `physical_retention: UNVERIFIED` fields. Record an actual printed
+fit test before claiming successful seating, holding force, repeated removal or absence of damage.
+
+Use `3d assembly position assembly.yaml --3mf print.3mf --yes` to carry the contract into the
+print project. Normal `print-preflight` / `printer start` discover `Metadata/3d_assembly.json`
+in the source 3MF and rerun the same assembly gate. Geometry failures block; a separate
+UNVERIFIED line preserves the physical limitation. No source 3MF or no embedded contract is
+explicitly SKIP. An old embedded PASS or a previous report is never accepted instead of rerunning
+the worker. No printer connection is required for this geometry gate.
