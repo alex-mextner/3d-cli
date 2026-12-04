@@ -340,6 +340,13 @@ class FrameScorer:
             findings = findings + self.fixed_bed.update(bgr, self._now())
         return findings
 
+    def preview(self, jpeg: bytes) -> FrameScore:
+        """Stateless appearance only: idle snapshots cannot train or report print quality."""
+        observer = FrameScorer(
+            self.detector, self.verifier, self.ignore, min_luma=self.min_luma
+        )
+        return observer(jpeg)
+
     def __call__(self, jpeg: bytes) -> FrameScore:
         return self.score_bgr(decode(jpeg))
 
@@ -797,20 +804,34 @@ def _detach_fields(scorer: FrameScorer) -> dict[str, Any]:
     }
 
 
+def _once_details(scorer: FrameScorer, active: bool) -> dict[str, Any]:
+    if not active:
+        fields: dict[str, Any] = {"findings": []}
+        if scorer.quality is not None:
+            fields["quality"] = {
+                "status": "not_applicable",
+                "reason": "no confirmed active print; appearance only",
+            }
+        return fields
+    fields = _detach_fields(scorer)
+    if scorer.quality is not None:
+        fields["quality"] = scorer.quality.once_report()
+    if scorer.model is not None and scorer.model.last_scores:
+        fields["model"] = scorer.model.report()
+    return fields
+
+
 def _once_report(
     args: argparse.Namespace, scorer: FrameScorer, monitor: Any, rep: Any, name: str
 ) -> dict[str, Any]:
     frame, score = rep.frame, rep.score
     report = rep.as_json(name)
+    active = report.get("state") in ("printing", "paused")
     if score is None and frame is not None:
-        score = scorer(frame.jpeg)  # not printing: still show what the model sees
+        score = scorer(frame.jpeg) if active else scorer.preview(frame.jpeg)
     if score is not None:
         report.update(_score_fields(score))
-    report.update(_detach_fields(scorer))
-    if scorer.quality is not None:
-        report["quality"] = scorer.quality.once_report()
-    if scorer.model is not None and scorer.model.last_scores:
-        report["model"] = scorer.model.report()
+    report.update(_once_details(scorer, active))
     report["trend"] = round(monitor.tracker.adjusted, 3)
     report["events"] = [e.to_json() for e in rep.events]
     if frame is not None and args.save:

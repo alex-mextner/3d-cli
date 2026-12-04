@@ -89,11 +89,14 @@ class Control(ctypes.Structure):
 
 
 class _MenuUnion(ctypes.Union):
+    # Explicit pre-3.14 packed layout; ABI offsets are pinned by tests.
+    _layout_ = "ms"
     _pack_ = 1
     _fields_ = [("name", u8 * 32), ("value", s64)]
 
 
 class QueryMenu(ctypes.Structure):
+    _layout_ = "ms"
     _pack_ = 1
     _fields_ = [("id", u32), ("index", u32), ("u", _MenuUnion), ("reserved", u32)]
 
@@ -574,6 +577,57 @@ class Device:
             )
         return pix
 
+    def _dequeue_frame(
+        self, timeout: float, width: int, height: int, pixelformat: int
+    ) -> Buffer | None:
+        ready, _, _ = select.select([self.fd], [], [], timeout)
+        if not ready:
+            raise V4L2Error(
+                f"{self.path}: no frame within {timeout:g} s "
+                f"({width}x{height} {fourcc_str(pixelformat)})"
+            )
+        b = Buffer(type=BUF_TYPE_VIDEO_CAPTURE, memory=MEMORY_MMAP)
+        try:
+            fcntl.ioctl(self.fd, VIDIOC_DQBUF, b)
+        except OSError as exc:
+            if exc.errno == errno.EAGAIN:
+                return None
+            raise V4L2Error(f"{self.path}: VIDIOC_DQBUF: {exc.strerror}") from exc
+        return b
+
+    def _collect_frames(
+        self,
+        maps: list[mmap.mmap],
+        count: int,
+        skip: int,
+        expected: int,
+        timeout: float,
+        width: int,
+        height: int,
+        pixelformat: int,
+    ) -> tuple[list[bytes], int]:
+        frames: list[bytes] = []
+        seen = dropped = 0
+        while len(frames) < count:
+            b = self._dequeue_frame(timeout, width, height, pixelformat)
+            if b is None:
+                continue
+            bad = bool(b.flags & BUF_FLAG_ERROR) or (
+                expected and b.bytesused != expected
+            )
+            if seen >= skip:
+                if bad:
+                    dropped += 1
+                    if dropped > 3 * count + 10:
+                        raise V4L2Error(
+                            f"{self.path}: {dropped} corrupt frames in a row"
+                        )
+                else:
+                    frames.append(bytes(maps[b.index][: b.bytesused]))
+            seen += 1
+            self._ioctl(VIDIOC_QBUF, b, "VIDIOC_QBUF")
+        return frames, dropped
+
     def capture(
         self,
         width: int,
@@ -616,37 +670,9 @@ class Device:
                 VIDIOC_STREAMON, ctypes.c_int(BUF_TYPE_VIDEO_CAPTURE), "VIDIOC_STREAMON"
             )
             streaming = True
-            seen = 0
-            while len(frames) < count:
-                ready, _, _ = select.select([self.fd], [], [], timeout)
-                if not ready:
-                    raise V4L2Error(
-                        f"{self.path}: no frame within {timeout:g} s "
-                        f"({width}x{height} {fourcc_str(pixelformat)})"
-                    )
-                b = Buffer(type=BUF_TYPE_VIDEO_CAPTURE, memory=MEMORY_MMAP)
-                try:
-                    fcntl.ioctl(self.fd, VIDIOC_DQBUF, b)
-                except OSError as exc:
-                    if exc.errno == errno.EAGAIN:
-                        continue
-                    raise V4L2Error(
-                        f"{self.path}: VIDIOC_DQBUF: {exc.strerror}"
-                    ) from exc
-                bad = bool(b.flags & BUF_FLAG_ERROR) or (
-                    expected and b.bytesused != expected
-                )
-                if seen >= skip:
-                    if bad:
-                        dropped += 1
-                        if dropped > 3 * count + 10:
-                            raise V4L2Error(
-                                f"{self.path}: {dropped} corrupt frames in a row"
-                            )
-                    else:
-                        frames.append(bytes(maps[b.index][: b.bytesused]))
-                seen += 1
-                self._ioctl(VIDIOC_QBUF, b, "VIDIOC_QBUF")
+            frames, dropped = self._collect_frames(
+                maps, count, skip, expected, timeout, width, height, pixelformat
+            )
         finally:
             if streaming:
                 with contextlib.suppress(OSError):
@@ -723,35 +749,42 @@ def _lock_plan(lock: Lock, known: list[ControlInfo]) -> dict[str, int]:
 _AUTO_TO_MANUAL = {"focus_auto": 0, "exposure_auto": EXPOSURE_MANUAL, "wb_auto": 0}
 
 
+def _reset_control(
+    dev: Device, control: ControlInfo, value: int, failed: list[str]
+) -> None:
+    try:
+        dev.set_controls({control.name: value})
+    except V4L2Error as exc:
+        failed.append(f"{control.name}={value} ({exc})")
+
+
+def _writable_controls(dev: Device) -> list[ControlInfo]:
+    return [
+        c
+        for c in dev.controls()
+        if not c.read_only and c.type in ("int", "bool", "menu", "intmenu")
+    ]
+
+
 def reset_defaults(dev: Device) -> list[str]:
     """Put every writable control back to the driver's default (`default_value` of
     VIDIOC_QUERYCTRL): autofocus, auto exposure and auto white balance on, factory values
     elsewhere — whatever state earlier runs left behind. The autos are switched to manual
     first so their manual partners take their defaults too, then the autos get theirs.
     Returns the controls that could not be reset (empty = clean)."""
-    known = [
-        c
-        for c in dev.controls()
-        if not c.read_only and c.type in ("int", "bool", "menu", "intmenu")
-    ]
+    known = _writable_controls(dev)
     autos = {CID[a]: v for a, v in _AUTO_TO_MANUAL.items()}
     failed: list[str] = []
 
-    def write(c: ControlInfo, value: int) -> None:
-        try:
-            dev.set_controls({c.name: value})
-        except V4L2Error as exc:
-            failed.append(f"{c.name}={value} ({exc})")
-
     for c in known:
         if c.id in autos and (not c.menu or autos[c.id] in c.menu):
-            write(c, autos[c.id])
+            _reset_control(dev, c, autos[c.id], failed)
     for c in known:
         if c.id not in autos:
-            write(c, c.default)
+            _reset_control(dev, c, c.default, failed)
     for c in known:
         if c.id in autos:
-            write(c, c.default)
+            _reset_control(dev, c, c.default, failed)
     return failed
 
 

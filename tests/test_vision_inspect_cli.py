@@ -34,3 +34,39 @@ def test_guard_after_motion_is_not_an_interlock(prefix):
 def test_missing_guard_is_refused():
     with pytest.raises(UsageError):
         vision_inspect.require_interlocks({})
+
+
+def test_capture_records_absolute_paths_even_with_relative_output(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from contextlib import nullcontext
+    from printer_ops import inspection_motion, camera, bed_light
+
+    monkeypatch.chdir(tmp_path)
+    dev = SimpleNamespace(name="fixture")
+    frame_camera = SimpleNamespace(
+        keepalive=lambda: None, grab=lambda: SimpleNamespace(jpeg=b"fixture")
+    )
+    monkeypatch.setattr(camera, "camera_spec", lambda d: None)
+    monkeypatch.setattr(camera, "open_camera", lambda *a: frame_camera)
+    monkeypatch.setattr(
+        bed_light,
+        "LightSession",
+        lambda *a, **kw: nullcontext(SimpleNamespace(on=lambda: None)),
+    )
+    paths = []
+
+    def fake_scan(adapter, offsets, journal, capture):
+        paths.append(capture(0, {}))
+        return {"status": "restored", "errors": []}
+
+    monkeypatch.setattr(inspection_motion, "scan", fake_scan)
+    assert (
+        vision_inspect._capture(
+            SimpleNamespace(out=Path("relative")), dev, object(), [10]
+        )
+        == 0
+    )
+    assert Path(paths[0]).is_absolute() and Path(paths[0]).exists()

@@ -54,3 +54,19 @@ DIR contains original JPEG frames and journal.json with positions, transaction i
 modal state, errors and restore result. Frames are diagnostics, not empty-bed references.
 The optional geometric library only accepts calibrated, sufficiently separated observations
 with positive depth and bounded reprojection error; a sparse cloud never certifies empty space.
+
+## Offline image-to-surface pipeline
+
+`3d vision-inspect-analyze JOURNAL --out DIR [--calibration camera.yaml]` reads
+three to eight recorded images without contacting any printer. It matches mutual SIFT
+features with a ratio check across all views. Repeated, dark or textureless images refuse.
+Without calibration, the output is a registration report, not a depth map: stationary
+chamber/head features are counted separately from moving features, and the bed stays unknown.
+
+With an explicit camera calibration at the exact image resolution, lens distortion is
+removed, recorded bed translation is included, and correspondences are triangulated in
+millimetres. Positive depth, at least one degree of parallax, at most two pixels of RMS
+reprojection error and bounded bed volume are required. Accepted surfaces are exported to
+`surface.ply`; no accepted points means no cloud file. The report keeps hashes and point
+quality. The supplied camera calibration still needs independent validation. Sparse points
+never prove an empty bed, never create a reference and never authorize resume.

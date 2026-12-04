@@ -63,3 +63,20 @@ def test_small_image_noise_has_bounded_error():
         result["accepted"]
         and np.linalg.norm(np.array(result["xyz"]) - [10.0, 25.0, 350.0]) < 2
     )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"min_parallax_deg": float("nan")},
+        {"max_reprojection_px": float("inf")},
+        {"min_parallax_deg": -1},
+        {"max_reprojection_px": 0},
+    ],
+)
+def test_invalid_observability_limits_are_refused(kwargs):
+    from printer_ops.vision_reconstruct import triangulate
+
+    p = np.array([[100.0, 0, 0, 0], [0, 100, 0, 0], [0, 0, 1, 10]])
+    with pytest.raises(ValueError, match="limits"):
+        triangulate([p, p], [[1, 2], [1, 2]], **kwargs)

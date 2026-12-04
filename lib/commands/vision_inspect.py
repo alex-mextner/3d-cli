@@ -129,6 +129,7 @@ def _capture(args: Any, d: Any, a: Any, offsets: list[float]) -> int:
     from printer_ops.bed_light import LightSession
 
     camera = open_camera(d, camera_spec(d))
+    args.out = args.out.expanduser().resolve()
     args.out.mkdir(parents=True)
 
     def take(index, state):

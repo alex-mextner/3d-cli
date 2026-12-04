@@ -116,6 +116,12 @@ class QualityTier:
                 "reason": "no print position context (the plate region needs the Z)",
             }
             return []
+        if not ctx.filename:
+            self.last = {
+                "status": "not_applicable",
+                "reason": "no print job; not a printed-surface assessment",
+            }
+            return []
         import print_quality as PQ
 
         img = PQ.prepare(bgr)

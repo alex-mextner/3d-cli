@@ -188,7 +188,7 @@ def test_once_report_carries_the_quality_block(device, tmp_path: Path) -> None:
         frame=None,
         score=score,
         events=[],
-        as_json=lambda name: {"printer": name},
+        as_json=lambda name: {"printer": name, "state": "printing"},
     )
     monitor = SimpleNamespace(tracker=SimpleNamespace(adjusted=0.0))
     out = VD._once_report(argparse.Namespace(save=None), scorer, monitor, rep, "u1")
@@ -219,3 +219,38 @@ def test_the_scorer_resets_and_finishes_the_tier_with_the_print(
 
 def frame_jpeg(name: str) -> bytes:
     return (DATA / name).read_bytes()
+
+
+@pytest.mark.parametrize("filename", [None, ""])
+def test_no_job_cannot_train_or_report_print_quality(device, filename) -> None:
+    tier = VQ.QualityTier(device, VQ.QualityConfig(), once=True)
+    assert (
+        tier.update(
+            frame("u1_f12.jpg"), PrintContext(filename, 6.0, 100.0, 100.0), 1000.0
+        )
+        == []
+    )
+    assert tier.once_report()["status"] == "not_applicable"
+    assert tier.judge.report.readings == 0 and tier.base is None
+
+
+@pytest.mark.parametrize("state", ["idle", "complete", "unknown"])
+def test_idle_snapshot_never_applies_quality_of_a_previous_job(device, state) -> None:
+    import argparse
+    from types import SimpleNamespace
+    import vision_detect as VD
+    from printer_ops.vision import Frame
+
+    tier = VQ.QualityTier(device, VQ.QualityConfig(), once=True)
+    scorer = VD.FrameScorer(cast(Any, _NoSpaghetti()), quality=tier)
+    scorer.context = ctx(6.0)  # firmware may retain the previous filename while idle
+    rep = SimpleNamespace(
+        frame=Frame(1000.0, frame_jpeg("u1_f12.jpg"), 1000.0),
+        score=None,
+        events=[],
+        as_json=lambda name: {"printer": name, "state": state, "file": "sheet.gcode"},
+    )
+    monitor = SimpleNamespace(tracker=SimpleNamespace(adjusted=0.0))
+    result = VD._once_report(argparse.Namespace(save=None), scorer, monitor, rep, "u1")
+    assert result["findings"] == [] and result["quality"]["status"] == "not_applicable"
+    assert tier.last == {} and tier.judge.report.readings == 0

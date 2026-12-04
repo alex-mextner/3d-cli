@@ -5,6 +5,7 @@ are evidence about matched surfaces only: unseen space remains unknown, never em
 """
 
 from __future__ import annotations
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -39,6 +40,13 @@ def triangulate(
 ) -> dict[str, Any]:
     import numpy as np
 
+    if not (
+        math.isfinite(min_parallax_deg)
+        and 0 < min_parallax_deg < 90
+        and math.isfinite(max_reprojection_px)
+        and max_reprojection_px > 0
+    ):
+        raise ValueError("finite positive observability limits required")
     ps, xy = _calibrated_inputs(projections, observations)
     rows = []
     centers = []
