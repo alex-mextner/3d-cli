@@ -448,15 +448,18 @@ def _c_clip(
             )
         )
         return
-    if mate.expected_opening_mm is not None and not math.isinf(mouth):
-        if abs(mate.expected_opening_mm - mouth) > OPENING_TOLERANCE_MM:
-            res.reasons.append(
-                fail(
-                    "OPENING_MISMATCH",
-                    f"the contract states an opening of {mate.expected_opening_mm:.2f} mm but the mesh measures "
-                    f"{mouth:.2f} mm: the mesh decides, fix the contract or the model",
-                )
+    if (
+        mate.expected_opening_mm is not None
+        and not math.isinf(mouth)
+        and abs(mate.expected_opening_mm - mouth) > OPENING_TOLERANCE_MM
+    ):
+        res.reasons.append(
+            fail(
+                "OPENING_MISMATCH",
+                f"the contract states an opening of {mate.expected_opening_mm:.2f} mm but the mesh measures "
+                f"{mouth:.2f} mm: the mesh decides, fix the contract or the model",
             )
+        )
     tri = setup.triangles()
     res.mesh.update(
         elements=len(tri.triangles),

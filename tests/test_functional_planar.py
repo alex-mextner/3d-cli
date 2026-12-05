@@ -7,7 +7,6 @@ import math
 import numpy as np
 import pytest
 import trimesh
-from shapely.geometry import Point
 
 from functional import planar
 from functional.model import Unsupported
@@ -17,7 +16,6 @@ from functional_fixtures import (
     clip_mesh,
     clip_polygon,
     flat_cradle_mesh,
-    extrude,
 )
 
 AXIS_Z = (0.0, 0.0, 1.0)
