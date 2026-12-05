@@ -1,0 +1,21 @@
+{
+  "at": "2026-12-05T01:00:14.192387+00:00",
+  "project": "3d-cli",
+  "source_count": 6,
+  "canonical_project": "https://github.com/alex-mextner/3d-cli",
+  "canonical_github_readback": {
+    "full_name": "alex-mextner/3d-cli",
+    "private": false,
+    "html_url": "https://github.com/alex-mextner/3d-cli",
+    "archived": false
+  },
+  "repository": "alex-mextner/archive-3d-cli-worktrees",
+  "clone_url": "https://github.com/alex-mextner/archive-3d-cli-worktrees.git",
+  "html_url": "https://github.com/alex-mextner/archive-3d-cli-worktrees",
+  "private": true,
+  "owner_id": 111590326,
+  "created_this_run": true,
+  "existing_project_private": false,
+  "actions_enabled": false,
+  "ci_policy": "Actions disabled and read back before any source/history push; no collaborators added."
+}
