@@ -1,0 +1,47 @@
+{
+  "member_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+  "member_sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+  "bytes": 163,
+  "appledouble_header": {
+    "magic": "0x00051607",
+    "version": "0x00020000",
+    "entry9_offset": 50,
+    "entry9_bytes": 113,
+    "resource_fork_offset": 163,
+    "resource_fork_bytes": 0
+  },
+  "finderinfo_all_zero": true,
+  "alignment_pad_all_zero": true,
+  "attribute_header": {
+    "magic": 1096045650,
+    "debug_tag": 0,
+    "total_size": 163,
+    "data_start": 152,
+    "data_length": 11,
+    "reserved0": 0,
+    "reserved1": 0,
+    "reserved2": 0,
+    "flags": 0,
+    "num_attrs": 1
+  },
+  "attributes": [
+    {
+      "name": "com.apple.provenance",
+      "offset": 152,
+      "bytes": 11,
+      "flags": 0,
+      "name_bytes_with_nul": 21,
+      "max_printable_ascii_run": 1,
+      "value_body_or_value_hash_printed": false
+    }
+  ],
+  "all_bytes_accounted_for_by_declared_layout": true,
+  "attribute_value_bodies_not_disclosed": true,
+  "native_direct_full_member_exit": 0,
+  "primary_structure_source_url": "https://github.com/apple-oss-distributions/copyfile/blob/main/copyfile.c",
+  "primary_structure_source_git_blob": "eaa8542f8dc01bf861f118cdee326bdea09c215c",
+  "primary_structure_source_sha256": "19f3ad0910f05bb2a6ae982ebdabcc4dc9c911b65ec2d99e75b7c4c52272805c",
+  "local_structure_excerpt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/backup-apple-copyfile-structure-source.txt",
+  "local_structure_excerpt_sha256": "056f1c68c70d658622cecbdd6d74ca04cef808a5ed7d7ffcfdc812b37664219a",
+  "qualification": "One deduplicated AppleDouble companion holds empty FinderInfo/resource fork and one named extended attribute. Structural parsing accounts for all163bytes; this is not a plaintext credential-scan claim or a generalized binary exception."
+}

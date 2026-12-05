@@ -1,0 +1,186 @@
+{
+  "at": "2026-12-05T07:22:05.393784+00:00",
+  "project": "3d-cli",
+  "repository": "alex-mextner/archive-3d-cli-worktrees",
+  "scope": "Supplement to the prior immutable original-container archive: every logical regular member has explicit text scan, exact structural classification, or independently prior-private blob coverage. No original-file deletion occurs here.",
+  "prior_publication_receipt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/named-container-publications/3d-cli.json",
+  "prior_publication_receipt_sha256": "814b9cb711ec808ff14428d97af32614b9b27b3583c6dcbf6dc30b692c58c727",
+  "binary_inventory_receipt_sha256": "4aaf4750bf7b5bb4c1f57d8172d068f344a6246b890ee270aef4a44ea40e0331",
+  "structure_receipt_sha256": "d90ed9645c9915b74567e19bd93a8cb56f5a6378c7ee9a2e63340d0ee2d3979b",
+  "required_prior_refs": {
+    "refs/heads/archive/named-backup-containers-20261205": "645401bc082cec2454eb0244feb5dee8fb3687f9"
+  },
+  "containers": [
+    {
+      "id": "2049-16307421",
+      "original_path": "/run/media/ultra/backups/backups/odroid-wd500-20261114/data/mac-backups/root/archive/xp/3d-cli__wt__roadmap-mesh-camera-20260922.tar.zst",
+      "original_signature": {
+        "device": 2049,
+        "inode": 16307421,
+        "mode": 420,
+        "bytes": 5287,
+        "mtime_ns": 1790445240943768755,
+        "ctime_ns": 1794678786147154565,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 1
+      },
+      "prior_archive_ref": "refs/heads/archive/named-backup-containers-20261205",
+      "prior_archive_commit": "645401bc082cec2454eb0244feb5dee8fb3687f9",
+      "prior_archive_blob": "c24c16106cb96aa70a74ec39fcaa6a21c82878b2",
+      "archive_sha256": "d024b46a697aec517e0735a1ab1bd992dcf331b681b1d6ba2bda3f1f1fcc13f0",
+      "archive_bytes": 5287,
+      "decoded_tar_sha256": "fc4213743e343c75fadc7612aa1b49dafb626f5b0fc315fef535ae7f5bc00e13",
+      "logical_member_count": 13,
+      "text_member_count": 4,
+      "binary_member_count": 9,
+      "preparation_receipt_sha256": "ae14e24dbbed5243cafabad785019598a465111d1a12d103b934fc0b044cdf69",
+      "logical_member_scan_receipt_sha256": "fc682b703f67aa8836996a8d00026a8369fe1b6c275a2f1836d6c540538d7372",
+      "private_reader_receipt_sha256": "814b9cb711ec808ff14428d97af32614b9b27b3583c6dcbf6dc30b692c58c727",
+      "members": [
+        {
+          "member": "._roadmap-mesh-camera-20260922",
+          "ordinal": 1,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/._.wtc-meta",
+          "ordinal": 3,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/.wtc-meta/._info.txt",
+          "ordinal": 5,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/.wtc-meta/info.txt",
+          "ordinal": 6,
+          "bytes": 391,
+          "sha256": "9c7a6fbaa7e35379432995f3500accc6a7dd70f9b64cbb9875138d57eee06605",
+          "git_blob_oid": "d6dfd68cc6941abe2a29d3ed3dd6fc5299219e17",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "UTF-8 text without NUL, independently scanned as the exact logical member with unchanged native policy and native exit0"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/.wtc-meta/._tracked-changes.patch",
+          "ordinal": 7,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/.wtc-meta/tracked-changes.patch",
+          "ordinal": 8,
+          "bytes": 7364,
+          "sha256": "909833396fa69af0c574a73ad69a609b7e3efbf1408ae17eb1901e4972b6b41c",
+          "git_blob_oid": "452ff6678b2b8a49bb97cd95abcabd93997c61b9",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "UTF-8 text without NUL, independently scanned as the exact logical member with unchanged native policy and native exit0"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/.wtc-meta/._status.txt",
+          "ordinal": 9,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/.wtc-meta/status.txt",
+          "ordinal": 10,
+          "bytes": 52,
+          "sha256": "e1f98c5ac204cae7df7e2a6d23f3b91848dbd563e747b60fa837267ccadfcbe4",
+          "git_blob_oid": "f78e5bb5c4916110a3a7ed18a6ecfa10e21ab7a3",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "UTF-8 text without NUL, independently scanned as the exact logical member with unchanged native policy and native exit0"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/._docs",
+          "ordinal": 11,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/docs/._superpowers",
+          "ordinal": 13,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/docs/superpowers/._plans",
+          "ordinal": 15,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/docs/superpowers/plans/._2026-09-22-mesh-camera.md",
+          "ordinal": 17,
+          "bytes": 163,
+          "sha256": "1d0eb3d18bd2ec5a5e72325c0ec7fb26de46887b2e80fd8f243da743a63425a6",
+          "git_blob_oid": "72a8854618c2299ed945ec6aa66da43f09626abb",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "Exact fully accounted 163-byte AppleDouble layout: empty FinderInfo/resource fork, one 11-byte named provenance attribute; no generic binary-scan clearance claim",
+          "structural_proof_path": "appledouble-structure.json"
+        },
+        {
+          "member": "roadmap-mesh-camera-20260922/docs/superpowers/plans/2026-09-22-mesh-camera.md",
+          "ordinal": 18,
+          "bytes": 7015,
+          "sha256": "5d78bf902da6a2e5b29064f3649a4c1521a4d40b9b633bb5344024a2f0b35e3b",
+          "git_blob_oid": "835f0f55aca59847d08e43f9c3b8797585492baa",
+          "native_report_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+          "native_policy": "native-default",
+          "qualification": "UTF-8 text without NUL, independently scanned as the exact logical member with unchanged native policy and native exit0"
+        }
+      ]
+    }
+  ],
+  "source_or_binary_body_reads_in_this_supplement": 0,
+  "original_source_mutations": 0,
+  "native_binary_zero_alone_is_not_binary_clearance": true
+}
