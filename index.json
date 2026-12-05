@@ -1,0 +1,52 @@
+{
+  "at": "2026-12-05T06:30:02.373622+00:00",
+  "project": "3d-cli",
+  "destination": {
+    "at": "2026-12-05T01:00:14.192387+00:00",
+    "project": "3d-cli",
+    "source_count": 6,
+    "canonical_project": "https://github.com/alex-mextner/3d-cli",
+    "canonical_github_readback": {
+      "full_name": "alex-mextner/3d-cli",
+      "private": false,
+      "html_url": "https://github.com/alex-mextner/3d-cli",
+      "archived": false
+    },
+    "repository": "alex-mextner/archive-3d-cli-worktrees",
+    "clone_url": "https://github.com/alex-mextner/archive-3d-cli-worktrees.git",
+    "html_url": "https://github.com/alex-mextner/archive-3d-cli-worktrees",
+    "private": true,
+    "owner_id": 111590326,
+    "created_this_run": true,
+    "existing_project_private": false,
+    "actions_enabled": false,
+    "ci_policy": "Actions disabled and read back before any source/history push; no collaborators added."
+  },
+  "containers": [
+    {
+      "id": "2049-16307421",
+      "original_path": "/run/media/ultra/backups/backups/odroid-wd500-20261114/data/mac-backups/root/archive/xp/3d-cli__wt__roadmap-mesh-camera-20260922.tar.zst",
+      "original_signature": {
+        "device": 2049,
+        "inode": 16307421,
+        "mode": 420,
+        "bytes": 5287,
+        "mtime_ns": 1790445240943768755,
+        "ctime_ns": 1794678786147154565,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 1
+      },
+      "archive_path": "sources/2049-16307421/original.tar.zst",
+      "archive_sha256": "d024b46a697aec517e0735a1ab1bd992dcf331b681b1d6ba2bda3f1f1fcc13f0",
+      "archive_bytes": 5287,
+      "decoded_tar_sha256": "fc4213743e343c75fadc7612aa1b49dafb626f5b0fc315fef535ae7f5bc00e13",
+      "manifest_path": "sources/2049-16307421/manifest.json",
+      "manifest_sha256": "d4b60780c35c8d2a6822c304895fd2237b0201eff07357e0e1c42f854fc6cd04",
+      "member_count": 18,
+      "logical_regular_member_count": 13,
+      "scan_receipt_sha256": "fc682b703f67aa8836996a8d00026a8369fe1b6c275a2f1836d6c540538d7372"
+    }
+  ],
+  "scope": "Private preservation of exact named backup container files; this index does not authorize or report original-file deletion."
+}
