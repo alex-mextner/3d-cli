@@ -1,0 +1,607 @@
+{
+  "kind": "complete-copied-fixture-registration-recovery",
+  "registration_metadata_complete": true,
+  "base_approved_proof_sha256": "d98260159205b12877dd81d37f2d56ebe0baaa6b91044ecf74aa4db602629c85",
+  "family": "3d",
+  "project": "3d-cli",
+  "full_proof_sha256": "ac4b13d6d18d7bd6df6d4d7a3adfbd790314e78948b10d6b7b087a5b4a12779c",
+  "generator": {
+    "git_blob": "cd8f50671c9bc00d3f2681fe5e6cc03d5c570881",
+    "source_gitdir": "/run/media/ultra/backups/home-ultra/xp/3d-cli/.git",
+    "path": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/generators/3d.py",
+    "sha256": "084d89982815cd42ca6142b2e47ec07ce13db861b9a6f05c539e81d1a30aa3e3"
+  },
+  "rows": [
+    {
+      "id": "987f24468a31",
+      "path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt",
+      "family": "3d",
+      "inventory_device": 2049,
+      "inventory_inode": 24283092,
+      "root_device": 2049,
+      "root_inode": 24283092,
+      "marker_device": 2049,
+      "marker_inode": 24283094,
+      "case": "test_linked_worktree_installs_0",
+      "generator_functions": [
+        {
+          "name": "test_linked_worktree_installs_into_common_hooks_dir",
+          "line": 436,
+          "end_line": 459
+        }
+      ],
+      "mapping": {
+        "common_dir": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git",
+        "physical_gitdir": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt",
+        "gitdir_original": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt/.git",
+        "head_file": "ref: refs/heads/wt-branch",
+        "remotes": {},
+        "mapping_proof": [
+          "Exact physical Git target",
+          "Exact same-prefix structural mapping of Git target and registration backlink"
+        ]
+      },
+      "common_store_retained_outside_literal_fixture_root": true,
+      "working_members": [
+        {
+          "path": "README.md",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283101,
+          "mtime_ns": 1794964443044862277,
+          "kind": "file",
+          "size": 5,
+          "sha256": "4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684",
+          "generator_literal_matches": [
+            {
+              "line": 439,
+              "function": "<module>",
+              "expression": "'seed\\n'"
+            },
+            {
+              "line": 439,
+              "function": "test_linked_worktree_installs_into_common_hooks_dir",
+              "expression": "'seed\\n'"
+            }
+          ]
+        },
+        {
+          "path": "scripts",
+          "mode": 509,
+          "device": 2049,
+          "inode": 24283091,
+          "mtime_ns": 1794964443046862303,
+          "kind": "directory",
+          "generator_literal_matches": []
+        },
+        {
+          "path": "scripts/hooks",
+          "mode": 509,
+          "device": 2049,
+          "inode": 24283103,
+          "mtime_ns": 1794964443047508086,
+          "kind": "directory",
+          "generator_literal_matches": []
+        },
+        {
+          "path": "scripts/hooks/pre-commit",
+          "mode": 509,
+          "device": 2049,
+          "inode": 24283105,
+          "mtime_ns": 1794963533832186105,
+          "kind": "file",
+          "size": 4201,
+          "sha256": "8576d6c5019f9af008466767fcb68fd18e59640f896e3de86b5280250f480c0b",
+          "generator_literal_matches": []
+        },
+        {
+          "path": "scripts/install-dev-hooks.sh",
+          "mode": 509,
+          "device": 2049,
+          "inode": 24283104,
+          "mtime_ns": 1794957118096086769,
+          "kind": "file",
+          "size": 8793,
+          "sha256": "6b42002c55ae4274fb7041c9d428f5ab0c914e1ff4dd399a0f366dc4dc34d648",
+          "generator_literal_matches": []
+        }
+      ],
+      "index_members": [
+        {
+          "path": "README.md",
+          "mode": "100644",
+          "stage": 0,
+          "git_blob": "e31de1f3a235fd5e8f97207b8e43cd2aa06a6417",
+          "sha256": "4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684",
+          "size": 5,
+          "generator_literal_matches": [
+            {
+              "line": 439,
+              "function": "<module>",
+              "expression": "'seed\\n'"
+            },
+            {
+              "line": 439,
+              "function": "test_linked_worktree_installs_into_common_hooks_dir",
+              "expression": "'seed\\n'"
+            }
+          ]
+        }
+      ],
+      "git_metadata": [
+        {
+          "location": "worktree/.git",
+          "path": ".git",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283094,
+          "mtime_ns": 1794964443044158932,
+          "kind": "file",
+          "size": 160,
+          "sha256": "d86b8e4c2873696e4e5f3caf3bbeb3adf497dde5b1f63cb99ed548e9124451e5"
+        },
+        {
+          "location": "gitdir/HEAD",
+          "path": "HEAD",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283097,
+          "mtime_ns": 1794964443044312212,
+          "kind": "file",
+          "size": 26,
+          "sha256": "308f7edeb42bc7d737aeb0696e7ba1b78fc8f20c1d390fe9d7b8782239fe9c25"
+        },
+        {
+          "location": "gitdir/ORIG_HEAD",
+          "path": "ORIG_HEAD",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283102,
+          "mtime_ns": 1794964443046332617,
+          "kind": "file",
+          "size": 41,
+          "sha256": "15566d0cfd2fdc0120bf082d374825b0b6a4da271b8c87be2b2a906b3f50859e"
+        },
+        {
+          "location": "gitdir/commondir",
+          "path": "commondir",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283095,
+          "mtime_ns": 1794964443044158932,
+          "kind": "file",
+          "size": 6,
+          "sha256": "340ddcb67a6204f742cd1e28e5b462622dde7daaa8ee36001897196aacdc6d47"
+        },
+        {
+          "location": "gitdir/gitdir",
+          "path": "gitdir",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283093,
+          "mtime_ns": 1794964443044158932,
+          "kind": "file",
+          "size": 137,
+          "sha256": "cce15a008420707adc78c4f43d7aa93ffa61bd4c47864abb0c59664f089d198d"
+        },
+        {
+          "location": "gitdir/index",
+          "path": "index",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283100,
+          "mtime_ns": 1794964443045862290,
+          "kind": "file",
+          "size": 137,
+          "sha256": "2fb53f73fb68e0add4c8e8f7fd67effd067df65072bb252436badc200151ba22"
+        },
+        {
+          "location": "gitdir/logs/HEAD",
+          "path": "HEAD",
+          "mode": 436,
+          "device": 2049,
+          "inode": 24283099,
+          "mtime_ns": 1794964443046416325,
+          "kind": "file",
+          "size": 268,
+          "sha256": "a5f274e7134202e96e7c8822a1cba8da62bf6fbaef9dd1e9b33a68d27e2e56e1"
+        }
+      ],
+      "head": "4449b621f72a61e85df7ac2f3205064f25bf90a2",
+      "registration_signature": {
+        "device": 2049,
+        "inode": 24283090,
+        "mode": 509,
+        "bytes": 4096,
+        "mtime_ns": 1794964443046686715,
+        "ctime_ns": 1794964443046686715,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 4,
+        "kind": "directory"
+      },
+      "registration_directories": [
+        {
+          "relative": "logs",
+          "device": 2049,
+          "inode": 24283098,
+          "mode": 509,
+          "bytes": 4096,
+          "mtime_ns": 1794964443044379599,
+          "ctime_ns": 1794964443044379599,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 2,
+          "kind": "directory"
+        },
+        {
+          "relative": "refs",
+          "device": 2049,
+          "inode": 24283096,
+          "mode": 509,
+          "bytes": 4096,
+          "mtime_ns": 1794964443044158932,
+          "ctime_ns": 1794964443044158932,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 2,
+          "kind": "directory"
+        }
+      ],
+      "registration_files": [
+        {
+          "relative": "HEAD",
+          "device": 2049,
+          "inode": 24283097,
+          "mode": 436,
+          "bytes": 26,
+          "mtime_ns": 1794964443044312212,
+          "ctime_ns": 1794964443044379599,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 1,
+          "kind": "file",
+          "sha256": "308f7edeb42bc7d737aeb0696e7ba1b78fc8f20c1d390fe9d7b8782239fe9c25"
+        },
+        {
+          "relative": "ORIG_HEAD",
+          "device": 2049,
+          "inode": 24283102,
+          "mode": 436,
+          "bytes": 41,
+          "mtime_ns": 1794964443046332617,
+          "ctime_ns": 1794964443046332617,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 1,
+          "kind": "file",
+          "sha256": "15566d0cfd2fdc0120bf082d374825b0b6a4da271b8c87be2b2a906b3f50859e"
+        },
+        {
+          "relative": "commondir",
+          "device": 2049,
+          "inode": 24283095,
+          "mode": 436,
+          "bytes": 6,
+          "mtime_ns": 1794964443044158932,
+          "ctime_ns": 1794964443044158932,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 1,
+          "kind": "file",
+          "sha256": "340ddcb67a6204f742cd1e28e5b462622dde7daaa8ee36001897196aacdc6d47"
+        },
+        {
+          "relative": "gitdir",
+          "device": 2049,
+          "inode": 24283093,
+          "mode": 436,
+          "bytes": 137,
+          "mtime_ns": 1794964443044158932,
+          "ctime_ns": 1794964443044158932,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 1,
+          "kind": "file",
+          "sha256": "cce15a008420707adc78c4f43d7aa93ffa61bd4c47864abb0c59664f089d198d"
+        },
+        {
+          "relative": "index",
+          "device": 2049,
+          "inode": 24283100,
+          "mode": 436,
+          "bytes": 137,
+          "mtime_ns": 1794964443045862290,
+          "ctime_ns": 1794964443046218311,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 1,
+          "kind": "file",
+          "sha256": "2fb53f73fb68e0add4c8e8f7fd67effd067df65072bb252436badc200151ba22"
+        },
+        {
+          "relative": "logs/HEAD",
+          "device": 2049,
+          "inode": 24283099,
+          "mode": 436,
+          "bytes": 268,
+          "mtime_ns": 1794964443046416325,
+          "ctime_ns": 1794964443046416325,
+          "uid": 1000,
+          "gid": 1000,
+          "nlink": 1,
+          "kind": "file",
+          "sha256": "a5f274e7134202e96e7c8822a1cba8da62bf6fbaef9dd1e9b33a68d27e2e56e1"
+        }
+      ],
+      "registration_metadata_complete": true
+    }
+  ],
+  "manifest_projection": {
+    "omitted_fields": [
+      "rows[].registration_files[].verification_key"
+    ],
+    "reason": "Transient stream identifiers are derived from the preserved row ID and relative metadata path; all source bytes, modes and hashes remain present.",
+    "parent_adjudication_sha256": "cfd2d22997a66e978c3dd695c1fc969260c57caa2df77e50e408e16d1c6d39e9"
+  },
+  "archives": [
+    {
+      "path": "payload/source-000.tar.gz",
+      "name": "source-000.tar.gz",
+      "sha256": "c784144aa3090ba4204d2191536d3b59d4f040db34aad128a9f5e681b654c078",
+      "size": 14329,
+      "source_payload_bytes": 48164,
+      "member_count": 17
+    }
+  ],
+  "archive_members": [
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/generators/3d.py",
+      "original_path": "/run/media/ultra/backups/home-ultra/xp/3d-cli/.git blob cd8f50671c9bc00d3f2681fe5e6cc03d5c570881",
+      "archive_member": "generator.py",
+      "kind": "file",
+      "mode": 384,
+      "size": 34385,
+      "sha256": "084d89982815cd42ca6142b2e47ec07ce13db861b9a6f05c539e81d1a30aa3e3",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 20251917,
+      "source_mtime_ns": 1796433572919604236,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684",
+      "original_path": "indexed Git blob e31de1f3a235fd5e8f97207b8e43cd2aa06a6417",
+      "archive_member": "index-blobs/4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684",
+      "kind": "file",
+      "mode": 384,
+      "size": 5,
+      "sha256": "4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990939,
+      "source_mtime_ns": 1796434417626179639,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-registration-publication/3d/empty-directory",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt",
+      "archive_member": "sources/987f24468a31/git-metadata",
+      "kind": "directory",
+      "mode": 509,
+      "source_kind": "directory",
+      "source_mode": 448,
+      "source_device": 66313,
+      "source_inode": 20459529,
+      "source_mtime_ns": 1796439677098562752,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/308f7edeb42bc7d737aeb0696e7ba1b78fc8f20c1d390fe9d7b8782239fe9c25",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/HEAD",
+      "archive_member": "sources/987f24468a31/git-metadata/HEAD",
+      "kind": "file",
+      "mode": 436,
+      "size": 26,
+      "sha256": "308f7edeb42bc7d737aeb0696e7ba1b78fc8f20c1d390fe9d7b8782239fe9c25",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990942,
+      "source_mtime_ns": 1796434418791920302,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/15566d0cfd2fdc0120bf082d374825b0b6a4da271b8c87be2b2a906b3f50859e",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/ORIG_HEAD",
+      "archive_member": "sources/987f24468a31/git-metadata/ORIG_HEAD",
+      "kind": "file",
+      "mode": 436,
+      "size": 41,
+      "sha256": "15566d0cfd2fdc0120bf082d374825b0b6a4da271b8c87be2b2a906b3f50859e",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990943,
+      "source_mtime_ns": 1796434418810133069,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/340ddcb67a6204f742cd1e28e5b462622dde7daaa8ee36001897196aacdc6d47",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/commondir",
+      "archive_member": "sources/987f24468a31/git-metadata/commondir",
+      "kind": "file",
+      "mode": 436,
+      "size": 6,
+      "sha256": "340ddcb67a6204f742cd1e28e5b462622dde7daaa8ee36001897196aacdc6d47",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23989345,
+      "source_mtime_ns": 1796434287624741733,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/cce15a008420707adc78c4f43d7aa93ffa61bd4c47864abb0c59664f089d198d",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/gitdir",
+      "archive_member": "sources/987f24468a31/git-metadata/gitdir",
+      "kind": "file",
+      "mode": 436,
+      "size": 137,
+      "sha256": "cce15a008420707adc78c4f43d7aa93ffa61bd4c47864abb0c59664f089d198d",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990944,
+      "source_mtime_ns": 1796434418812336370,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/2fb53f73fb68e0add4c8e8f7fd67effd067df65072bb252436badc200151ba22",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/index",
+      "archive_member": "sources/987f24468a31/git-metadata/index",
+      "kind": "file",
+      "mode": 436,
+      "size": 137,
+      "sha256": "2fb53f73fb68e0add4c8e8f7fd67effd067df65072bb252436badc200151ba22",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990945,
+      "source_mtime_ns": 1796434418812606730,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-registration-publication/3d/empty-directory",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/logs",
+      "archive_member": "sources/987f24468a31/git-metadata/logs",
+      "kind": "directory",
+      "mode": 509,
+      "source_kind": "directory",
+      "source_mode": 448,
+      "source_device": 66313,
+      "source_inode": 20459529,
+      "source_mtime_ns": 1796439677098562752,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/a5f274e7134202e96e7c8822a1cba8da62bf6fbaef9dd1e9b33a68d27e2e56e1",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/logs/HEAD",
+      "archive_member": "sources/987f24468a31/git-metadata/logs/HEAD",
+      "kind": "file",
+      "mode": 436,
+      "size": 268,
+      "sha256": "a5f274e7134202e96e7c8822a1cba8da62bf6fbaef9dd1e9b33a68d27e2e56e1",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990946,
+      "source_mtime_ns": 1796434418815476248,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-registration-publication/3d/empty-directory",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/repo/.git/worktrees/linked-wt/refs",
+      "archive_member": "sources/987f24468a31/git-metadata/refs",
+      "kind": "directory",
+      "mode": 509,
+      "source_kind": "directory",
+      "source_mode": 448,
+      "source_device": 66313,
+      "source_inode": 20459529,
+      "source_mtime_ns": 1796439677098562752,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/d86b8e4c2873696e4e5f3caf3bbeb3adf497dde5b1f63cb99ed548e9124451e5",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt/.git",
+      "archive_member": "sources/987f24468a31/original-gitfile",
+      "kind": "file",
+      "mode": 436,
+      "size": 160,
+      "sha256": "d86b8e4c2873696e4e5f3caf3bbeb3adf497dde5b1f63cb99ed548e9124451e5",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990938,
+      "source_mtime_ns": 1796434417591099925,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt/README.md",
+      "archive_member": "sources/987f24468a31/worktree/README.md",
+      "kind": "file",
+      "mode": 436,
+      "size": 5,
+      "sha256": "4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990939,
+      "source_mtime_ns": 1796434417626179639,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-registration-publication/3d/empty-directory",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt/scripts",
+      "archive_member": "sources/987f24468a31/worktree/scripts",
+      "kind": "directory",
+      "mode": 509,
+      "source_kind": "directory",
+      "source_mode": 448,
+      "source_device": 66313,
+      "source_inode": 20459529,
+      "source_mtime_ns": 1796439677098562752,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-registration-publication/3d/empty-directory",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt/scripts/hooks",
+      "archive_member": "sources/987f24468a31/worktree/scripts/hooks",
+      "kind": "directory",
+      "mode": 509,
+      "source_kind": "directory",
+      "source_mode": 448,
+      "source_device": 66313,
+      "source_inode": 20459529,
+      "source_mtime_ns": 1796439677098562752,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/8576d6c5019f9af008466767fcb68fd18e59640f896e3de86b5280250f480c0b",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt/scripts/hooks/pre-commit",
+      "archive_member": "sources/987f24468a31/worktree/scripts/hooks/pre-commit",
+      "kind": "file",
+      "mode": 509,
+      "size": 4201,
+      "sha256": "8576d6c5019f9af008466767fcb68fd18e59640f896e3de86b5280250f480c0b",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990940,
+      "source_mtime_ns": 1796434418224765723,
+      "archive": "source-000.tar.gz"
+    },
+    {
+      "local_source": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/fixture-provenance/blobs/6b42002c55ae4274fb7041c9d428f5ab0c914e1ff4dd399a0f366dc4dc34d648",
+      "original_path": "/run/media/ultra/backups/home-ultra/work/k1-pause-routing-checks/pytest-final-known-fixes/test_linked_worktree_installs_0/linked-wt/scripts/install-dev-hooks.sh",
+      "archive_member": "sources/987f24468a31/worktree/scripts/install-dev-hooks.sh",
+      "kind": "file",
+      "mode": 509,
+      "size": 8793,
+      "sha256": "6b42002c55ae4274fb7041c9d428f5ab0c914e1ff4dd399a0f366dc4dc34d648",
+      "source_kind": "file",
+      "source_mode": 384,
+      "source_device": 66313,
+      "source_inode": 23990941,
+      "source_mtime_ns": 1796434418318547602,
+      "archive": "source-000.tar.gz"
+    }
+  ],
+  "codec_sha256": "fab0e0541368ed341742643d04af7321132823df7b09dba9df04933ad9ac3f99",
+  "common_git_stores_retained": true,
+  "deletion_scope": "Only exact copied registrations after separate parent-reviewed borrower, byte and inode guards; physical roots were already removed; common stores and parent directories remain outside scope."
+}
