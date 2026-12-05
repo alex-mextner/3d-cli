@@ -1,0 +1,1929 @@
+{
+  "at": "2026-12-05T05:11:33.787329+00:00",
+  "project": "3d-cli",
+  "source_archive_repository": "alex-mextner/archive-3d-cli-worktrees",
+  "source_archive_ref": "refs/heads/archive/odroid-worktrees-20261205",
+  "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+  "source_remote_reader_receipt_sha256": "ece77db5b194ecd2e1ce2b03434ceaf6ab84e733e04832f2f7deda40b95e9122",
+  "proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58",
+  "status": "exact-generated-classification-published-no-removal-yet",
+  "roots": [
+    {
+      "source_id": "bda078f2b6ef",
+      "project": "3d-cli",
+      "source_root": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/.mypy_cache/3.10",
+      "relative": ".mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "inventory_receipt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/bda078f2b6ef-inventory.json",
+      "inventory_receipt_sha256": "c5c3dd94dcedf7a0c7c09f3a00eefedf553743b46c2e06efdaa0720f677c43b4",
+      "original_root_signature": {
+        "device": 2081,
+        "inode": 28071730,
+        "mode": 448,
+        "bytes": 4096,
+        "mtime_ns": 1790938828935867370,
+        "ctime_ns": 1793553515134455194,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 2,
+        "kind": "directory"
+      },
+      "file_count": 16,
+      "directory_count": 0,
+      "logical_bytes": 22384640,
+      "top_children": [
+        "cache.0.db",
+        "cache.1.db",
+        "cache.10.db",
+        "cache.11.db",
+        "cache.12.db",
+        "cache.13.db",
+        "cache.14.db",
+        "cache.15.db",
+        "cache.2.db",
+        "cache.3.db",
+        "cache.4.db",
+        "cache.5.db",
+        "cache.6.db",
+        "cache.7.db",
+        "cache.8.db",
+        "cache.9.db"
+      ],
+      "exact_shard_names_cache_0_through_15": true,
+      "extra_entries_symlinks_specials": 0,
+      "database_body_bytes_read": 0,
+      "markers": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/.mypy_cache/CACHEDIR.TAG",
+          "name": "CACHEDIR.TAG",
+          "stat": {
+            "device": 2081,
+            "inode": 28072808,
+            "mode": 384,
+            "bytes": 190,
+            "mtime_ns": 1790935818487430854,
+            "ctime_ns": 1793553511997183739,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc"
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/.mypy_cache/.gitignore",
+          "name": ".gitignore",
+          "stat": {
+            "device": 2081,
+            "inode": 28072807,
+            "mode": 384,
+            "bytes": 34,
+            "mtime_ns": 1790935818487326103,
+            "ctime_ns": 1793553511996977062,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/uv.lock",
+          "relative": "uv.lock",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/bda078f2b6ef/uv.lock",
+          "sha256": "e1cd28859b3ae2f101b1e1d0b166210c9e93e484f2fabf04c8f8df8aa6b347eb",
+          "oid": "39b84920b94d498f2b3d02ce2aa7217ebfd2ee22",
+          "bytes": 476888
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/pyproject.toml",
+          "relative": "pyproject.toml",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/bda078f2b6ef/pyproject.toml",
+          "sha256": "61f2d109a61ddc3910081e69aa4d907735f97f61ff7e6e93e464ad8076efb7df",
+          "oid": "ce2bf64c6fcb656501d730549bd2c088b26524fd",
+          "bytes": 2110
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/.mypy_cache/.gitignore",
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/bda078f2b6ef/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "oid": "f7208da358e6ca5f313f75fa765c7a677bf9d8da",
+          "bytes": 34
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/.mypy_cache/CACHEDIR.TAG",
+          "relative": ".mypy_cache/CACHEDIR.TAG",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/bda078f2b6ef/.mypy_cache/CACHEDIR.TAG",
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc",
+          "oid": "a001cd238467894c46ce678ea349f0df86f4d27e",
+          "bytes": 190
+        }
+      ],
+      "public_generator": [
+        {
+          "name": "metastore.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/metastore.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/metastore.py",
+          "sha256": "f04258ad76d8b4cad1ae537b0aac2a7a1ee8bdf7450894d39ad27485394defdc",
+          "bytes": 8691,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/metastore.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "defaults.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/defaults.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/defaults.py",
+          "sha256": "2f2d9db71bc0f145943b1d987e829f066e9b9084748a53f485c114dbb6e74e7f",
+          "bytes": 2012,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/defaults.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "build.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/build.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/build.py",
+          "sha256": "be9fc06d1b1c1bc103e95915ff3eceb36097b7073d374372818c9d3bc5ef20f8",
+          "bytes": 222049,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/build.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        }
+      ],
+      "historical_version_bindings": [
+        {
+          "source": "uv.lock",
+          "package": "mypy",
+          "version": "2.1.0"
+        }
+      ],
+      "historical_invocation_qualification": "Exact historical command and tool binary are not reconstructed. Preserved package declarations, original standard markers and exact 16-shard layout bind this to the documented mypy SQLite cache family; obsolete cache bytes are not claimed reproducible byte-for-byte.",
+      "native_ignore_command": [
+        "git",
+        "--no-optional-locks",
+        "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+        "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/bda078f2b6ef",
+        "check-ignore",
+        "--no-index",
+        "-v",
+        "-z",
+        "--stdin"
+      ],
+      "native_ignore_rules": {
+        ".mypy_cache/3.10/": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.0.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.1.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.10.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.11.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.12.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.13.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.14.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.15.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.2.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.3.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.4.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.5.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.6.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.7.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.8.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.9.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      },
+      "native_ignore_policy_files": [
+        {
+          "relative": ".gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/bda078f2b6ef/.gitignore",
+          "sha256": "44ac2e5d82f64245a471388fd9bf326e1f80f811a8b92fb58b7f1863bde526a7",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/bda078f2b6ef/.gitignore"
+        },
+        {
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/bda078f2b6ef/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/bda078f2b6ef/.mypy_cache/.gitignore"
+        }
+      ],
+      "index_metadata_available": true,
+      "native_all_stage_index_proof": {
+        "command": [
+          "git",
+          "--no-optional-locks",
+          "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+          "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/bda078f2b6ef",
+          "ls-files",
+          "--stage",
+          "-z"
+        ],
+        "copied_index": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/bda078f2b6ef-raw-index",
+        "copied_index_sha256": "c09a91ae3083974f086a95943f455e6ab98f252d47ba38b1b816e016e539f430",
+        "native_stage_output_sha256": "8911ec68c253635d2562d84bcd8556ccf489048e207dcb7db0d1cb039f6d8a30",
+        "entries": 416,
+        "all_stages_tracked_descendants": 0
+      },
+      "tracked_descendants_all_stages": [],
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "holds": [],
+      "disposition": "generated-regenerable-proposal",
+      "source_archive_publication_pending": false,
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/bda078f2b6ef.json",
+      "source_manifest_sha256": "ba05b60c586f9e93bd1e6b2afbf20c7b96fdead132338ed882830ba62da309d4",
+      "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+      "key": "bda078f2b6ef:.mypy_cache/3.10",
+      "pending_original_source_deletion": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "source_id": "ea9930ccdea3",
+      "project": "3d-cli",
+      "source_root": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/.mypy_cache/3.10",
+      "relative": ".mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "inventory_receipt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/ea9930ccdea3-inventory.json",
+      "inventory_receipt_sha256": "ea6b342a420e099a6821e6fd98487f306c23541bfe4887fc7cdf4eda0332932e",
+      "original_root_signature": {
+        "device": 2081,
+        "inode": 28069364,
+        "mode": 448,
+        "bytes": 4096,
+        "mtime_ns": 1790936570034836977,
+        "ctime_ns": 1793553487993824413,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 2,
+        "kind": "directory"
+      },
+      "file_count": 16,
+      "directory_count": 0,
+      "logical_bytes": 21270528,
+      "top_children": [
+        "cache.0.db",
+        "cache.1.db",
+        "cache.10.db",
+        "cache.11.db",
+        "cache.12.db",
+        "cache.13.db",
+        "cache.14.db",
+        "cache.15.db",
+        "cache.2.db",
+        "cache.3.db",
+        "cache.4.db",
+        "cache.5.db",
+        "cache.6.db",
+        "cache.7.db",
+        "cache.8.db",
+        "cache.9.db"
+      ],
+      "exact_shard_names_cache_0_through_15": true,
+      "extra_entries_symlinks_specials": 0,
+      "database_body_bytes_read": 0,
+      "markers": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/.mypy_cache/CACHEDIR.TAG",
+          "name": "CACHEDIR.TAG",
+          "stat": {
+            "device": 2081,
+            "inode": 28070294,
+            "mode": 384,
+            "bytes": 190,
+            "mtime_ns": 1790893336494706920,
+            "ctime_ns": 1793553485550901399,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc"
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/.mypy_cache/.gitignore",
+          "name": ".gitignore",
+          "stat": {
+            "device": 2081,
+            "inode": 28070293,
+            "mode": 384,
+            "bytes": 34,
+            "mtime_ns": 1790893336494594961,
+            "ctime_ns": 1793553485550812561,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/uv.lock",
+          "relative": "uv.lock",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/ea9930ccdea3/uv.lock",
+          "sha256": "e1cd28859b3ae2f101b1e1d0b166210c9e93e484f2fabf04c8f8df8aa6b347eb",
+          "oid": "39b84920b94d498f2b3d02ce2aa7217ebfd2ee22",
+          "bytes": 476888
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/pyproject.toml",
+          "relative": "pyproject.toml",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/ea9930ccdea3/pyproject.toml",
+          "sha256": "61f2d109a61ddc3910081e69aa4d907735f97f61ff7e6e93e464ad8076efb7df",
+          "oid": "ce2bf64c6fcb656501d730549bd2c088b26524fd",
+          "bytes": 2110
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/.mypy_cache/.gitignore",
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/ea9930ccdea3/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "oid": "f7208da358e6ca5f313f75fa765c7a677bf9d8da",
+          "bytes": 34
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/.mypy_cache/CACHEDIR.TAG",
+          "relative": ".mypy_cache/CACHEDIR.TAG",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/ea9930ccdea3/.mypy_cache/CACHEDIR.TAG",
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc",
+          "oid": "a001cd238467894c46ce678ea349f0df86f4d27e",
+          "bytes": 190
+        }
+      ],
+      "public_generator": [
+        {
+          "name": "metastore.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/metastore.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/metastore.py",
+          "sha256": "f04258ad76d8b4cad1ae537b0aac2a7a1ee8bdf7450894d39ad27485394defdc",
+          "bytes": 8691,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/metastore.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "defaults.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/defaults.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/defaults.py",
+          "sha256": "2f2d9db71bc0f145943b1d987e829f066e9b9084748a53f485c114dbb6e74e7f",
+          "bytes": 2012,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/defaults.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "build.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/build.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/build.py",
+          "sha256": "be9fc06d1b1c1bc103e95915ff3eceb36097b7073d374372818c9d3bc5ef20f8",
+          "bytes": 222049,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/build.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        }
+      ],
+      "historical_version_bindings": [
+        {
+          "source": "uv.lock",
+          "package": "mypy",
+          "version": "2.1.0"
+        }
+      ],
+      "historical_invocation_qualification": "Exact historical command and tool binary are not reconstructed. Preserved package declarations, original standard markers and exact 16-shard layout bind this to the documented mypy SQLite cache family; obsolete cache bytes are not claimed reproducible byte-for-byte.",
+      "native_ignore_command": [
+        "git",
+        "--no-optional-locks",
+        "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+        "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/ea9930ccdea3",
+        "check-ignore",
+        "--no-index",
+        "-v",
+        "-z",
+        "--stdin"
+      ],
+      "native_ignore_rules": {
+        ".mypy_cache/3.10/": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.0.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.1.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.10.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.11.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.12.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.13.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.14.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.15.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.2.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.3.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.4.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.5.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.6.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.7.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.8.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.9.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      },
+      "native_ignore_policy_files": [
+        {
+          "relative": ".gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/ea9930ccdea3/.gitignore",
+          "sha256": "44ac2e5d82f64245a471388fd9bf326e1f80f811a8b92fb58b7f1863bde526a7",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/ea9930ccdea3/.gitignore"
+        },
+        {
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/ea9930ccdea3/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/ea9930ccdea3/.mypy_cache/.gitignore"
+        }
+      ],
+      "index_metadata_available": true,
+      "native_all_stage_index_proof": {
+        "command": [
+          "git",
+          "--no-optional-locks",
+          "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+          "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/ea9930ccdea3",
+          "ls-files",
+          "--stage",
+          "-z"
+        ],
+        "copied_index": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/ea9930ccdea3-raw-index",
+        "copied_index_sha256": "16828d2e03404914c8a3e37751184947a4f769780a0a4a58f64f3df9504756b1",
+        "native_stage_output_sha256": "642f4c3804b655c540656c655ebc35e26e9ca2498346700aed211403582f23b9",
+        "entries": 421,
+        "all_stages_tracked_descendants": 0
+      },
+      "tracked_descendants_all_stages": [],
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "holds": [],
+      "disposition": "generated-regenerable-proposal",
+      "source_archive_publication_pending": false,
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/ea9930ccdea3.json",
+      "source_manifest_sha256": "6d3e89049a34133a850f5c01a291e89f56d75346980ffb31cc4232dcc702eb22",
+      "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+      "key": "ea9930ccdea3:.mypy_cache/3.10",
+      "pending_original_source_deletion": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "source_id": "d416ed252abc",
+      "project": "3d-cli",
+      "source_root": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/.mypy_cache/3.10",
+      "relative": ".mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "inventory_receipt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/d416ed252abc-inventory.json",
+      "inventory_receipt_sha256": "5770d5baea80b3f6fef405b94d4bd001b2ee7d546a9156c7f85c96f79f04aa5b",
+      "original_root_signature": {
+        "device": 2081,
+        "inode": 28070934,
+        "mode": 493,
+        "bytes": 4096,
+        "mtime_ns": 1788946784363203869,
+        "ctime_ns": 1793553510781357222,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 2,
+        "kind": "directory"
+      },
+      "file_count": 16,
+      "directory_count": 0,
+      "logical_bytes": 21331968,
+      "top_children": [
+        "cache.0.db",
+        "cache.1.db",
+        "cache.10.db",
+        "cache.11.db",
+        "cache.12.db",
+        "cache.13.db",
+        "cache.14.db",
+        "cache.15.db",
+        "cache.2.db",
+        "cache.3.db",
+        "cache.4.db",
+        "cache.5.db",
+        "cache.6.db",
+        "cache.7.db",
+        "cache.8.db",
+        "cache.9.db"
+      ],
+      "exact_shard_names_cache_0_through_15": true,
+      "extra_entries_symlinks_specials": 0,
+      "database_body_bytes_read": 0,
+      "markers": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/.mypy_cache/CACHEDIR.TAG",
+          "name": "CACHEDIR.TAG",
+          "stat": {
+            "device": 2081,
+            "inode": 28071995,
+            "mode": 420,
+            "bytes": 190,
+            "mtime_ns": 1783843970896510666,
+            "ctime_ns": 1793553507290659025,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc"
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/.mypy_cache/.gitignore",
+          "name": ".gitignore",
+          "stat": {
+            "device": 2081,
+            "inode": 28071994,
+            "mode": 420,
+            "bytes": 34,
+            "mtime_ns": 1783843970896392292,
+            "ctime_ns": 1793553507290536769,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/uv.lock",
+          "relative": "uv.lock",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/d416ed252abc/uv.lock",
+          "sha256": "6291a210129ec27c7dffa75826fa0fc72643c6967b6c4ea69689b878ef0f5e33",
+          "oid": "24bb5d1900791e5e6878a1f53fe17986d45c2561",
+          "bytes": 476888
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/pyproject.toml",
+          "relative": "pyproject.toml",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/d416ed252abc/pyproject.toml",
+          "sha256": "e63edfd399a10132e5c3374a33174d9cf90f0056133eedaff7d533a006994993",
+          "oid": "d1586d5d202877ecc87dc68b70d2c36772d3be2a",
+          "bytes": 2110
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/.mypy_cache/.gitignore",
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/d416ed252abc/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "oid": "f7208da358e6ca5f313f75fa765c7a677bf9d8da",
+          "bytes": 34
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/.mypy_cache/CACHEDIR.TAG",
+          "relative": ".mypy_cache/CACHEDIR.TAG",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/d416ed252abc/.mypy_cache/CACHEDIR.TAG",
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc",
+          "oid": "a001cd238467894c46ce678ea349f0df86f4d27e",
+          "bytes": 190
+        }
+      ],
+      "public_generator": [
+        {
+          "name": "metastore.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/metastore.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/metastore.py",
+          "sha256": "f04258ad76d8b4cad1ae537b0aac2a7a1ee8bdf7450894d39ad27485394defdc",
+          "bytes": 8691,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/metastore.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "defaults.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/defaults.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/defaults.py",
+          "sha256": "2f2d9db71bc0f145943b1d987e829f066e9b9084748a53f485c114dbb6e74e7f",
+          "bytes": 2012,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/defaults.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "build.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/build.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/build.py",
+          "sha256": "be9fc06d1b1c1bc103e95915ff3eceb36097b7073d374372818c9d3bc5ef20f8",
+          "bytes": 222049,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/build.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        }
+      ],
+      "historical_version_bindings": [
+        {
+          "source": "uv.lock",
+          "package": "mypy",
+          "version": "2.1.0"
+        }
+      ],
+      "historical_invocation_qualification": "Exact historical command and tool binary are not reconstructed. Preserved package declarations, original standard markers and exact 16-shard layout bind this to the documented mypy SQLite cache family; obsolete cache bytes are not claimed reproducible byte-for-byte.",
+      "native_ignore_command": [
+        "git",
+        "--no-optional-locks",
+        "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+        "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/d416ed252abc",
+        "check-ignore",
+        "--no-index",
+        "-v",
+        "-z",
+        "--stdin"
+      ],
+      "native_ignore_rules": {
+        ".mypy_cache/3.10/": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.0.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.1.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.10.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.11.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.12.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.13.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.14.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.15.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.2.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.3.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.4.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.5.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.6.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.7.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.8.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.9.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      },
+      "native_ignore_policy_files": [
+        {
+          "relative": ".gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/d416ed252abc/.gitignore",
+          "sha256": "44ac2e5d82f64245a471388fd9bf326e1f80f811a8b92fb58b7f1863bde526a7",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/d416ed252abc/.gitignore"
+        },
+        {
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/d416ed252abc/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/d416ed252abc/.mypy_cache/.gitignore"
+        }
+      ],
+      "index_metadata_available": true,
+      "native_all_stage_index_proof": {
+        "command": [
+          "git",
+          "--no-optional-locks",
+          "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+          "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/d416ed252abc",
+          "ls-files",
+          "--stage",
+          "-z"
+        ],
+        "copied_index": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/d416ed252abc-raw-index",
+        "copied_index_sha256": "4c125241b306541cfecc9e6fb8e97c5327f0a513ec433a0066e8b085836831ef",
+        "native_stage_output_sha256": "54c28358f567fa93a7722da8d70e352e98cb43a232457062141cf2875e7ea398",
+        "entries": 407,
+        "all_stages_tracked_descendants": 0
+      },
+      "tracked_descendants_all_stages": [],
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "holds": [],
+      "disposition": "generated-regenerable-proposal",
+      "source_archive_publication_pending": false,
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/d416ed252abc.json",
+      "source_manifest_sha256": "7c4ebeb02ca8a0b7a15222148433d1b7f3883218342f7f53a7f1a9f4869af150",
+      "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+      "key": "d416ed252abc:.mypy_cache/3.10",
+      "pending_original_source_deletion": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "source_id": "da27210b961e",
+      "project": "3d-cli",
+      "source_root": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/.mypy_cache/3.10",
+      "relative": ".mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "inventory_receipt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/da27210b961e-inventory.json",
+      "inventory_receipt_sha256": "e77f0ae4ffa56bc34a1a0a8f7ce47dde85762953b0c049c1e3b3a5cd8bceb7ae",
+      "original_root_signature": {
+        "device": 2081,
+        "inode": 28070109,
+        "mode": 448,
+        "bytes": 4096,
+        "mtime_ns": 1790937716022556359,
+        "ctime_ns": 1793553498345156443,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 2,
+        "kind": "directory"
+      },
+      "file_count": 16,
+      "directory_count": 0,
+      "logical_bytes": 21008384,
+      "top_children": [
+        "cache.0.db",
+        "cache.1.db",
+        "cache.10.db",
+        "cache.11.db",
+        "cache.12.db",
+        "cache.13.db",
+        "cache.14.db",
+        "cache.15.db",
+        "cache.2.db",
+        "cache.3.db",
+        "cache.4.db",
+        "cache.5.db",
+        "cache.6.db",
+        "cache.7.db",
+        "cache.8.db",
+        "cache.9.db"
+      ],
+      "exact_shard_names_cache_0_through_15": true,
+      "extra_entries_symlinks_specials": 0,
+      "database_body_bytes_read": 0,
+      "markers": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/.mypy_cache/CACHEDIR.TAG",
+          "name": "CACHEDIR.TAG",
+          "stat": {
+            "device": 2081,
+            "inode": 28071111,
+            "mode": 384,
+            "bytes": 190,
+            "mtime_ns": 1790935282341012107,
+            "ctime_ns": 1793553490020464261,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc"
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/.mypy_cache/.gitignore",
+          "name": ".gitignore",
+          "stat": {
+            "device": 2081,
+            "inode": 28071110,
+            "mode": 384,
+            "bytes": 34,
+            "mtime_ns": 1790935282340903231,
+            "ctime_ns": 1793553489994446006,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/uv.lock",
+          "relative": "uv.lock",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/da27210b961e/uv.lock",
+          "sha256": "e1cd28859b3ae2f101b1e1d0b166210c9e93e484f2fabf04c8f8df8aa6b347eb",
+          "oid": "39b84920b94d498f2b3d02ce2aa7217ebfd2ee22",
+          "bytes": 476888
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/pyproject.toml",
+          "relative": "pyproject.toml",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/da27210b961e/pyproject.toml",
+          "sha256": "61f2d109a61ddc3910081e69aa4d907735f97f61ff7e6e93e464ad8076efb7df",
+          "oid": "ce2bf64c6fcb656501d730549bd2c088b26524fd",
+          "bytes": 2110
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/.mypy_cache/.gitignore",
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/da27210b961e/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "oid": "f7208da358e6ca5f313f75fa765c7a677bf9d8da",
+          "bytes": 34
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/.mypy_cache/CACHEDIR.TAG",
+          "relative": ".mypy_cache/CACHEDIR.TAG",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/da27210b961e/.mypy_cache/CACHEDIR.TAG",
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc",
+          "oid": "a001cd238467894c46ce678ea349f0df86f4d27e",
+          "bytes": 190
+        }
+      ],
+      "public_generator": [
+        {
+          "name": "metastore.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/metastore.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/metastore.py",
+          "sha256": "f04258ad76d8b4cad1ae537b0aac2a7a1ee8bdf7450894d39ad27485394defdc",
+          "bytes": 8691,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/metastore.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "defaults.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/defaults.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/defaults.py",
+          "sha256": "2f2d9db71bc0f145943b1d987e829f066e9b9084748a53f485c114dbb6e74e7f",
+          "bytes": 2012,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/defaults.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "build.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/build.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/build.py",
+          "sha256": "be9fc06d1b1c1bc103e95915ff3eceb36097b7073d374372818c9d3bc5ef20f8",
+          "bytes": 222049,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/build.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        }
+      ],
+      "historical_version_bindings": [
+        {
+          "source": "uv.lock",
+          "package": "mypy",
+          "version": "2.1.0"
+        }
+      ],
+      "historical_invocation_qualification": "Exact historical command and tool binary are not reconstructed. Preserved package declarations, original standard markers and exact 16-shard layout bind this to the documented mypy SQLite cache family; obsolete cache bytes are not claimed reproducible byte-for-byte.",
+      "native_ignore_command": [
+        "git",
+        "--no-optional-locks",
+        "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+        "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/da27210b961e",
+        "check-ignore",
+        "--no-index",
+        "-v",
+        "-z",
+        "--stdin"
+      ],
+      "native_ignore_rules": {
+        ".mypy_cache/3.10/": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.0.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.1.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.10.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.11.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.12.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.13.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.14.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.15.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.2.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.3.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.4.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.5.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.6.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.7.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.8.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.9.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      },
+      "native_ignore_policy_files": [
+        {
+          "relative": ".gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/da27210b961e/.gitignore",
+          "sha256": "44ac2e5d82f64245a471388fd9bf326e1f80f811a8b92fb58b7f1863bde526a7",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/da27210b961e/.gitignore"
+        },
+        {
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/da27210b961e/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/da27210b961e/.mypy_cache/.gitignore"
+        }
+      ],
+      "index_metadata_available": true,
+      "native_all_stage_index_proof": {
+        "command": [
+          "git",
+          "--no-optional-locks",
+          "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+          "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/da27210b961e",
+          "ls-files",
+          "--stage",
+          "-z"
+        ],
+        "copied_index": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/da27210b961e-raw-index",
+        "copied_index_sha256": "f1c22407ab4ebccd351748a6c385d134df063d911d9ae41720e39b2cc20d0fb7",
+        "native_stage_output_sha256": "8911ec68c253635d2562d84bcd8556ccf489048e207dcb7db0d1cb039f6d8a30",
+        "entries": 416,
+        "all_stages_tracked_descendants": 0
+      },
+      "tracked_descendants_all_stages": [],
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "holds": [],
+      "disposition": "generated-regenerable-proposal",
+      "source_archive_publication_pending": false,
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/da27210b961e.json",
+      "source_manifest_sha256": "2d40b19fa26bbde17c5fc9c5ee86c4ce15733eaed0749ce625cd7a174acd5480",
+      "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+      "key": "da27210b961e:.mypy_cache/3.10",
+      "pending_original_source_deletion": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "source_id": "0feda609e37d",
+      "project": "3d-cli",
+      "source_root": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/.mypy_cache/3.10",
+      "relative": ".mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "inventory_receipt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/0feda609e37d-inventory.json",
+      "inventory_receipt_sha256": "107c842de028aeb0c0c87f753964ed0c42242d9f840509934d12c79d59dd184a",
+      "original_root_signature": {
+        "device": 2081,
+        "inode": 28737637,
+        "mode": 493,
+        "bytes": 4096,
+        "mtime_ns": 1790284711238761160,
+        "ctime_ns": 1793557530571978956,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 2,
+        "kind": "directory"
+      },
+      "file_count": 16,
+      "directory_count": 0,
+      "logical_bytes": 21073920,
+      "top_children": [
+        "cache.0.db",
+        "cache.1.db",
+        "cache.10.db",
+        "cache.11.db",
+        "cache.12.db",
+        "cache.13.db",
+        "cache.14.db",
+        "cache.15.db",
+        "cache.2.db",
+        "cache.3.db",
+        "cache.4.db",
+        "cache.5.db",
+        "cache.6.db",
+        "cache.7.db",
+        "cache.8.db",
+        "cache.9.db"
+      ],
+      "exact_shard_names_cache_0_through_15": true,
+      "extra_entries_symlinks_specials": 0,
+      "database_body_bytes_read": 0,
+      "markers": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/.mypy_cache/CACHEDIR.TAG",
+          "name": "CACHEDIR.TAG",
+          "stat": {
+            "device": 2081,
+            "inode": 28738661,
+            "mode": 420,
+            "bytes": 190,
+            "mtime_ns": 1790283882209164588,
+            "ctime_ns": 1793557528642786639,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc"
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/.mypy_cache/.gitignore",
+          "name": ".gitignore",
+          "stat": {
+            "device": 2081,
+            "inode": 28738659,
+            "mode": 420,
+            "bytes": 34,
+            "mtime_ns": 1790283882209074088,
+            "ctime_ns": 1793557528642592253,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/uv.lock",
+          "relative": "uv.lock",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/0feda609e37d/uv.lock",
+          "sha256": "6291a210129ec27c7dffa75826fa0fc72643c6967b6c4ea69689b878ef0f5e33",
+          "oid": "24bb5d1900791e5e6878a1f53fe17986d45c2561",
+          "bytes": 476888
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/pyproject.toml",
+          "relative": "pyproject.toml",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/0feda609e37d/pyproject.toml",
+          "sha256": "e63edfd399a10132e5c3374a33174d9cf90f0056133eedaff7d533a006994993",
+          "oid": "d1586d5d202877ecc87dc68b70d2c36772d3be2a",
+          "bytes": 2110
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/.mypy_cache/.gitignore",
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/0feda609e37d/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "oid": "f7208da358e6ca5f313f75fa765c7a677bf9d8da",
+          "bytes": 34
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/.mypy_cache/CACHEDIR.TAG",
+          "relative": ".mypy_cache/CACHEDIR.TAG",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/0feda609e37d/.mypy_cache/CACHEDIR.TAG",
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc",
+          "oid": "a001cd238467894c46ce678ea349f0df86f4d27e",
+          "bytes": 190
+        }
+      ],
+      "public_generator": [
+        {
+          "name": "metastore.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/metastore.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/metastore.py",
+          "sha256": "f04258ad76d8b4cad1ae537b0aac2a7a1ee8bdf7450894d39ad27485394defdc",
+          "bytes": 8691,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/metastore.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "defaults.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/defaults.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/defaults.py",
+          "sha256": "2f2d9db71bc0f145943b1d987e829f066e9b9084748a53f485c114dbb6e74e7f",
+          "bytes": 2012,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/defaults.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "build.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/build.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/build.py",
+          "sha256": "be9fc06d1b1c1bc103e95915ff3eceb36097b7073d374372818c9d3bc5ef20f8",
+          "bytes": 222049,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/build.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        }
+      ],
+      "historical_version_bindings": [
+        {
+          "source": "uv.lock",
+          "package": "mypy",
+          "version": "2.1.0"
+        }
+      ],
+      "historical_invocation_qualification": "Exact historical command and tool binary are not reconstructed. Preserved package declarations, original standard markers and exact 16-shard layout bind this to the documented mypy SQLite cache family; obsolete cache bytes are not claimed reproducible byte-for-byte.",
+      "native_ignore_command": [
+        "git",
+        "--no-optional-locks",
+        "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+        "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/0feda609e37d",
+        "check-ignore",
+        "--no-index",
+        "-v",
+        "-z",
+        "--stdin"
+      ],
+      "native_ignore_rules": {
+        ".mypy_cache/3.10/": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.0.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.1.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.10.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.11.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.12.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.13.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.14.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.15.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.2.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.3.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.4.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.5.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.6.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.7.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.8.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.9.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      },
+      "native_ignore_policy_files": [
+        {
+          "relative": ".gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/0feda609e37d/.gitignore",
+          "sha256": "44ac2e5d82f64245a471388fd9bf326e1f80f811a8b92fb58b7f1863bde526a7",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/0feda609e37d/.gitignore"
+        },
+        {
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/0feda609e37d/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/0feda609e37d/.mypy_cache/.gitignore"
+        }
+      ],
+      "index_metadata_available": true,
+      "native_all_stage_index_proof": {
+        "command": [
+          "git",
+          "--no-optional-locks",
+          "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+          "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/0feda609e37d",
+          "ls-files",
+          "--stage",
+          "-z"
+        ],
+        "copied_index": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/0feda609e37d-raw-index",
+        "copied_index_sha256": "24cdd90c661cc23c6d470fd2cefe29b0abc18a78a2dcfb6b6b0ac3330db4664a",
+        "native_stage_output_sha256": "4d6be5faaf68166be5721183e128c3fb56ce05d82d3fa627013013ea4f171ed3",
+        "entries": 407,
+        "all_stages_tracked_descendants": 0
+      },
+      "tracked_descendants_all_stages": [],
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "holds": [],
+      "disposition": "generated-regenerable-proposal",
+      "source_archive_publication_pending": false,
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/0feda609e37d.json",
+      "source_manifest_sha256": "4e30579ecd6ccd6d8992059f818e15ebc9ef136e9b7464120241bfe1db0f8ffd",
+      "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+      "key": "0feda609e37d:.mypy_cache/3.10",
+      "pending_original_source_deletion": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "source_id": "34bf1fbe8efe",
+      "project": "3d-cli",
+      "source_root": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/.mypy_cache/3.10",
+      "relative": ".mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "inventory_receipt": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/34bf1fbe8efe-inventory.json",
+      "inventory_receipt_sha256": "9c44c4df8a33e09f5f007362e05584c70d1f11d5122cd032884b35ef0b4ad202",
+      "original_root_signature": {
+        "device": 2081,
+        "inode": 28738447,
+        "mode": 448,
+        "bytes": 4096,
+        "mtime_ns": 1788980189799798502,
+        "ctime_ns": 1793557533270705915,
+        "uid": 1000,
+        "gid": 1000,
+        "nlink": 2,
+        "kind": "directory"
+      },
+      "file_count": 16,
+      "directory_count": 0,
+      "logical_bytes": 21078016,
+      "top_children": [
+        "cache.0.db",
+        "cache.1.db",
+        "cache.10.db",
+        "cache.11.db",
+        "cache.12.db",
+        "cache.13.db",
+        "cache.14.db",
+        "cache.15.db",
+        "cache.2.db",
+        "cache.3.db",
+        "cache.4.db",
+        "cache.5.db",
+        "cache.6.db",
+        "cache.7.db",
+        "cache.8.db",
+        "cache.9.db"
+      ],
+      "exact_shard_names_cache_0_through_15": true,
+      "extra_entries_symlinks_specials": 0,
+      "database_body_bytes_read": 0,
+      "markers": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/.mypy_cache/CACHEDIR.TAG",
+          "name": "CACHEDIR.TAG",
+          "stat": {
+            "device": 2081,
+            "inode": 28739417,
+            "mode": 384,
+            "bytes": 190,
+            "mtime_ns": 1788980189763173895,
+            "ctime_ns": 1793557531345704207,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc"
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/.mypy_cache/.gitignore",
+          "name": ".gitignore",
+          "stat": {
+            "device": 2081,
+            "inode": 28739415,
+            "mode": 384,
+            "bytes": 34,
+            "mtime_ns": 1788980189763073891,
+            "ctime_ns": 1793557531345381313,
+            "uid": 1000,
+            "gid": 1000,
+            "nlink": 1,
+            "kind": "file"
+          },
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/uv.lock",
+          "relative": "uv.lock",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/34bf1fbe8efe/uv.lock",
+          "sha256": "6291a210129ec27c7dffa75826fa0fc72643c6967b6c4ea69689b878ef0f5e33",
+          "oid": "24bb5d1900791e5e6878a1f53fe17986d45c2561",
+          "bytes": 476888
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/pyproject.toml",
+          "relative": "pyproject.toml",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/34bf1fbe8efe/pyproject.toml",
+          "sha256": "e63edfd399a10132e5c3374a33174d9cf90f0056133eedaff7d533a006994993",
+          "oid": "d1586d5d202877ecc87dc68b70d2c36772d3be2a",
+          "bytes": 2110
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/.mypy_cache/.gitignore",
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/34bf1fbe8efe/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "oid": "f7208da358e6ca5f313f75fa765c7a677bf9d8da",
+          "bytes": 34
+        },
+        {
+          "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/.mypy_cache/CACHEDIR.TAG",
+          "relative": ".mypy_cache/CACHEDIR.TAG",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/34bf1fbe8efe/.mypy_cache/CACHEDIR.TAG",
+          "sha256": "f1c13afc555358c9033b0f1f30aaa177fe88bda40f4b8a24598400d547876adc",
+          "oid": "a001cd238467894c46ce678ea349f0df86f4d27e",
+          "bytes": 190
+        }
+      ],
+      "public_generator": [
+        {
+          "name": "metastore.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/metastore.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/metastore.py",
+          "sha256": "f04258ad76d8b4cad1ae537b0aac2a7a1ee8bdf7450894d39ad27485394defdc",
+          "bytes": 8691,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/metastore.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "defaults.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/defaults.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/defaults.py",
+          "sha256": "2f2d9db71bc0f145943b1d987e829f066e9b9084748a53f485c114dbb6e74e7f",
+          "bytes": 2012,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/defaults.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        },
+        {
+          "name": "build.py",
+          "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/build.py",
+          "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/build.py",
+          "sha256": "be9fc06d1b1c1bc103e95915ff3eceb36097b7073d374372818c9d3bc5ef20f8",
+          "bytes": 222049,
+          "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/build.py",
+          "canonical_version": "2.1.0",
+          "parent_verified_exact_public_source": true
+        }
+      ],
+      "historical_version_bindings": [
+        {
+          "source": "uv.lock",
+          "package": "mypy",
+          "version": "2.1.0"
+        }
+      ],
+      "historical_invocation_qualification": "Exact historical command and tool binary are not reconstructed. Preserved package declarations, original standard markers and exact 16-shard layout bind this to the documented mypy SQLite cache family; obsolete cache bytes are not claimed reproducible byte-for-byte.",
+      "native_ignore_command": [
+        "git",
+        "--no-optional-locks",
+        "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+        "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/34bf1fbe8efe",
+        "check-ignore",
+        "--no-index",
+        "-v",
+        "-z",
+        "--stdin"
+      ],
+      "native_ignore_rules": {
+        ".mypy_cache/3.10/": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.0.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.1.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.10.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.11.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.12.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.13.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.14.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.15.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.2.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.3.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.4.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.5.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.6.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.7.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.8.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        },
+        ".mypy_cache/3.10/cache.9.db": {
+          "source": ".mypy_cache/.gitignore",
+          "line": 2,
+          "pattern": "*",
+          "source_sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c"
+        }
+      },
+      "native_ignore_policy_files": [
+        {
+          "relative": ".gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied/source/34bf1fbe8efe/.gitignore",
+          "sha256": "62b75499db33ed0592d16f8ce172393adf22d95277052738ca2850a28a6fd6e9",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/34bf1fbe8efe/.gitignore"
+        },
+        {
+          "relative": ".mypy_cache/.gitignore",
+          "local_source": "/home/ultra/work/backup-odroid-cleanup-20261205/copied-supplement/source/34bf1fbe8efe/.mypy_cache/.gitignore",
+          "sha256": "6a69da670d11530d37f0f0cfdc7bed30b78ea6434e24f7a73208b982e29d322c",
+          "projection": "/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/34bf1fbe8efe/.mypy_cache/.gitignore"
+        }
+      ],
+      "index_metadata_available": true,
+      "native_all_stage_index_proof": {
+        "command": [
+          "git",
+          "--no-optional-locks",
+          "--git-dir=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-provenance-policy.git",
+          "--work-tree=/home/ultra/work/backup-odroid-cleanup-20261205/mypy-policy-inputs/34bf1fbe8efe",
+          "ls-files",
+          "--stage",
+          "-z"
+        ],
+        "copied_index": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/34bf1fbe8efe-raw-index",
+        "copied_index_sha256": "747e194441669f77b19ba257b05aa40aa80b4e38a4fe4329361df7f82104c627",
+        "native_stage_output_sha256": "1703bf897c30743dad27d1f4e5358f9fd97af3092d1f83f6bc4a70d0737fc660",
+        "entries": 407,
+        "all_stages_tracked_descendants": 0
+      },
+      "tracked_descendants_all_stages": [],
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "holds": [],
+      "disposition": "generated-regenerable-proposal",
+      "source_archive_publication_pending": false,
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/34bf1fbe8efe.json",
+      "source_manifest_sha256": "d308c3f4a1fc90573ae98a7ad35807ca1f0dc781935348d666526dad43ed5abd",
+      "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+      "key": "34bf1fbe8efe:.mypy_cache/3.10",
+      "pending_original_source_deletion": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    }
+  ],
+  "public_generator_sources": [
+    {
+      "name": "metastore.py",
+      "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/metastore.py",
+      "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/metastore.py",
+      "sha256": "f04258ad76d8b4cad1ae537b0aac2a7a1ee8bdf7450894d39ad27485394defdc",
+      "bytes": 8691,
+      "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/metastore.py",
+      "canonical_version": "2.1.0",
+      "parent_verified_exact_public_source": true
+    },
+    {
+      "name": "defaults.py",
+      "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/defaults.py",
+      "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/defaults.py",
+      "sha256": "2f2d9db71bc0f145943b1d987e829f066e9b9084748a53f485c114dbb6e74e7f",
+      "bytes": 2012,
+      "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/defaults.py",
+      "canonical_version": "2.1.0",
+      "parent_verified_exact_public_source": true
+    },
+    {
+      "name": "build.py",
+      "local_source": "/home/ultra/.cache/uv/archive-v0/D8EXh38rPzC3EBbG/mypy/build.py",
+      "preserved_proof_input": "/home/ultra/.local/state/conloca-worktree-cleanup-20261204/odroid/mypy-provenance/public-generator/build.py",
+      "sha256": "be9fc06d1b1c1bc103e95915ff3eceb36097b7073d374372818c9d3bc5ef20f8",
+      "bytes": 222049,
+      "canonical_url": "https://github.com/python/mypy/blob/c1c336d7e34eb313080c79b156518c58d27c7234/mypy/build.py",
+      "canonical_version": "2.1.0",
+      "parent_verified_exact_public_source": true
+    }
+  ],
+  "limitations": "Only these exact 16-shard cache roots. No database body reads. Historical invocation/byte identity is not claimed; preexisting index gaps remain explicit."
+}
