@@ -1,0 +1,357 @@
+{
+  "at": "2026-12-05T06:03:26.081815+00:00",
+  "project": "3d-cli",
+  "batch": "mypy-eight",
+  "source_archive_ref": "refs/heads/archive/odroid-worktrees-20261205",
+  "source_archive_sha": "8ad70bc66f68fe3b912a8744d23ab5862649c4a6",
+  "worktree_copies_removed": 6,
+  "copied_gitdirs_removed": 6,
+  "regular_files_verified": 2830,
+  "symlink_targets_verified": 6,
+  "verified_bytes": 28647114,
+  "source_ids": [
+    "0feda609e37d",
+    "34bf1fbe8efe",
+    "bda078f2b6ef",
+    "d416ed252abc",
+    "da27210b961e",
+    "ea9930ccdea3"
+  ],
+  "removed": [
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002",
+      "source_id": "bda078f2b6ef",
+      "source_inode": 28069293,
+      "files": 406,
+      "generated_entries": 16,
+      "directories": 72,
+      "completed_at": "2026-12-05T05:59:27.018644+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.git/worktrees/roadmap-backlog-ai-20261002",
+      "source_id": "bda078f2b6ef",
+      "source_inode": 28734283,
+      "files": 6,
+      "generated_entries": 0,
+      "directories": 2,
+      "completed_at": "2026-12-05T05:59:27.122784+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002",
+      "source_id": "ea9930ccdea3",
+      "source_inode": 28069290,
+      "files": 462,
+      "generated_entries": 16,
+      "directories": 54,
+      "completed_at": "2026-12-05T05:59:27.472560+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.git/worktrees/chore-anti-slop-prepush-20261002",
+      "source_id": "ea9930ccdea3",
+      "source_inode": 28734278,
+      "files": 9,
+      "generated_entries": 0,
+      "directories": 2,
+      "completed_at": "2026-12-05T05:59:27.508436+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening",
+      "source_id": "d416ed252abc",
+      "source_inode": 28069292,
+      "files": 442,
+      "generated_entries": 16,
+      "directories": 51,
+      "completed_at": "2026-12-05T05:59:27.703399+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.git/worktrees/roadmap-backend-hardening",
+      "source_id": "d416ed252abc",
+      "source_inode": 28734282,
+      "files": 9,
+      "generated_entries": 0,
+      "directories": 2,
+      "completed_at": "2026-12-05T05:59:27.725708+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002",
+      "source_id": "da27210b961e",
+      "source_inode": 28069291,
+      "files": 685,
+      "generated_entries": 16,
+      "directories": 72,
+      "completed_at": "2026-12-05T05:59:27.976886+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.git/worktrees/roadmap-appearance-repair-20261002",
+      "source_id": "da27210b961e",
+      "source_inode": 28734281,
+      "files": 6,
+      "generated_entries": 0,
+      "directories": 2,
+      "completed_at": "2026-12-05T05:59:27.986306+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls",
+      "source_id": "0feda609e37d",
+      "source_inode": 28737585,
+      "files": 445,
+      "generated_entries": 16,
+      "directories": 51,
+      "completed_at": "2026-12-05T05:59:28.154479+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.git/worktrees/fix-github-urls",
+      "source_id": "0feda609e37d",
+      "source_inode": 28734279,
+      "files": 9,
+      "generated_entries": 0,
+      "directories": 2,
+      "completed_at": "2026-12-05T05:59:28.163496+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store",
+      "source_id": "34bf1fbe8efe",
+      "source_inode": 28737586,
+      "files": 446,
+      "generated_entries": 16,
+      "directories": 51,
+      "completed_at": "2026-12-05T05:59:28.304496+00:00"
+    },
+    {
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.git/worktrees/gitignore-ds-store",
+      "source_id": "34bf1fbe8efe",
+      "source_inode": 28734280,
+      "files": 7,
+      "generated_entries": 0,
+      "directories": 2,
+      "completed_at": "2026-12-05T05:59:28.313146+00:00"
+    }
+  ],
+  "filesystem_before": {
+    "at": "2026-12-05T05:58:59.798044+00:00",
+    "path": "/mnt/wd500/home-offload",
+    "available_bytes": 68959436800,
+    "free_bytes": 93981552640
+  },
+  "filesystem_after": {
+    "at": "2026-12-05T05:59:30.112749+00:00",
+    "path": "/mnt/wd500/home-offload",
+    "available_bytes": 69168705536,
+    "free_bytes": 94190821376
+  },
+  "observed_available_byte_change_including_concurrent_host_activity": 209268736,
+  "generated_entries_removed_without_body_reads": 96,
+  "generated_root_proofs": [
+    {
+      "key": "bda078f2b6ef:.mypy_cache/3.10",
+      "source_id": "bda078f2b6ef",
+      "relative": ".mypy_cache/3.10",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backlog-ai-20261002/.mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "disposition": "generated-regenerable-proposal",
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "file_count": 16,
+      "directory_count": 1,
+      "files_metadata_sha256": "1b61468502f5548693343e4335942e2a98c7e3c7f38151a2e0e78a3a92274595",
+      "directories_metadata_sha256": "4cc32cf9006cfdad51f6ae34b424081929cc5e8863a7cad7daf1203a85b47364",
+      "inventory_sha256": "c5c3dd94dcedf7a0c7c09f3a00eefedf553743b46c2e06efdaa0720f677c43b4",
+      "publication": {
+        "project": "3d-cli",
+        "repository": "alex-mextner/archive-3d-cli-worktrees",
+        "ref": "refs/heads/archive/odroid-mypy-provenance-20261205",
+        "sha": "b4f17850b63bce6dd2cc5f50688432ade952a9d8",
+        "proof_path": "audit/mypy-generated-provenance/proof.json",
+        "proof_sha256": "e504360857309f9f568355efc9536c2fbfc0371c5b426af5e188a52f69e9e632"
+      },
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/bda078f2b6ef.json",
+      "no_generated_file_body_read_required": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "key": "ea9930ccdea3:.mypy_cache/3.10",
+      "source_id": "ea9930ccdea3",
+      "relative": ".mypy_cache/3.10",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/chore-anti-slop-prepush-20261002/.mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "disposition": "generated-regenerable-proposal",
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "file_count": 16,
+      "directory_count": 1,
+      "files_metadata_sha256": "798f97df43825b98b77a685982a69bc249c54eb41b47a175a453aa088fadc877",
+      "directories_metadata_sha256": "bd8d6596224fc4138c26e72693d6b0d21a39d379f5918cb361573389056bc30e",
+      "inventory_sha256": "ea6b342a420e099a6821e6fd98487f306c23541bfe4887fc7cdf4eda0332932e",
+      "publication": {
+        "project": "3d-cli",
+        "repository": "alex-mextner/archive-3d-cli-worktrees",
+        "ref": "refs/heads/archive/odroid-mypy-provenance-20261205",
+        "sha": "b4f17850b63bce6dd2cc5f50688432ade952a9d8",
+        "proof_path": "audit/mypy-generated-provenance/proof.json",
+        "proof_sha256": "e504360857309f9f568355efc9536c2fbfc0371c5b426af5e188a52f69e9e632"
+      },
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/ea9930ccdea3.json",
+      "no_generated_file_body_read_required": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "key": "d416ed252abc:.mypy_cache/3.10",
+      "source_id": "d416ed252abc",
+      "relative": ".mypy_cache/3.10",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-backend-hardening/.mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "disposition": "generated-regenerable-proposal",
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "file_count": 16,
+      "directory_count": 1,
+      "files_metadata_sha256": "0f9afeb67d587f0a83e85ad4661d89d86cafb08adbd5f22466d8c3e9ebf8209d",
+      "directories_metadata_sha256": "5087d189fc170c34fe279dbfe09fa06925024ce47514da78374e2678612cec01",
+      "inventory_sha256": "5770d5baea80b3f6fef405b94d4bd001b2ee7d546a9156c7f85c96f79f04aa5b",
+      "publication": {
+        "project": "3d-cli",
+        "repository": "alex-mextner/archive-3d-cli-worktrees",
+        "ref": "refs/heads/archive/odroid-mypy-provenance-20261205",
+        "sha": "b4f17850b63bce6dd2cc5f50688432ade952a9d8",
+        "proof_path": "audit/mypy-generated-provenance/proof.json",
+        "proof_sha256": "e504360857309f9f568355efc9536c2fbfc0371c5b426af5e188a52f69e9e632"
+      },
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/d416ed252abc.json",
+      "no_generated_file_body_read_required": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "key": "da27210b961e:.mypy_cache/3.10",
+      "source_id": "da27210b961e",
+      "relative": ".mypy_cache/3.10",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/.config/superpowers/worktrees/3d-cli/roadmap-appearance-repair-20261002/.mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "disposition": "generated-regenerable-proposal",
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "file_count": 16,
+      "directory_count": 1,
+      "files_metadata_sha256": "0c0549a21520e7cbdc2a97fe4347efbf8a629491c40df851dbdf69cf771d2cf3",
+      "directories_metadata_sha256": "26112cb4b3523482f70473c9f89e55792047eb174e167b0facf37db856499170",
+      "inventory_sha256": "e77f0ae4ffa56bc34a1a0a8f7ce47dde85762953b0c049c1e3b3a5cd8bceb7ae",
+      "publication": {
+        "project": "3d-cli",
+        "repository": "alex-mextner/archive-3d-cli-worktrees",
+        "ref": "refs/heads/archive/odroid-mypy-provenance-20261205",
+        "sha": "b4f17850b63bce6dd2cc5f50688432ade952a9d8",
+        "proof_path": "audit/mypy-generated-provenance/proof.json",
+        "proof_sha256": "e504360857309f9f568355efc9536c2fbfc0371c5b426af5e188a52f69e9e632"
+      },
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/da27210b961e.json",
+      "no_generated_file_body_read_required": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "key": "0feda609e37d:.mypy_cache/3.10",
+      "source_id": "0feda609e37d",
+      "relative": ".mypy_cache/3.10",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/fix-github-urls/.mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "disposition": "generated-regenerable-proposal",
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "file_count": 16,
+      "directory_count": 1,
+      "files_metadata_sha256": "d4eeb64b31763e3358ccf1abd7b565c6c705c24125823be2ec0164ff547c9ab0",
+      "directories_metadata_sha256": "258e55d803c8882212276cf693dcd818dfb47486d8c34a38a36cf9ff550c14fb",
+      "inventory_sha256": "107c842de028aeb0c0c87f753964ed0c42242d9f840509934d12c79d59dd184a",
+      "publication": {
+        "project": "3d-cli",
+        "repository": "alex-mextner/archive-3d-cli-worktrees",
+        "ref": "refs/heads/archive/odroid-mypy-provenance-20261205",
+        "sha": "b4f17850b63bce6dd2cc5f50688432ade952a9d8",
+        "proof_path": "audit/mypy-generated-provenance/proof.json",
+        "proof_sha256": "e504360857309f9f568355efc9536c2fbfc0371c5b426af5e188a52f69e9e632"
+      },
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/0feda609e37d.json",
+      "no_generated_file_body_read_required": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    },
+    {
+      "key": "34bf1fbe8efe:.mypy_cache/3.10",
+      "source_id": "34bf1fbe8efe",
+      "relative": ".mypy_cache/3.10",
+      "path": "/mnt/wd500/mac-backups/root/macbook-20261002/home/xp/3d-cli/.worktrees/gitignore-ds-store/.mypy_cache/3.10",
+      "kind": "mypy-sqlite-shard-cache",
+      "disposition": "generated-regenerable-proposal",
+      "all_stage_absence_proved": true,
+      "preexisting_index_metadata_gap": false,
+      "file_count": 16,
+      "directory_count": 1,
+      "files_metadata_sha256": "a15bb377ce04b22d9ca4677087101aba8a9d10bb9105ba0b1082ae9505cede31",
+      "directories_metadata_sha256": "0ae99e00d097d681fc1bb8d542ddc8bfb1ed8b9954ba024c0338dff3c55fdc9d",
+      "inventory_sha256": "9c44c4df8a33e09f5f007362e05584c70d1f11d5122cd032884b35ef0b4ad202",
+      "publication": {
+        "project": "3d-cli",
+        "repository": "alex-mextner/archive-3d-cli-worktrees",
+        "ref": "refs/heads/archive/odroid-mypy-provenance-20261205",
+        "sha": "b4f17850b63bce6dd2cc5f50688432ade952a9d8",
+        "proof_path": "audit/mypy-generated-provenance/proof.json",
+        "proof_sha256": "e504360857309f9f568355efc9536c2fbfc0371c5b426af5e188a52f69e9e632"
+      },
+      "published_inventory_path": "audit/mypy-generated-provenance/inventories/34bf1fbe8efe.json",
+      "no_generated_file_body_read_required": true,
+      "approved_proposal_sha256": "5681d0a06c35a4d241a136a714fe0ce1ae262740bde7244d74e369b1257f8e58"
+    }
+  ],
+  "primary_checkout_and_common_objects_removed": false,
+  "retained_original_common_store_dependencies": [],
+  "history_upload_scope": "complete-available-state",
+  "opaque_files_moved": 0,
+  "opaque_retention_dependencies": [],
+  "per_source_history_recovery": [
+    {
+      "source_id": "0feda609e37d",
+      "metadata_unavailable_at_discovery": false,
+      "retained_original_common_store": null,
+      "full_original_history_retained_locally": false,
+      "history_upload_scope": "complete-available-state",
+      "qualification": "Available index recovery and explicit original-history dependencies are recorded in the source manifest."
+    },
+    {
+      "source_id": "34bf1fbe8efe",
+      "metadata_unavailable_at_discovery": false,
+      "retained_original_common_store": null,
+      "full_original_history_retained_locally": false,
+      "history_upload_scope": "complete-available-state",
+      "qualification": "Available index recovery and explicit original-history dependencies are recorded in the source manifest."
+    },
+    {
+      "source_id": "bda078f2b6ef",
+      "metadata_unavailable_at_discovery": false,
+      "retained_original_common_store": null,
+      "full_original_history_retained_locally": false,
+      "history_upload_scope": "complete-available-state",
+      "qualification": "Available index recovery and explicit original-history dependencies are recorded in the source manifest."
+    },
+    {
+      "source_id": "d416ed252abc",
+      "metadata_unavailable_at_discovery": false,
+      "retained_original_common_store": null,
+      "full_original_history_retained_locally": false,
+      "history_upload_scope": "complete-available-state",
+      "qualification": "Available index recovery and explicit original-history dependencies are recorded in the source manifest."
+    },
+    {
+      "source_id": "da27210b961e",
+      "metadata_unavailable_at_discovery": false,
+      "retained_original_common_store": null,
+      "full_original_history_retained_locally": false,
+      "history_upload_scope": "complete-available-state",
+      "qualification": "Available index recovery and explicit original-history dependencies are recorded in the source manifest."
+    },
+    {
+      "source_id": "ea9930ccdea3",
+      "metadata_unavailable_at_discovery": false,
+      "retained_original_common_store": null,
+      "full_original_history_retained_locally": false,
+      "history_upload_scope": "complete-available-state",
+      "qualification": "Available index recovery and explicit original-history dependencies are recorded in the source manifest."
+    }
+  ]
+}

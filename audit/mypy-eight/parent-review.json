@@ -1,0 +1,10 @@
+{
+  "approved": true,
+  "plan_sha256": "16a5491128c1e90bff8ed7055e790f7678bd5270cb2b0c8b8e618f93866832a4",
+  "remote_script_sha256": "51a69274ba6439252a066319564c2e644476bdfc5e2aa91bf140f90ead0b1de5",
+  "local_script_sha256": "63ff2f267fa91e4b18b735a9fe15991ea86189b973c4085fdbf0d633cd5fab33",
+  "at": "2026-12-05T05:58:20.893417+00:00",
+  "reviewer": "parent /root",
+  "scope": "Exactly15 literal roots: crypt1/router1/3d6 worktree copies plus7 plain copied registrations; no opaque scope.",
+  "evidence": "Root2100208/2101324 full delta,2120241 exact callsite and production loop proof,2112715 private manifests/trees/readers/generated proofs and41live refs,2122096 matching final verify."
+}
