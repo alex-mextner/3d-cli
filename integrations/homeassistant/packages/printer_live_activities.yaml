@@ -1,0 +1,238 @@
+# Status only: this package never controls a printer.
+# No initial values: restore the deduplication state after an HA restart.
+input_text:
+  printer_u1_live_activity_state:
+    name: U1 Live Activity state
+    max: 255
+  printer_k1_se_live_activity_state:
+    name: K1 SE Live Activity state
+    max: 255
+
+input_datetime:
+  printer_u1_live_activity_deadline:
+    name: U1 Live Activity deadline
+    has_date: true
+    has_time: true
+  printer_k1_se_live_activity_deadline:
+    name: K1 SE Live Activity deadline
+    has_date: true
+    has_time: true
+
+script:
+  printer_publish_live_activity:
+    alias: "3D: обновить Live Activity"
+    description: "Read-only print status for Ultra's current iPhone."
+    mode: queued
+    max: 10
+    fields:
+      printer:
+        required: true
+        selector:
+          select:
+            options: [u1, k1_se]
+    sequence:
+      - condition: template
+        value_template: "{{ printer | default('') in ['u1', 'k1_se'] }}"
+      - variables:
+          helper: "{{ 'input_text.printer_' ~ printer ~ '_live_activity_state' }}"
+          deadline_helper: "{{ 'input_datetime.printer_' ~ printer ~ '_live_activity_deadline' }}"
+          raw_entity: "{{ 'sensor.printer_u1_raw' if printer == 'u1' else 'sensor.k1se_85b6_print_status' }}"
+          tag: "{{ 'home-snapmaker-u1' if printer == 'u1' else 'home-creality-k1-se' }}"
+          title: "{{ 'Snapmaker U1' if printer == 'u1' else 'Creality K1 SE' }}"
+          now_s: "{{ as_timestamp(now()) }}"
+          restored: "{{ states(helper) | from_json({}) }}"
+      - variables:
+          previous: "{{ restored if restored is mapping else {} }}"
+          reported_state: "{{ states(raw_entity) | lower }}"
+          source_state: >-
+            {{ reported_state if printer == 'u1' or is_state('binary_sensor.printer_k1_se_online', 'on') else 'unavailable' }}
+          display_status: "{{ state_attr(raw_entity, 'display_status') }}"
+          virtual_sdcard: "{{ state_attr(raw_entity, 'virtual_sdcard') }}"
+          upstream_progress: >-
+            {% if printer == 'k1_se' %}{{ states('sensor.k1se_85b6_print_progress') }}
+            {% else %}
+              {% set display = display_status if display_status is mapping else {} %}
+              {% set virtual = virtual_sdcard if virtual_sdcard is mapping else {} %}
+              {{ display.get('progress', virtual.get('progress')) }}
+            {% endif %}
+          progress_value: "{{ states('sensor.printer_' ~ printer ~ '_progress') }}"
+          remaining_value: "{{ states('sensor.printer_' ~ printer ~ '_remaining') }}"
+          job_digest: >-
+            {% set job_file = states('sensor.printer_u1_file') if printer == 'u1' else (state_attr(raw_entity, 'file') or '') %}
+            {{ (job_file | string | sha256)[:16] }}
+      - variables:
+          was_active: "{{ previous.get('active', false) == true }}"
+          pending_clear: "{{ previous.get('pending_clear', false) == true }}"
+          clear_attempts: "{{ previous.get('clear_attempts', 0) | int(0) }}"
+          source_offline: "{{ source_state in ['unknown', 'unavailable'] }}"
+          offline_since: "{{ previous.get('offline_since', now_s) | float(now_s) }}"
+          progress_valid: >-
+            {{ is_number(upstream_progress) and is_number(progress_value)
+               and 0 <= progress_value | float <= 100
+               and 0 <= upstream_progress | float <= (1 if printer == 'u1' else 100) }}
+          progress: "{{ progress_value | float | round(0) | int if is_number(progress_value) else 0 }}"
+          remaining: "{{ remaining_value | float | round(0) | int if is_number(remaining_value) else 0 }}"
+      - variables:
+          phase: >-
+            {% if source_state in ['printing', 'paused'] %}
+              {{ source_state }}
+            {% elif was_active and source_state in ['error', 'shutdown']
+               and ('offline_since' not in previous or now_s - offline_since < 300) %}
+              error
+            {% elif was_active and source_state in ['unknown', 'unavailable'] and now_s - offline_since < 300 %}
+              offline
+            {% else %}
+              idle
+            {% endif %}
+      - variables:
+          active: "{{ phase in ['printing', 'paused', 'error', 'offline'] }}"
+          signature: "{{ phase ~ '|' ~ ((progress // 5) if progress_valid else '-') ~ '|' ~ job_digest }}"
+          label: >-
+            {% if phase == 'paused' %}Печать на паузе
+            {% elif phase == 'error' %}Проверь принтер
+            {% elif phase == 'offline' %}Нет связи с принтером
+            {% elif remaining > 0 %}
+              Печать · осталось ≈ {% if remaining >= 60 %}{{ remaining // 60 }} ч {% endif %}{{ remaining % 60 }} мин
+            {% else %}Печать
+            {% endif %}
+          critical: >-
+            {% if phase == 'paused' %}Пауза
+            {% elif phase == 'error' %}Ошибка
+            {% elif phase == 'offline' %}Офлайн
+            {% elif progress_valid %}{{ progress }}%
+            {% else %}Печать
+            {% endif %}
+      # Record the first continuous outage before transport, so even a failed push
+      # cannot restart its grace period. The datetime survives automation reloads.
+      - choose:
+          - conditions: "{{ was_active and source_offline and 'offline_since' not in previous }}"
+            sequence:
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ helper }}"
+                data:
+                  value: "{{ dict(previous, offline_since=offline_since) | to_json }}"
+          # Recovery resets the continuous-outage clock even if the offline push
+          # failed and the recovered signature needs no new notification.
+          - conditions: "{{ was_active and not source_offline and 'offline_since' in previous }}"
+            sequence:
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ helper }}"
+                data:
+                  value: >-
+                    {{ dict(active=true, signature=previous.get('signature', ''),
+                       sent=previous.get('sent', 0)) | to_json }}
+      - choose:
+          - conditions: "{{ phase == 'offline' }}"
+            sequence:
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: "{{ deadline_helper }}"
+                data:
+                  timestamp: "{{ (offline_since + 300) | round(0, 'ceil') | int }}"
+          - conditions: >-
+              {{ not active and pending_clear and clear_attempts < 3
+                 and now_s < (previous.get('next_action', 0) | float(0)) }}
+            sequence:
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: "{{ deadline_helper }}"
+                data:
+                  timestamp: "{{ previous.get('next_action') }}"
+      - choose:
+          - conditions: >-
+              {{ not active and (was_active or (pending_clear and clear_attempts < 3
+                 and now_s >= (previous.get('next_action', 0) | float(0)))) }}
+            sequence:
+              - variables:
+                  attempt: "{{ 1 if was_active else clear_attempts + 1 }}"
+                  next_action: "{{ (now_s + 60) | round(0, 'ceil') | int }}"
+              # A service return is not a delivery receipt: mobile_app logs some
+              # push failures. Persist the bounded retry budget before each attempt.
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ helper }}"
+                data:
+                  value: >-
+                    {{ dict(active=false, pending_clear=(attempt < 3), clear_attempts=attempt,
+                       clear_exhausted=(attempt >= 3), next_action=next_action) | to_json }}
+              - choose:
+                  - conditions: "{{ attempt < 3 }}"
+                    sequence:
+                      - action: input_datetime.set_datetime
+                        target:
+                          entity_id: "{{ deadline_helper }}"
+                        data:
+                          timestamp: "{{ next_action }}"
+              - action: notify.mobile_app_echowhiskey536
+                data:
+                  message: clear_notification
+                  data:
+                    tag: "{{ tag }}"
+          - conditions: >-
+              {{ active and (not was_active or signature != previous.get('signature', '')
+                 or (phase == 'printing' and now_s // 900 > (previous.get('sent', 0) | float(0)) // 900)) }}
+            sequence:
+              - variables:
+                  live_data: >-
+                    {% set payload = dict(tag=tag, live_update=true, critical_text=critical | trim,
+                      notification_icon='mdi:printer-3d-nozzle',
+                      notification_icon_color=('#EF5350' if phase == 'error' else '#26A69A'),
+                      silent=true, url='/3d-printers/overview') %}
+                    {{ dict(payload, progress=progress, progress_max=100)
+                       if progress_valid and phase != 'offline' else payload }}
+              - action: notify.mobile_app_echowhiskey536
+                data:
+                  title: "{{ title }}"
+                  message: "{{ label | trim }}"
+                  data: "{{ live_data }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ helper }}"
+                data:
+                  value: >-
+                    {% set updated = dict(active=true, signature=signature, sent=now_s) %}
+                    {{ (dict(updated, offline_since=offline_since) if phase == 'offline' else updated) | to_json }}
+
+automation:
+  - id: printer_live_activities_observer
+    alias: "3D: Live Activities во время печати"
+    description: "Existing jobs only. Updates every 5% or 15 min; clears when the job ends."
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.printer_u1_raw
+          - sensor.k1se_85b6_print_status
+          - sensor.printer_u1_progress
+          - sensor.printer_k1_se_progress
+          - sensor.printer_u1_file
+          - binary_sensor.printer_k1_se_online
+          - sensor.k1se_85b6_print_progress
+        to:
+      - trigger: state
+        entity_id: sensor.k1se_85b6_print_status
+        attribute: file
+      - trigger: time
+        at:
+          - input_datetime.printer_u1_live_activity_deadline
+          - input_datetime.printer_k1_se_live_activity_deadline
+      - trigger: event
+        event_type: automation_reloaded
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - condition: template
+        value_template: "{{ has_value('script.printer_publish_live_activity') }}"
+      - action: script.printer_publish_live_activity
+        continue_on_error: true
+        data:
+          printer: u1
+      - action: script.printer_publish_live_activity
+        continue_on_error: true
+        data:
+          printer: k1_se

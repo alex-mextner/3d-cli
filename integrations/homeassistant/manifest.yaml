@@ -37,6 +37,8 @@ ha_repo:
   go2rtc_stream: u1_camera
 
 files:
+  - {src: docs/printer-live-activities.md, dest: docs/printer-live-activities.md, mode: symlink}
+  - {src: packages/printer_live_activities.yaml, dest: packages/printer_live_activities.yaml, mode: symlink}
   - {src: packages/3d_printers.yaml, dest: packages/3d_printers.yaml, mode: symlink}
   - {src: packages/u1_print_inspector.yaml, dest: packages/u1_print_inspector.yaml, mode: symlink}
   - {src: packages/printops_tasks.yaml, dest: packages/printops_tasks.yaml, mode: symlink}
