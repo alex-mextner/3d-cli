@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/live-activities-20261207]
   pull_request:
-    branches: [main]
+    branches: [main, release/live-activities-20261207]
 
 # Least-privilege default token (CodeQL actions/missing-workflow-permissions).
 permissions:
