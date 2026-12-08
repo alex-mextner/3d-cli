@@ -26,7 +26,7 @@ jobs:
       - name: Install system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y openscad imagemagick shellcheck
+          sudo apt-get install -y openscad imagemagick shellcheck xvfb xauth
       - name: Sync dependencies
         run: uv sync --all-extras
       - name: Run ruff
@@ -40,6 +40,6 @@ jobs:
       - name: Run yamllint (Home Assistant integration)
         run: uv run yamllint --strict -c integrations/homeassistant/.yamllint integrations/homeassistant
       - name: Run pytest with coverage
-        run: uv run pytest tests/ integrations/homeassistant/tests/ --cov=lib --cov-fail-under=80 -q
+        run: xvfb-run --auto-servernum uv run pytest tests/ integrations/homeassistant/tests/ --cov=lib --cov-fail-under=80 -q
       - name: Run mypy
         run: uv run mypy lib/ tests/

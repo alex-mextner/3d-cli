@@ -65,6 +65,9 @@ files:
   - {src: www/u1-share/viewer.html, dest: www/u1-share/viewer.html, mode: copy}
   - {src: www/u1-share/viewer.js, dest: www/u1-share/viewer.js, mode: copy}
 
+# Existing HA test-directory links are verified but never created or rewritten.
+retained_test_links: [tests/u1_print_inspector]
+
 # Not deployed as files: read by `3d ha deploy` itself, included by compose from the
 # submodule path, or tests that run in the 3d-cli gate.
 internal:
