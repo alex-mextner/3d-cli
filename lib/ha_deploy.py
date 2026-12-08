@@ -116,6 +116,7 @@ class Manifest:
     ha_repo: HaRepo
     files: tuple[FileEntry, ...]
     internal: tuple[str, ...]
+    retained_test_links: tuple[str, ...] = ()
 
     def is_internal(self, rel: str) -> bool:
         return any(
@@ -130,6 +131,40 @@ def _require_str(data: dict[str, object], key: str, where: str) -> str:
             f"{MANIFEST}: {where}.{key} must be a non-empty string", command=CMD
         )
     return value
+
+
+def _retained_path_conflicts(path: str, deployed: set[str]) -> bool:
+    retained = Path(path)
+    for dest in deployed:
+        candidate = Path(dest)
+        if (
+            retained == candidate
+            or retained in candidate.parents
+            or candidate in retained.parents
+        ):
+            return True
+    return False
+
+
+def _retained_test_links(
+    data: dict[str, object], deployed: set[str]
+) -> tuple[str, ...]:
+    paths = data.get("retained_test_links") or []
+    if not isinstance(paths, list) or any(
+        not isinstance(path, str)
+        or not path.startswith("tests/")
+        or os.path.normpath(path) != path
+        or ".." in Path(path).parts
+        or _retained_path_conflicts(path, deployed)
+        for path in paths
+    ):
+        raise GateFailure(
+            f"{MANIFEST}: retained_test_links must list canonical test directories without overlaps with deployed destinations",
+            command=CMD,
+        )
+    if len(paths) != len(set(paths)):
+        raise GateFailure(f"{MANIFEST}: duplicate retained_test_links", command=CMD)
+    return tuple(paths)
 
 
 def load_manifest(text: str) -> Manifest:
@@ -206,7 +241,9 @@ def load_manifest(text: str) -> Manifest:
         raise GateFailure(
             f"{MANIFEST}: internal must be a list of strings", command=CMD
         )
-    return Manifest(ha_repo, tuple(files), tuple(internal))
+    return Manifest(
+        ha_repo, tuple(files), tuple(internal), _retained_test_links(data, seen_dest)
+    )
 
 
 def manifest_orphans(manifest: Manifest, tree: list[str]) -> list[str]:
@@ -220,6 +257,12 @@ def manifest_orphans(manifest: Manifest, tree: list[str]) -> list[str]:
         f"{INTEGRATION}/{rel} is not in the manifest (add it to files or internal)"
         for rel in sorted(present - srcs)
         if not manifest.is_internal(rel)
+    ]
+    problems += [
+        f"retained test link source {rel} is not a declared internal directory"
+        for rel in manifest.retained_test_links
+        if not manifest.is_internal(rel + "/")
+        or not any(path.startswith(rel + "/") for path in present)
     ]
     return problems
 
@@ -581,7 +624,11 @@ def probe_args(
     mode: str = "full",
 ) -> ProbeArgs:
     r = manifest.ha_repo
-    dests = [f.dest for f in manifest.files] + [r.compose_include]
+    dests = (
+        [f.dest for f in manifest.files]
+        + list(manifest.retained_test_links)
+        + [r.compose_include]
+    )
     return ProbeArgs(
         mode=mode,
         dir=ha_dir,
@@ -617,6 +664,19 @@ def _as_dict(value: object) -> dict[str, object]:
 
 def _as_list(value: object) -> list[object]:
     return value if isinstance(value, list) else []
+
+
+def _retained_link_problems(manifest: Manifest, dests: dict[str, object]) -> list[str]:
+    """Validate optional test-directory links without adding them to apply's write set."""
+    problems: list[str] = []
+    for path in manifest.retained_test_links:
+        st = _as_dict(dests.get(path))
+        expected = symlink_target(manifest, FileEntry(path, path, "symlink"))
+        if st.get("kind") != "missing" and (
+            st.get("kind") != "symlink" or st.get("target") != expected
+        ):
+            problems.append(f"{path}: retained test link must point to {expected}")
+    return problems
 
 
 def build_plan(
@@ -703,8 +763,10 @@ def build_plan(
         elif entry.mode == "copy" and (kind != "file" or content):
             plan.converge.append(Converge(entry, "content" if content else "link"))
 
+    plan.problems += _retained_link_problems(manifest, dests)
+
     # Orphans on the host.
-    dest_set = {f.dest for f in manifest.files}
+    dest_set = {f.dest for f in manifest.files} | set(manifest.retained_test_links)
     for raw in _as_list(state.get("tracked_links")):
         path = str(_as_list(raw)[0]) if _as_list(raw) else ""
         if path and path not in dest_set:

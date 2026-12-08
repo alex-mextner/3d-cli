@@ -47,7 +47,7 @@ Issue: [#156](https://github.com/alex-mextner/3d-cli/issues/156).
 | `www/u1-share/*`, `www/printer-cards/*` | matching `www/` directories | tracked copy |
 | `compose/3d.docker-compose.yaml` | — | `ha.docker-compose.yaml` lists it under `include:` |
 | `snippets/configuration.3d.yaml` | — | the 3D keys of `configuration.yaml` (ingress panels, frontend bootstrap, Lovelace dashboard and resources); checked, never copied |
-| `vendor.lock` | — | pins of moonraker-home-assistant 1.13.4, ha_creality_ws 0.9.9, WebRTC v3.6.1; checked against the live `manifest.json` versions and submodule commits |
+| `vendor.lock` | — | pins of moonraker-home-assistant 1.13.4, ha_creality_ws 0.9.10, WebRTC v3.6.1; checked against the live `manifest.json` versions and submodule commits |
 | `manifest.yaml` | — | the table above, plus the HA-repo settings `3d ha deploy` uses |
 
 `tests/u1_print_inspector/` and `tests/test_printer_alerts.py` run in the 3d-cli gate
@@ -179,3 +179,13 @@ effective HA config did not change. A fresh clone of the HA repo needs
 
 `0` deployed, or a dry run with nothing blocking; `1` blocked, or a failed check that was
 rolled back; `2` usage.
+
+### Existing test-directory links
+
+`retained_test_links` in the manifest names existing links such as
+`tests/u1_print_inspector`. Each must point to the same relative path under
+`3d-cli/integrations/homeassistant/`, and that source must be an existing directory
+covered by `internal`. These links are optional and are only validated: deployment
+does not create, rewrite, stage or remove them. Undeclared links and unexpected
+targets still block deployment. This preserves the HA repository's test layout
+while the package deployment remains scoped.
