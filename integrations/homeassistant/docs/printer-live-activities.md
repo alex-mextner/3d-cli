@@ -40,13 +40,16 @@ For the 2026-12-07 rollout, use the reviewed, published commit from
 `--ref` is omitted, even inside a backport checkout. Always pin the approved SHA.
 
 From the reviewed `3d-cli` checkout, replace the placeholder with the full published
-commit SHA recorded in the release PR, then run the read-only deployment plan:
+commit SHA recorded in the release PR. The checkout must be clean and checked out
+at that exact SHA; fetching it alone does not change the running implementation.
+The explicit launcher selects the reviewed CLI, while `--source` selects its deployment
+content. Then run the read-only deployment plan:
 
 ```bash
 la_source_checkout="$(git rev-parse --show-toplevel)"
 la_release_ref='REPLACE_WITH_REVIEWED_PUBLISHED_40_CHARACTER_SHA'
 git -C "$la_source_checkout" fetch origin "$la_release_ref"
-3d ha deploy --dry-run --host ultra@odroidn2 \
+"$la_source_checkout/bin/3d" ha deploy --dry-run --host ultra@odroidn2 \
   --ha-dir /home/ultra/homeassistant \
   --source "$la_source_checkout" --ref "$la_release_ref"
 ```
@@ -61,7 +64,7 @@ since the deployment tool supersedes older deployment PRs.
 Apply the same inspected commit without changing either variable:
 
 ```bash
-3d ha deploy --host ultra@odroidn2 \
+"$la_source_checkout/bin/3d" ha deploy --host ultra@odroidn2 \
   --ha-dir /home/ultra/homeassistant \
   --source "$la_source_checkout" --ref "$la_release_ref"
 ```
