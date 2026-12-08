@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - name: Set up Python
@@ -39,6 +39,14 @@ jobs:
           uv run python -c 'import sys; sys.path.insert(0, "tests"); import run_gate; sys.exit(run_gate.run_shellcheck("."))'
       - name: Run yamllint (Home Assistant integration)
         run: uv run yamllint --strict -c integrations/homeassistant/.yamllint integrations/homeassistant
+      - name: Verify headless OpenSCAD PNG export
+        timeout-minutes: 2
+        run: |
+          probe_dir="$(mktemp -d)"
+          trap 'rm -rf "$probe_dir"' EXIT
+          printf 'cube(1);\n' > "$probe_dir/probe.scad"
+          xvfb-run --auto-servernum timeout --kill-after=5s 30s openscad --render -o "$probe_dir/probe.png" --imgsize=32,32 "$probe_dir/probe.scad"
+          test "$(identify -ping -format '%m %w %h' "$probe_dir/probe.png")" = "PNG 32 32"
       - name: Run pytest with coverage
         run: xvfb-run --auto-servernum uv run pytest tests/ integrations/homeassistant/tests/ --cov=lib --cov-fail-under=80 -q
       - name: Run mypy
