@@ -37,6 +37,8 @@ ha_repo:
   go2rtc_stream: u1_camera
 
 files:
+  - {src: docs/printer-live-activities.md, dest: docs/printer-live-activities.md, mode: symlink}
+  - {src: packages/printer_live_activities.yaml, dest: packages/printer_live_activities.yaml, mode: symlink}
   - {src: packages/3d_printers.yaml, dest: packages/3d_printers.yaml, mode: symlink}
   - {src: packages/u1_print_inspector.yaml, dest: packages/u1_print_inspector.yaml, mode: symlink}
   - {src: packages/printops_tasks.yaml, dest: packages/printops_tasks.yaml, mode: symlink}
@@ -62,6 +64,9 @@ files:
   - {src: www/u1-share/viewer.css, dest: www/u1-share/viewer.css, mode: copy}
   - {src: www/u1-share/viewer.html, dest: www/u1-share/viewer.html, mode: copy}
   - {src: www/u1-share/viewer.js, dest: www/u1-share/viewer.js, mode: copy}
+
+# Existing HA test-directory links are verified but never created or rewritten.
+retained_test_links: [tests/u1_print_inspector]
 
 # Not deployed as files: read by `3d ha deploy` itself, included by compose from the
 # submodule path, or tests that run in the 3d-cli gate.

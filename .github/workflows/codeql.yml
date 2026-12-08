@@ -37,9 +37,9 @@ name: CodeQL Self-Gate
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/live-activities-20261207]
   pull_request:
-    branches: [main]
+    branches: [main, release/live-activities-20261207]
   schedule:
     - cron: '0 3 * * 1'
   workflow_dispatch:

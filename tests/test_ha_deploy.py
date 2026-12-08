@@ -408,6 +408,101 @@ def test_orphan_symlink_into_the_submodule_blocks(
     )
 
 
+def _add_retained_test_link(world: World, target: str | None = None) -> Path:
+    world.commit_src("tests/inspector/test_example.py", "pass\n", "test fixture")
+    manifest = world.src / INTEGRATION / "manifest.yaml"
+    world.commit_src(
+        "manifest.yaml",
+        manifest.read_text().replace("internal: [", "internal: [tests/, ")
+        + "\nretained_test_links: [tests/inspector]\n",
+        "retain existing test-directory link",
+    )
+    link = world.ha / "tests/inspector"
+    link.parent.mkdir()
+    link.symlink_to(target or "../3d-cli/integrations/homeassistant/tests/inspector")
+    git(world.ha, "add", "tests/inspector")
+    git(world.ha, "commit", "-q", "-m", "existing test-directory link")
+    return link
+
+
+def test_retained_internal_test_directory_is_verified_without_being_deployed(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    link = _add_retained_test_link(world)
+    target = os.readlink(link)
+    assert _deploy(world, dry_run=True) == 0
+    assert all(
+        "tests/inspector" not in line for line in _changes(capsys.readouterr().out)
+    )
+    assert link.is_symlink() and os.readlink(link) == target
+    assert world.calls("curl") == [] and not list((world.root / "backups").glob("*"))
+    git(world.ha, "push", "origin", "main")
+    inode = link.lstat().st_ino
+    assert _deploy(world) == 0
+    assert link.is_symlink() and os.readlink(link) == target
+    assert link.lstat().st_ino == inode
+    assert "tests/inspector" not in git(world.ha, "diff", "--cached", "--name-only")
+
+
+@pytest.mark.parametrize(
+    "target", ["../3d-cli/integrations/homeassistant/vendor.lock", "../../unowned"]
+)
+def test_retained_test_link_with_an_unexpected_target_is_refused(
+    world: World, target: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _add_retained_test_link(world, target)
+    with pytest.raises(GateFailure):
+        _deploy(world, dry_run=True)
+    assert "retained test link" in capsys.readouterr().out
+    assert world.calls("curl") == []
+
+
+def test_retained_test_link_requires_a_canonical_internal_directory(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _add_retained_test_link(world)
+    git(world.src, "rm", "-r", f"{INTEGRATION}/tests/inspector")
+    git(world.src, "commit", "-q", "-m", "remove target")
+    world.sha = git(world.src, "rev-parse", "HEAD")
+    with pytest.raises(GateFailure):
+        _deploy(world, dry_run=True)
+    assert "retained test link source" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "path", ["/tests/inspector", "tests/../packages", "packages/x"]
+)
+def test_retained_test_link_rejects_non_test_or_escaping_paths(path: str) -> None:
+    text = (REAL / "manifest.yaml").read_text(encoding="utf-8")
+    with pytest.raises(GateFailure, match="retained_test_links"):
+        load_manifest(text + f"\nretained_test_links: [{path}]\n")
+
+
+@pytest.mark.parametrize("mode", ["symlink", "copy"])
+@pytest.mark.parametrize(
+    "dest",
+    [
+        "tests/u1_print_inspector",
+        "tests/./u1_print_inspector",
+        "tests//u1_print_inspector",
+        "tests/u1_print_inspector/test_index.py",
+        "tests",
+    ],
+)
+def test_retained_test_link_conflicts_include_normalized_and_nested_destinations(
+    dest: str, mode: str
+) -> None:
+    text = (REAL / "manifest.yaml").read_text(encoding="utf-8")
+    text = text.replace(
+        "files:\n",
+        "files:\n  - {src: packages/3d_printers.yaml, "
+        + f"dest: {dest}, mode: {mode}" + "}\n",
+        1,
+    )
+    with pytest.raises(GateFailure, match="retained_test_links"):
+        load_manifest(text)
+
+
 def test_failed_reload_rolls_back_and_reloads_the_old_files(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _deploy(world) == 0
     old = world.sha
