@@ -37,6 +37,7 @@ from printer_ops.watch import INFO, WARNING, Event
 np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 import bed_state as B  # noqa: E402  (needs numpy + OpenCV)
+from bed_trust import capture_trusted  # noqa: E402
 import bed_view as V  # noqa: E402
 
 DATA = Path(__file__).parent / "data" / "bed"
@@ -131,7 +132,7 @@ FRAMES = {200.0: "u1_occupied_1400.jpg", 70.0: "u1_z10_clear_ref.jpg"}
 
 def capture(z: float, name: str) -> None:
     """An empty-bed reference at gcode Z `z` from a saved frame (the flow is under test, not the optics)."""
-    B.capture_reference(device(), CFG, plate=True, frame=(DATA / name).read_bytes(), frame_z=z, now=1.0)
+    capture_trusted(device(), CFG, plate=True, frame=(DATA / name).read_bytes(), frame_z=z, now=1.0)
 
 
 @pytest.fixture()

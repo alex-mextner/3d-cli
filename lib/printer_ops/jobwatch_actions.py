@@ -257,17 +257,48 @@ class Responder:
     def call(self, text: str, out: Outcome) -> None:
         self.tg([self.tg_binary or "tg", "call", "me", "--say", text], out, "call")
 
-    def message(self, text: str, frame: str | None, out: Outcome) -> None:
+    def message(
+        self, text: str, frame: str | None, out: Outcome, reference: str | None = None
+    ) -> None:
+        """The owner's message: the frame that showed the problem and, next to it, the RAW stored reference the
+        judge compared it against (`reference`), so the owner can see both pictures, not only a path."""
         binary = self.tg_binary or "tg"
+        photos = [p for p in (frame, reference) if p]
         rich = [
             binary,
             "--tag",
             "problem",
-            *(["--photo", frame] if frame else []),
+            *(a for p in photos for a in ("--photo", p)),
             text,
         ]
         if not self.tg(rich, out, "message") and not self.tg_dry_run:
             self.tg([binary, text], out, "message_plain")
+
+    def reference_note(self, d: Path) -> tuple[str | None, str | None]:
+        """-> (the raw reference picture, one line of its metadata) saved in the evidence folder `d` by
+        `save_files` (None, None when this watch never had a stored reference)."""
+        image = d / "baseline.jpg"
+        try:
+            meta = json.loads((d / "baseline.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = None
+        if not image.is_file() or not isinstance(meta, dict):
+            return None, None
+        ts = meta.get("ts")
+        taken = (
+            datetime.fromtimestamp(float(ts), timezone.utc).strftime(
+                "%Y-%m-%d %H:%M UTC"
+            )
+            if isinstance(ts, (int, float))
+            else "time unknown"
+        )
+        line = (
+            f"Reference (raw, 2nd photo): id {meta.get('id')}, taken {taken}, Z {meta.get('z')}, "
+            f"light {meta.get('light')} (verified {meta.get('light_verified')}), status {meta.get('status')}, "
+            f"generation {meta.get('generation')}, sha256 {meta.get('sha256')}; "
+            f"metadata: {d / 'baseline.json'}"
+        )
+        return str(image), line
 
     # -- 4. klippy lines
 
@@ -315,7 +346,16 @@ class Responder:
         if action in ("pause", "cancel"):
             self.job_evidence(d, out)
         glue = self.glue_note(self.bound.printer)
-        self.message(text + (f"\n{glue}" if glue else "") + f"\nEvidence: {d}", frame, out)
+        reference, ref_line = self.reference_note(d)
+        self.message(
+            text
+            + (f"\n{glue}" if glue else "")
+            + (f"\n{ref_line}" if ref_line else "")
+            + f"\nEvidence: {d}",
+            frame,
+            out,
+            reference,
+        )
         (d / "outcome.json").write_text(
             json.dumps(out.to_json(), indent=1, default=str) + "\n", encoding="utf-8"
         )

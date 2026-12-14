@@ -26,6 +26,7 @@ np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 import bed_refresh as RF  # noqa: E402  (needs numpy + OpenCV)
 import bed_state as B  # noqa: E402
+from bed_trust import capture_trusted  # noqa: E402
 
 CFG = pbed.BedConfig(enabled=True, auto_view=True)
 NOW = 1_800_000_000.0  # a wall-clock time: references are dated against it
@@ -65,7 +66,7 @@ def capture(
     light: str = "unknown",
     cfg: pbed.BedConfig = CFG,
 ) -> dict[str, Any]:
-    return B.capture_reference(
+    return capture_trusted(
         device(),
         cfg,
         plate=True,
@@ -76,7 +77,7 @@ def capture(
     )
 
 
-def old_refs(now: float = NOW, light: str = "unknown") -> None:
+def old_refs(now: float = NOW, light: str = "on") -> None:
     capture(200.0, "u1_z200_clear_ref.jpg", now=now, light=light)
     capture(70.0, "u1_z10_clear_ref.jpg", now=now, light=light)
 
@@ -242,9 +243,10 @@ def test_the_age_limit_is_the_printers() -> None:
     assert B.classify(img, ref, 125.0, "k1se", ctx=ctx(max_age_days=7)).bed == "unknown"
 
 
-def test_a_clear_bed_against_a_stale_reference_stays_clear_and_says_how_old_it_is() -> (
+def test_a_clear_bed_against_a_stale_reference_is_unknown_and_says_how_old_it_is() -> (
     None
 ):
+    """#789: a stale reference never establishes a clear bed (it used to); what its pixels say stays a diagnostic."""
     v = B.classify(
         frame("k1_z125_clear_later.jpg"),
         [k1_with(ts=NOW - 90 * DAY)],
@@ -252,7 +254,8 @@ def test_a_clear_bed_against_a_stale_reference_stays_clear_and_says_how_old_it_i
         "k1se",
         ctx=ctx(max_age_days=30),
     )
-    assert v.bed == "clear" and v.info["reference"]["age_days"] == 90.0
+    assert (v.bed, v.plate) == ("unknown", "unknown") and "90 days old" in v.reason
+    assert v.info["reference"]["age_days"] == 90.0 and v.info["provisional"]["bed"] == "clear"
 
 
 def test_a_reference_of_another_plate_type_never_makes_occupied() -> None:
@@ -262,8 +265,8 @@ def test_a_reference_of_another_plate_type_never_makes_occupied() -> None:
     )
     assert (
         v.bed == "unknown"
-        and "plate type 'smooth'" in v.reason
-        and "'textured'" in v.reason
+        and "incompatible: taken with plate type smooth" in v.reason
+        and "textured" in v.reason
     )
     assert v.info["reference"]["other_plate"] is True
     assert (
@@ -282,7 +285,8 @@ def test_the_reference_of_the_same_plate_type_and_light_state_is_the_one_judged_
     unknown = k1_with(light="unknown", ts=NOW)
     img = frame("k1_z125_clear_ref.jpg")
     refs = [other_plate, unknown, on, off]
-    for light, want in (("on", "on"), ("off", "off"), ("unknown", "unknown")):
+    # an unknown-light reference is never judged against (#789): a frame of an unknown light gets the newest known one
+    for light, want in (("on", "on"), ("off", "off"), ("unknown", "on")):
         v = B.classify(img, refs, 125.0, "k1se", ctx=ctx(light=light))
         assert (
             v.info["reference"]["light"] == want
@@ -336,7 +340,7 @@ def k1_store(
     light: str, plate: str = "default", now: float = NOW, z: float = 125.0
 ) -> dict[str, Any]:
     cfg = pbed.BedConfig(enabled=True, roi=K1_ROI, plate=plate)
-    return B.capture_reference(
+    return capture_trusted(
         state_device("k1se", model=None),
         cfg,
         plate=True,
@@ -533,7 +537,7 @@ def moves(printer: FakePrinter) -> list[str]:
 def test_refresh_after_a_confident_clear_stores_the_lit_frame_from_the_best_view_and_puts_everything_back() -> (
     None
 ):
-    old_refs(now=NOW - 60 * DAY)  # stale, legacy: plate default, light unknown
+    old_refs(now=NOW - 5 * DAY)  # young and valid: a confident clear needs a trustworthy reference
     p = LightPrinter("complete", 200.0, lit=False)
     res = refresh(p, CLEAR_AT_70)
     assert res["refreshed"] is True, res.get("refused")
@@ -550,7 +554,7 @@ def test_refresh_after_a_confident_clear_stores_the_lit_frame_from_the_best_view
     assert res["view"]["action"] == "moved" and res["view"]["restored"] is True
     assert p.z == 200.0 and p.lit is False  # the bed and the light are back as found
     refs = {(r["z"], r["light"]) for r in B.list_references("u1")}
-    assert refs == {(200.0, "unknown"), (70.0, "unknown"), (70.0, "on")}
+    assert refs == {(200.0, "on"), (70.0, "on")}  # the same plate, light and view: replaced (the old one archived)
     [line] = journal()
     assert (
         line["mode"] == "manual"
@@ -565,12 +569,13 @@ def test_refresh_replaces_the_stale_reference_of_the_same_light_state_and_view()
 ):
     capture(70.0, "u1_z10_clear_ref.jpg", now=NOW - 60 * DAY, light="on")
     capture(200.0, "u1_z200_clear_ref.jpg", now=NOW - 60 * DAY, light="on")
-    res = refresh(LightPrinter("complete", 200.0, lit=False), CLEAR_AT_70)
+    # a stale reference cannot vouch for the frame: only the owner's word makes a new one (taken at the best view)
+    res = refresh(LightPrinter("complete", 200.0, lit=False), CLEAR_AT_70, assume="I looked")
     assert res["refreshed"] is True
     fresh = {
         (r["z"], r["light"]): r["age_days"] for r in B.list_references("u1", CFG, NOW)
     }
-    assert fresh == {(70.0, "on"): 0.0, (200.0, "on"): 60.0}
+    assert fresh == {(70.0, "on"): 60.0, (75.0, "on"): 0.0, (200.0, "on"): 60.0}
 
 
 def test_refresh_refuses_a_frame_that_is_not_a_confident_clear_and_stores_nothing(occupied: dict[float, str]) -> None:
@@ -595,11 +600,11 @@ def test_refresh_on_a_printer_without_a_light_stores_the_frame_with_an_unknown_l
     None
 ):
     old_refs(now=NOW - 60 * DAY)
-    res = refresh(FakePrinter("complete", 200.0), CLEAR_AT_70)
+    res = refresh(FakePrinter("complete", 200.0), CLEAR_AT_70, assume="I looked")
     assert res["refreshed"] is True and res["new_reference"]["light"] == "unknown"
-    assert [r["ts"] for r in B.list_references("u1") if r["z"] == 70.0] == [
-        NOW
-    ]  # replaced the legacy one
+    assert [r["ts"] for r in B.list_references("u1") if r["z"] == 75.0] == [NOW]  # at the best view, on the owner's word
+    [new] = [r for r in B.list_references("u1") if r["z"] == 75.0]
+    assert new["status"] == "valid" and new["provenance"]["empty_basis"] == "owner-assumed"  # the owner's word, no light
 
 
 def test_refresh_never_touches_a_printing_printer() -> None:
@@ -656,13 +661,12 @@ AUTO = pbed.BedConfig(enabled=True, auto_view=True, auto_reference=True)
 
 
 def test_auto_reference_refreshes_after_a_confident_clear_and_journals_it() -> None:
-    old_refs(now=NOW - 60 * DAY)
+    old_refs(now=NOW - 5 * DAY)
     p = LightPrinter("complete", 200.0, lit=False)
     v = judge(p, CLEAR_AT_70, cfg=AUTO)
     assert v["bed"] == "clear" and v["auto_reference"]["refreshed"] is True
     assert {(r["z"], r["light"]) for r in B.list_references("u1")} == {
-        (200.0, "unknown"),
-        (70.0, "unknown"),
+        (200.0, "on"),
         (70.0, "on"),
     }
     [line] = journal()

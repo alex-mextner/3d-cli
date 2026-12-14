@@ -57,6 +57,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -706,6 +707,9 @@ def _bed_when(v: dict[str, Any], view: dict[str, Any]) -> str:
 def _bed_evidence(v: dict[str, Any], view: dict[str, Any]) -> list[str]:
     """The frame, a bed left away from where it was found, and what the printer's light did."""
     lines = [f"frame: {v['frame']}"] if v.get("frame") else []
+    ref = v.get("reference")
+    if isinstance(ref, dict) and ref.get("path"):
+        lines.append(_reference_line(ref, v))
     if view.get("action") == "moved" and not view.get("restored"):
         lines.append(
             f"BED NOT PUT BACK to Z {view.get('moved_from')}: {view.get('restore_error')}"
@@ -714,6 +718,22 @@ def _bed_evidence(v: dict[str, Any], view: dict[str, Any]) -> list[str]:
     if isinstance(light, dict) and light.get("text"):
         lines.append(f"light: {light['text']}")
     return lines
+
+
+def _reference_line(ref: dict[str, Any], v: dict[str, Any]) -> str:
+    """The stored reference picture this frame was judged against, with when it was taken, its Z, light and status
+    (so the owner opens the two pictures side by side: `frame:` above and this one)."""
+    taken = ref.get("ts")
+    when = (
+        time.strftime("%Y-%m-%d %H:%M", time.localtime(float(taken)))
+        if isinstance(taken, (int, float))
+        else "time unknown"
+    )
+    picture = Path(str(ref["path"])).with_suffix(".jpg")  # the record is the `.json` next to its picture
+    return (
+        f"reference: {picture} (taken {when}, Z {ref.get('z')}, light {ref.get('light')}, "
+        f"{ref.get('status', 'unassessed')}; frame Z {v.get('z')})"
+    )
 
 
 def _bed_check_command(v: dict[str, Any]) -> str:
@@ -821,15 +841,25 @@ def check_bed(
     check = _bed_camera_check(device, cfg, move, runner, timeout)
     if why_not:
         check.lines.append(why_not)
+    check.lines.append(_job_watch_reference_note(device))
     return check
+
+
+def _job_watch_reference_note(device: Device) -> str:
+    """Which reference the job watch's camera will compare against (or that it will be BLIND and the fix): the
+    comparison the job watch makes is judged by the same stored-reference validity as `bed reference` lists."""
+    from printer_ops.bed import reference_note
+
+    try:
+        return reference_note(device)
+    except Exception as exc:  # noqa: BLE001 — a note never fails the preflight
+        return f"job watch camera: reference state unknown ({type(exc).__name__}: {exc})"
 
 
 def _owner_confirmation(
     device: Device, now: float | None, adapter_for: Callable[[Device], Any] | None
 ) -> tuple[str | None, str | None]:
     """(the PASS note, or why a recorded `--assume-empty` does not count): bed_override.py. No record: no I/O."""
-    import time
-
     from printer_ops import bed_override, make_adapter
 
     if bed_override.read_record(device.name) is None:

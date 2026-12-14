@@ -91,8 +91,13 @@ class LightReport:
     switched: bool = False
     restored: bool | None = None  # None: nothing to restore
     error: str | None = None
-    detail: str = ""  # why the light was not touched / not found, with the way to fix it
+    detail: str = (
+        ""  # why the light was not touched / not found, with the way to fix it
+    )
     skipped: str | None = None  # off by config, or the printer may not be written to
+    verified_on: bool | None = (
+        None  # the light object READ as on after the settle (None: not read; a command alone is not this)
+    )
 
     @property
     def on_for_frame(self) -> bool | None:
@@ -133,6 +138,7 @@ class LightReport:
             "on_for_frame": self.on_for_frame,
             "error": self.error,
             "skipped": self.skipped,
+            "verified_on": self.verified_on,
             "text": self.text,
         }
 
@@ -295,6 +301,9 @@ class LightSession:
             return
         state, job = read_state(self.adapter, obj)
         rep.found, rep.object, rep.was_on = True, obj, state.on
+        rep.verified_on = (
+            state.on
+        )  # the read says so; a switch below is verified again after the settle
         if job in ACTIVE_JOB_STATES and not self.printing_ok:
             rep.detail = f"left alone: the printer is {job}"
         elif job is None and not self.printing_ok:
@@ -311,6 +320,7 @@ class LightSession:
             return
         self.report.switched = True
         self.sleep(self.cfg.settle_s)
+        self.verify()
 
     def restore(self) -> None:
         """Put the light back (off). Idempotent; a failure is in the report, never raised."""
@@ -326,6 +336,20 @@ class LightSession:
             )
             return
         self.report.restored = True
+
+    def verify(self) -> bool | None:
+        """Read the light object again and record whether it IS on now (`report.verified_on`): a successful
+        light command alone proves nothing (a macro that does nothing succeeds). None: no light, or the state
+        could not be read. Read-only; called after the settle, and again by callers that keep the light on
+        across several frames."""
+        rep = self.report
+        if rep.object is None:
+            return None
+        try:
+            rep.verified_on = read_state(self.adapter, rep.object)[0].on
+        except Exception:  # noqa: BLE001 — an unreadable light is unverified, never an error of the frame
+            rep.verified_on = None
+        return rep.verified_on
 
 
 @contextmanager

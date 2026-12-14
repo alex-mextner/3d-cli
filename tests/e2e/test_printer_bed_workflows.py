@@ -43,7 +43,7 @@ def u1_after_job(state: str = "complete") -> FakeMoonraker:
 HAND_ROI = "[[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]"
 
 
-def write_u1(tmp_path: Path, moon: FakeMoonraker, bed: str = "{enabled: true, interval_s: 0.2}") -> None:
+def write_u1(tmp_path: Path, moon: FakeMoonraker, bed: str = "{enabled: true, interval_s: 0.2, light: {settle_s: 0}}") -> None:
     d = tmp_path / "xdg-config" / "3d-cli"
     d.mkdir(parents=True, exist_ok=True)
     (d / "printer-devices.yaml").write_text(f"""u1:
@@ -60,7 +60,7 @@ def write_u1(tmp_path: Path, moon: FakeMoonraker, bed: str = "{enabled: true, in
 
 def test_reference_then_status_sees_parts_and_the_cleared_bed(tmp_path: Path) -> None:
     """The user captures the empty-bed reference once; later `bed status` tells parts from a clear bed."""
-    moon = u1_after_job()
+    moon = u1_with_light(lit=True)
     with moon.serve():
         write_u1(tmp_path, moon)
         none = run_cli(tmp_path, "printer", "bed", "status", "u1")
@@ -86,10 +86,10 @@ def test_reference_then_status_sees_parts_and_the_cleared_bed(tmp_path: Path) ->
 def test_start_is_refused_while_parts_are_on_the_bed(tmp_path: Path) -> None:
     """The user starts a print with the last job's parts still on the bed: start refuses; --force overrides only with the owner's Telegram approval.
     The printer's bed ROI is drawn by hand (no camera calibration, so the whole polygon is the view): a find in it is confident."""
-    moon = u1_after_job()
+    moon = u1_with_light(lit=True)
     (tmp_path / "part.gcode").write_text(GCODE, encoding="utf-8")
     with moon.serve():
-        write_u1(tmp_path, moon, bed=f"{{enabled: true, interval_s: 0.2, roi: {HAND_ROI}}}")
+        write_u1(tmp_path, moon, bed=f"{{enabled: true, interval_s: 0.2, light: {{settle_s: 0}}, roi: {HAND_ROI}}}")
         assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0
         assert run_cli(tmp_path, "printer", "upload", "u1", "part.gcode").returncode == 0
         moon.camera = jpeg("u1_occupied_1351.jpg")
@@ -107,7 +107,7 @@ def test_start_is_refused_while_parts_are_on_the_bed(tmp_path: Path) -> None:
 def test_a_poor_view_of_parts_is_a_warn_with_the_command_not_a_refusal(tmp_path: Path) -> None:
     """#723: the calibrated U1 at its Z 200 rest sees 15 % of the plate. The same frame that failed the start
     (parts on the bed) is now only a WARN that names `3d printer bed check u1`; the start is not blocked by it."""
-    moon = u1_after_job()
+    moon = u1_with_light(lit=True)
     (tmp_path / "part.gcode").write_text(GCODE, encoding="utf-8")
     with moon.serve():
         write_u1(tmp_path, moon)
@@ -227,7 +227,7 @@ def _swap_after(moon: FakeMoonraker, delay: float, name: str) -> threading.Threa
 
 def test_monitor_reports_occupied_then_clear_when_the_parts_are_taken(tmp_path: Path) -> None:
     """`bed monitor` reports bed_occupied, then bed_clear once the user takes the parts off."""
-    moon = u1_after_job()
+    moon = u1_with_light(lit=True)
     with moon.serve():
         write_u1(tmp_path, moon)
         assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0
@@ -246,7 +246,7 @@ def test_monitor_reports_occupied_then_clear_when_the_parts_are_taken(tmp_path: 
 
 def test_watch_runs_the_bed_monitor_and_emits_its_events(tmp_path: Path) -> None:
     """`3d printer watch` with watch.bed.enabled: bed events arrive on the watch's JSONL stdout."""
-    moon = u1_after_job()
+    moon = u1_with_light(lit=True)
     with moon.serve():
         write_u1(tmp_path, moon)
         assert run_cli(tmp_path, "printer", "bed", "reference", "u1", "--capture").returncode == 0

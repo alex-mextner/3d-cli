@@ -9,19 +9,19 @@ from pathlib import Path
 
 import pytest
 
-from .test_printer_bed_workflows import GCODE, HAND_ROI, jpeg, u1_after_job, write_u1
+from .test_printer_bed_workflows import GCODE, HAND_ROI, jpeg, u1_after_job, u1_with_light, write_u1
 from .workflow_helper import run_cli
 
 pytest.importorskip("numpy")
 pytest.importorskip("cv2")
 
-BED = f"{{enabled: true, interval_s: 0.2, roi: {HAND_ROI}}}"
+BED = f"{{enabled: true, interval_s: 0.2, light: {{settle_s: 0}}, roi: {HAND_ROI}}}"
 JOB = {"job_id": "000070", "filename": "old.gcode", "status": "completed", "start_time": 1_700_000_000.0,
        "print_duration": 60.0, "filament_used": 10.0}  # fmt: skip
 
 
 def test_the_owners_word_is_recorded_and_the_start_gate_passes_until_a_new_job(tmp_path: Path) -> None:
-    moon = u1_after_job()
+    moon = u1_with_light(lit=True)
     moon.history = [dict(JOB)]
     (tmp_path / "part.gcode").write_text(GCODE, encoding="utf-8")
     with moon.serve():
