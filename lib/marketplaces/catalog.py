@@ -217,7 +217,12 @@ def download(url: str, dest: Path | None, *, select: Sequence[str] | None = None
         model = _select_files(model, select)
     target = dest or default_dir(model)
     _check_target(target)
-    links = client.download_links(model)
+    profile_id = makerworld.profile_from_url(url) if model.site == makerworld.SITE else None
+    if profile_id is not None:
+        model = replace(model, url=f"{model.url.split('#', 1)[0]}#profileId-{profile_id}")
+        links = makerworld.profile_download_links(model, profile_id)
+    else:
+        links = client.download_links(model)
     if not links:
         raise MarketplaceError(model.site, "not-found", f"'{model.title}' lists no downloadable files")
     created = False

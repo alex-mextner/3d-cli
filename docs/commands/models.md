@@ -785,3 +785,12 @@ The API base URLs can be pointed elsewhere (mirrors, the test suite's loopback f
 `THREED_PRINTABLES_API`, `THREED_THINGIVERSE_API`, `THREED_CULTS_API` and
 `THREED_MAKERWORLD_URL`. `THREED_CURL_IMPERSONATE` must name an existing executable (a wrong path is a usage
 error, exit 2, not a silent fallback); every URL a site hands out must be http(s) on both lanes.
+
+
+### Selected MakerWorld 3MF profiles
+
+`3d models download 'https://makerworld.com/en/models/2720125#profileId-3013170' --dir ./source`
+downloads the explicitly selected 3MF, rather than the raw STL/CAD archive. The profile must
+belong to that model. Normal MakerWorld authentication is required; this does not bypass
+login or CAPTCHA. The selected profile is preserved in `model.json`. Without a profile
+fragment, raw-file behavior is unchanged.

@@ -67,7 +67,7 @@ Subcommands:
                         until --yes. Prints one `3d.models.act/1` document holding the `3d.action/1` results
   show URL [--json]     one model's metadata and file list
   download URL [--dir D] [--file NAME]... [--role ROLE [--vitamin KIND]] [--deep] [--json]
-                        save every file of a free model (or only the --file names) plus model.json
+                        save a selected MakerWorld #profileId 3MF, or all raw model files, plus model.json
                         (source URL, author, license, sha256 per file) into D (default
                         ./<site>-<id>-<title>/; a non-empty D is refused, nothing is
                         overwritten); paid models are refused. The source (URL, licence, files,

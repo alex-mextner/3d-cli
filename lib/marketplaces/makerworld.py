@@ -15,6 +15,8 @@ import re
 import urllib.parse
 from typing import Any
 
+from errors import UsageError
+
 from marketplaces import credentials, transport
 from marketplaces.base import (
     DownloadLinks,
@@ -152,3 +154,34 @@ def download_links(model: Model) -> DownloadLinks:
     name, url = parse_download(payload)
     archive = ModelFile(name=name or f"makerworld-{model.id}.zip", kind="archive", ref=url)
     return [(archive, url, {})]
+
+
+def profile_from_url(url: str) -> str | None:
+    """Preserve an explicitly selected MakerWorld 3MF instance; never guess another one."""
+    fragment = urllib.parse.urlsplit(url).fragment
+    if not fragment.startswith("profileId-"):
+        return None
+    profile_id = fragment.removeprefix("profileId-")
+    if not re.fullmatch(r"[0-9]+", profile_id) or int(profile_id) <= 0:
+        raise UsageError("invalid MakerWorld profileId: expected a positive integer",
+                         command="models", remediation=["Use the full model URL with #profileId-<number>."])
+    return profile_id
+
+
+def profile_download_links(model: Model, profile_id: str) -> DownloadLinks:
+    """Download the selected 3MF through the normal authenticated instance endpoint."""
+    if model.paid:
+        raise MarketplaceError(SITE, "paid", "paid profiles are not downloaded")
+    token = credentials.makerworld_token()
+    design = require_dict(SITE, _get(f"/api/v1/design-service/design/{model.id}"), "design")
+    available = {str(item.get("id", "")) for item in dict_list(design.get("instances"))}
+    if profile_id not in available:
+        raise MarketplaceError(SITE, "not-found",
+                               f"profile {profile_id} does not belong to model {model.id}")
+    payload = _get(f"/api/v1/design-service/instance/{profile_id}/f3mf?type=download",
+                   headers={"Authorization": f"Bearer {token}", "Cookie": f"token={token}"},
+                   auth_hint="MakerWorld refused the configured session; use normal sign-in and 3d models auth set makerworld.")
+    name, url = parse_download(payload)
+    file = ModelFile(name=name or f"makerworld-{model.id}-profile-{profile_id}.3mf",
+                     kind="3mf", ref=url)
+    return [(file, url, {})]
