@@ -379,6 +379,7 @@ def test_makerworld_download_with_a_value_that_is_not_a_token_names_the_problem(
     assert "only 3 characters" in result.stderr and "q9z" not in result.stderr
     assert asked_for_files == []
 
+
 def test_bad_invocations_are_structured(tmp_path: Path) -> None:
     """Typos get structured errors: an unknown site lists the accepted ones, a foreign URL
     lists the accepted URL forms, and a bare `3d models` prints the usage."""
@@ -509,3 +510,26 @@ def test_help_and_docs_list_the_same_flags_and_examples(tmp_path: Path) -> None:
         assert example in doc, (
             f"example missing from docs/commands/models.md: {example}"
         )
+
+
+def test_makerworld_profile_download_from_a_page_url(tmp_path: Path) -> None:
+    """The address bar's URL of a design that only has print profiles, `#profileId-N` and all:
+    `3d models download` saves that profile's .3mf with the profile in model.json."""
+    url = "https://makerworld.com/ru/models/2720125-cat-key-rack-with-paws-and-5-hooks#profileId-3013170"
+    dest = tmp_path / "rack"
+    with MarketplaceServer() as server:
+        result = run_cli(
+            tmp_path,
+            "models",
+            "download",
+            url,
+            "--dir",
+            str(dest),
+            "--json",
+            env_extra=_env(server, tmp_path, **CREDENTIALS),
+        )
+    assert result.returncode == 0, result.stderr
+    assert (dest / "KT01SA.3mf").read_bytes() == FILES["KT01SA.3mf"]
+    meta = json.loads((dest / "model.json").read_text(encoding="utf-8"))
+    assert meta["profile"]["id"] == "3013170" and meta["files"][0]["kind"] == "3mf"
+    assert json.loads(result.stdout)["files"][0]["name"] == "KT01SA.3mf"

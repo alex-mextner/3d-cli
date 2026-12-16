@@ -66,6 +66,13 @@ model) on MakerWorld, Printables, Thingiverse and Cults3D, after the checks that
   File names are kept unique case-insensitively (macOS/Windows) and cut to 200 UTF-8 bytes.
   With a MakerWorld token aboard, a redirect from the API is not followed (it is reported as
   an HTTP error), so the token never reaches another host.
+  A MakerWorld design that has no raw model files, only print profiles (the ones behind the site's
+  "Download 3MF"; `show --json` lists them as `profiles[]`), downloads the `.3mf` of one profile:
+  the one the URL selects with the `#profileId-N` the website puts in its own address bar (also
+  `#profileId=N` and `?profileId=N`), else the design's default profile. `model.json` records it as
+  `profile` (`id`, `title`) and the file's `kind` is `3mf`; an unknown number is a usage error that
+  lists the real ones. A design that has raw files keeps downloading them as one archive, a profile
+  in its URL notwithstanding.
 - `analyze` measures local files without any network: for a mesh the bounding box (mm), volume,
   watertight/manifold flags, triangle and body counts and the estimated print footprint; for a zip/tar the
   member table.
@@ -725,7 +732,7 @@ changed.
 | Site | Route | Login |
 |---|---|---|
 | Printables | public GraphQL API `api.printables.com/graphql/` (the website itself is behind a Cloudflare challenge); files via the `getDownloadLink` mutation | none for free models |
-| MakerWorld | the website's JSON API, sent with a Chrome TLS fingerprint (Cloudflare rejects plain HTTP clients) | search/show: none; download: the `token` cookie of a logged-in account |
+| MakerWorld | the website's JSON API, sent with a Chrome TLS fingerprint (Cloudflare rejects plain HTTP clients); files from `/design/{id}/model` (raw archive) or `/instance/{profile}/f3mf` (a print profile's `.3mf`) | search/show: none; download: the `token` cookie of a logged-in account |
 | Thingiverse | REST API `api.thingiverse.com` (the website is a JavaScript app without data in its HTML) | App Token, always |
 | Cults3D | official GraphQL API `cults3d.com/graphql` (the website answers every non-browser client with a Turnstile challenge) | Cults nick + API key, always |
 
@@ -771,6 +778,11 @@ Each value is looked up in this order:
   (its length, the cookie names found) and never echoes the value. Without this check a mistyped
   value reached the site and came back as the same HTTP 403 "Please log in to download models"
   as an expired login.
+- `3d models auth set makerworld` applies the same check before it keeps anything: a paste that
+  cannot be a token is refused (exit 2, nothing stored) and a labelled one is stored as the bare
+  token. A terminal hands a multi-line paste over as its first line (`token`, `token:`) and cuts a
+  line at 4095 characters, which is how a 3-character value once sat in the keychain: pipe long
+  pastes instead, `pbpaste | 3d models auth set makerworld`.
 
 ## The MakerWorld TLS lane
 

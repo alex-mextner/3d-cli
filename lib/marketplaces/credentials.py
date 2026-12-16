@@ -125,6 +125,7 @@ class KeychainStore:
             return None
 
     def set(self, ref: str, value: str, label: str) -> None:
+        value = _checked_for_store(ref, value)
         try:
             self._writer.set(ref, value, label=label)
         except self._errors.KeychainError as exc:
@@ -151,6 +152,29 @@ def _store_error(action: str, ref: str, exc: Exception) -> MarketplaceError:
         f"the keychain refused to {action} {ref}: {exc}",
         remediation=["Run `keychain doctor` to check the secret store."],
     )
+
+
+def _checked_for_store(ref: str, value: str) -> str:
+    """What `auth set` keeps. MakerWorld's token is cut down to the bare cookie value, and a value
+    that cannot work is refused rather than stored: a 3-character value sat in the owner's keychain
+    and every download answered with the 403 of an expired login. A terminal hands a multi-line
+    paste over as its first line (`token`, `token:`), so this is where such a paste is caught."""
+    if ref != FIELDS["makerworld"][0].keychain:
+        return value
+    check = check_makerworld_token(value)
+    if check.problem:
+        raise MarketplaceError(
+            "makerworld",
+            "auth",
+            f"not storing the MakerWorld token: {check.problem}",
+            remediation=[
+                _COPY_TOKEN,
+                "Pipe a long or multi-line paste instead of typing it at the prompt, which keeps "
+                "its first line only: `pbpaste | 3d models auth set makerworld` (macOS), "
+                "`wl-paste | ...` (Wayland) or `xclip -o | ...` (X11).",
+            ],
+        )
+    return check.token
 
 
 def _import_keychainlib() -> tuple[Any, Any] | None:

@@ -34,7 +34,7 @@ from marketplaces import (
     thingiverse,
     transport,
 )
-from marketplaces.base import MarketplaceError, ModelFile, as_str, safe_name
+from marketplaces.base import MarketplaceError, ModelFile, Profile, as_str, safe_name
 
 SPOON_URL = "https://www.printables.com/model/311253-spoon-drawer-pull"
 
@@ -1034,3 +1034,160 @@ def test_download_refuses_a_file_or_non_empty_dir_before_any_request(
             catalog._check_target(target)
     assert (busy / "keep.txt").read_text(encoding="utf-8") == "mine"
     catalog._check_target(tmp_path / "new")  # absent: fine
+
+
+# -- the MakerWorld token cannot be stored in a form that cannot work (#813) ------------------
+
+
+@pytest.mark.parametrize("pasted", ["q9z", "token", "token:"])
+def test_auth_set_refuses_a_makerworld_paste_that_cannot_be_a_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pasted: str
+) -> None:
+    """A 3-character value sat in the owner's keychain and every download answered 403. What a
+    terminal hands over for a multi-line paste is its first line (`token`, `token:`); the store
+    now refuses what cannot be a token instead of keeping it."""
+    items: dict[str, str] = {}
+    monkeypatch.delenv("THREED_KEYCHAIN")
+    monkeypatch.setattr(
+        credentials,
+        "_keychain_store",
+        lambda: credentials.KeychainStore(*_fake_keychainlib(items)),
+    )
+    with pytest.raises(
+        MarketplaceError, match="not storing the MakerWorld token"
+    ) as err:
+        _run_models(monkeypatch, capsys, ["auth", "set", "makerworld"], pasted + "\n")
+    assert err.value.exit_code == 2 and items == {}
+
+
+def test_auth_set_keeps_only_the_token_cookie_of_a_pasted_header(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    items: dict[str, str] = {}
+    monkeypatch.delenv("THREED_KEYCHAIN")
+    monkeypatch.setattr(
+        credentials,
+        "_keychain_store",
+        lambda: credentials.KeychainStore(*_fake_keychainlib(items)),
+    )
+    pasted = f"Cookie: lang=en; token={MAKERWORLD_TOKEN}; theme-mode=dark\n"
+    code, out = _run_models(monkeypatch, capsys, ["auth", "set", "makerworld"], pasted)
+    assert code == 0 and items == {"3d-cli/makerworld-token": MAKERWORLD_TOKEN}
+    assert MAKERWORLD_TOKEN not in out
+
+
+# -- MakerWorld print profiles (.3mf) -----------------------------------------------------------
+
+PROFILE_URL = "https://makerworld.com/ru/models/2720125-cat-key-rack-with-paws-and-5-hooks#profileId-3013170"
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (PROFILE_URL, "3013170"),
+        ("https://makerworld.com/en/models/2720125#profileId=3013170", "3013170"),
+        ("https://makerworld.com/en/models/2720125?profileId=3013170&x=1", "3013170"),
+        ("https://makerworld.com/en/models/2720125", None),
+        ("https://makerworld.com/en/models/2720125#comments", None),
+        ("https://makerworld.com/en/models/2720125#profileId-", None),
+    ],
+)
+def test_makerworld_profile_of_reads_the_profile_the_url_selects(
+    url: str, expected: str | None
+) -> None:
+    assert makerworld.profile_of(url) == expected
+
+
+def test_makerworld_design_lists_its_print_profiles() -> None:
+    design = makerworld.parse_model(load("makerworld_design_profiles"))
+    assert design.files == () and design.files_known
+    assert design.profiles == (
+        Profile(
+            "3013170",
+            "0.2mm layer, 2 walls, 15% infill",
+            weight_g=113,
+            print_s=14084,
+            downloads=1639,
+            default=True,
+        ),
+    )
+    assert design.to_json()["profiles"][0]["id"] == "3013170"
+    spoon = printables.parse_model(load("printables_model")["data"])
+    assert "profiles" not in spoon.to_json()  # other sites' JSON is unchanged
+
+
+def _profile_env(
+    monkeypatch: pytest.MonkeyPatch, server: MarketplaceServer, tmp_path: Path
+) -> Path:
+    binary, log = write_fake_curl(tmp_path / "curl-bin")
+    monkeypatch.setenv("THREED_CURL_IMPERSONATE", str(binary))
+    monkeypatch.setenv("THREED_MAKERWORLD_URL", f"{server.base}/makerworld")
+    monkeypatch.setenv("MAKERWORLD_TOKEN", MAKERWORLD_TOKEN)
+    return log
+
+
+def test_download_of_a_3mf_only_design_fetches_the_selected_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The owner's cat key rack has no raw model files, only print profile 3013170: the URL's
+    #profileId selects it and the website's own endpoint (/instance/{id}/f3mf) serves its .3mf.
+    Before, the raw-archive route answered 404 and the fragment was dropped."""
+    with MarketplaceServer() as server:
+        log = _profile_env(monkeypatch, server, tmp_path)
+        model, target, files = catalog.download(PROFILE_URL, tmp_path / "out")
+        paths = [path for _, path, _ in server.requests]
+    assert [(f.name, f.kind) for f in files] == [("KT01SA.3mf", "3mf")]
+    assert (target / "KT01SA.3mf").read_bytes() == FILES["KT01SA.3mf"]
+    meta = json.loads((target / "model.json").read_text(encoding="utf-8"))
+    assert meta["profile"] == {
+        "id": "3013170",
+        "title": "0.2mm layer, 2 walls, 15% infill",
+    }
+    assert meta["files"][0]["sha256"] == files[0].sha256 and len(files[0].sha256) == 64
+    assert any("/instance/3013170/f3mf" in p for p in paths)
+    assert not any(p.endswith("/model") for p in paths)  # no raw-archive request
+    assert (
+        MAKERWORLD_TOKEN not in log.read_text()
+    )  # URLs only: the token goes by header file
+    assert model.profiles[0].id == "3013170"
+
+
+def test_a_design_without_raw_files_downloads_its_default_profile_without_a_fragment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with MarketplaceServer() as server:
+        _profile_env(monkeypatch, server, tmp_path)
+        _, target, files = catalog.download(
+            "https://makerworld.com/en/models/2720125", tmp_path / "out"
+        )
+    assert [f.name for f in files] == ["KT01SA.3mf"] and (
+        target / "KT01SA.3mf"
+    ).is_file()
+
+
+def test_an_unknown_profile_in_the_url_lists_the_real_ones(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with MarketplaceServer() as server:
+        _profile_env(monkeypatch, server, tmp_path)
+        with pytest.raises(UsageError, match="no print profile 999") as err:
+            catalog.download(
+                "https://makerworld.com/en/models/2720125#profileId-999",
+                tmp_path / "out",
+            )
+        asked_for_files = [p for _, p, _ in server.requests if "f3mf" in p]
+    assert "3013170 (0.2mm layer, 2 walls, 15% infill)" in err.value.remediation[0]
+    assert asked_for_files == [] and not (tmp_path / "out").exists()
+
+
+def test_a_design_with_raw_files_keeps_its_archive_when_the_url_carries_a_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Copied MakerWorld URLs nearly always carry #profileId-N: it must not turn the raw
+    STL/CAD archive of a design that has one into a .3mf."""
+    with MarketplaceServer() as server:
+        _profile_env(monkeypatch, server, tmp_path)
+        _, _, files = catalog.download(
+            "https://makerworld.com/models/1871683#profileId-2003447", tmp_path / "out"
+        )
+    assert [f.name for f in files] == ["makerworld-1871683.zip"]

@@ -30,6 +30,7 @@ FILES = {
     "spoon_pull_v2.stl": b"solid tv2\nendsolid tv2\n",
     "spoon-pull.stl": b"solid cults\nendsolid cults\n",
     "makerworld-1871683.zip": b"PK\x05\x06" + b"\x00" * 18,
+    "KT01SA.3mf": b"PK\x03\x04" + b"\x00" * 18,
 }
 
 
@@ -215,6 +216,20 @@ class MarketplaceServer:
                         "url": self.file_url("makerworld-1871683.zip"),
                     },
                 )
+        elif path == "/api/v1/design-service/design/2720125":
+            self.send(h, 200, load("makerworld_design_profiles"))
+        elif path == "/api/v1/design-service/instance/3013170/f3mf":
+            cookie = (h.headers.get("Cookie") or "").split("; ")
+            if (
+                f"token={MAKERWORLD_TOKEN}" not in cookie
+            ):  # what the website itself sends
+                self.send(
+                    h, 403, {"code": 1, "error": "Please log in to download models."}
+                )
+            else:
+                answer = load("makerworld_f3mf")
+                answer["url"] = self.file_url(answer["name"])
+                self.send(h, 200, answer)
         else:
             self.send(h, 404, {"error": "unknown route"})
 

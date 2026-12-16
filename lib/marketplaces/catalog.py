@@ -28,6 +28,7 @@ from marketplaces.base import (
     MarketplaceError,
     Model,
     ModelFile,
+    Profile,
     safe_name,
 )
 
@@ -48,6 +49,12 @@ class Client:
     download_links: Callable[[Model], DownloadLinks]
     file_link: FileLink | None = None
     enrich: Callable[[list[Model], DetailStore | None], list[Model]] | None = None
+    # MakerWorld only: the print profile a URL selects (`#profileId-N`), and the `.3mf` links of one
+    # profile. `download` uses them for a design that has no raw model files.
+    profile_of: Callable[[str], str | None] | None = None
+    profile_links: (
+        Callable[[Model, str | None], tuple[Profile, DownloadLinks]] | None
+    ) = None
 
 
 CLIENTS: dict[str, Client] = {
@@ -65,6 +72,8 @@ CLIENTS: dict[str, Client] = {
         makerworld.search,
         makerworld.show,
         makerworld.download_links,
+        profile_of=makerworld.profile_of,
+        profile_links=makerworld.profile_links,
     ),
     thingiverse.SITE: Client(
         thingiverse.SITE,
@@ -321,8 +330,10 @@ def _fetch_files(
     return written
 
 
-def _write_metadata(model: Model, written: list[WrittenFile], staging: Path) -> None:
-    meta = {
+def _write_metadata(
+    model: Model, written: list[WrittenFile], staging: Path, profile: Profile | None
+) -> None:
+    meta: dict[str, Any] = {
         "source": {"site": model.site, "id": model.id, "url": model.url},
         "title": model.title,
         "author": {"name": model.author, "url": model.author_url},
@@ -333,6 +344,8 @@ def _write_metadata(model: Model, written: list[WrittenFile], staging: Path) -> 
         "downloaded_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "files": [w.to_json() for w in written],
     }
+    if profile is not None:
+        meta["profile"] = {"id": profile.id, "title": profile.title}
     (staging / "model.json").write_text(
         json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
@@ -357,6 +370,19 @@ def _publish_all(
         published.append(target / name)
 
 
+def _links(
+    client: Client, model: Model, url: str
+) -> tuple[DownloadLinks, Profile | None]:
+    """What to fetch: the raw files of the design as one archive when it has any; otherwise, for a
+    design published only as print profiles (MakerWorld), the `.3mf` of the profile the URL
+    selects (`#profileId-N`), the design's default profile when it selects none."""
+    if model.files or client.profile_links is None:
+        return client.download_links(model), None
+    wanted = client.profile_of(url) if client.profile_of else None
+    profile, links = client.profile_links(model, wanted)
+    return links, profile
+
+
 def download(
     url: str, dest: Path | None, *, select: Sequence[str] | None = None
 ) -> tuple[Model, Path, list[WrittenFile]]:
@@ -377,7 +403,7 @@ def download(
         model = _only_selected(client, model, select)
     target = dest or default_dir(model)
     _check_target(target)
-    links = client.download_links(model)
+    links, profile = _links(client, model, url)
     if not links:
         raise MarketplaceError(
             model.site, "not-found", f"'{model.title}' lists no downloadable files"
@@ -386,7 +412,7 @@ def download(
     published: list[Path] = []
     try:
         written = _fetch_files(model, links, staging)
-        _write_metadata(model, written, staging)
+        _write_metadata(model, written, staging, profile)
         _publish_all(
             staging, target, [w.name for w in written] + ["model.json"], published
         )

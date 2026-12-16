@@ -25,6 +25,20 @@ class ModelFile:
 
 
 @dataclass(frozen=True)
+class Profile:
+    """One print profile of a design: a ready-sliced `.3mf` project of it. MakerWorld calls it an
+    "instance"; its `id` is the number after `#profileId-` in the site's own URLs. `print_s` is the
+    site's predicted print time in seconds, `weight_g` the filament it predicts."""
+
+    id: str
+    title: str = ""
+    weight_g: int | None = None
+    print_s: int | None = None
+    downloads: int | None = None
+    default: bool = False
+
+
+@dataclass(frozen=True)
 class Model:
     """A marketplace listing, normalised across sites. `price` is a display string such as
     "4.99 EUR"; `paid` is True whenever the site sells the files (download refuses those)."""
@@ -53,11 +67,18 @@ class Model:
     views: int | None = None
     category: str = ""
     files_known: bool = False
+    # Print profiles (MakerWorld): a design published only as profiles has no raw `files`, yet its
+    # `.3mf` can be downloaded. Absent from `to_json()` when the site lists none.
+    profiles: tuple[Profile, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
         data["tags"] = list(self.tags)
         data["images"] = list(self.images)
+        if self.profiles:
+            data["profiles"] = [asdict(p) for p in self.profiles]
+        else:
+            del data["profiles"]
         return data
 
 
