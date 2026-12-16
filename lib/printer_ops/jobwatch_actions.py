@@ -7,7 +7,8 @@ Order, because every second of a lost print costs filament and a failed print ca
      once per job, verified in the printer state;
   3. RING the owner: `tg call me --say "<russian text>"`;
   4. the klippy.log lines of the job (`3d printer evidence`, GET only) into the same folder;
-  5. TELL the owner: `tg --tag problem --photo FRAME "<text>"` (the frame that showed it), with the glue line of
+  5. TELL the owner: `tg --tag problem --format html --kind camera --photo FRAME "<problem report>"` (the frame
+     that showed it, copied into the vision cache, printer_ops/jobwatch_message.py), with the glue line of
      printer_ops/glue.py when a fresh glue layer is due on the plate (and the command that records it).
 Every step runs even when an earlier one failed: a failed cancel still calls, a failed call still messages.
 The outcome (what was sent, what was verified, which step failed) is printed as one JSON line and saved as
@@ -243,31 +244,70 @@ class Responder:
             r = runner(argv, text=True, capture_output=True, timeout=180)
         except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
             out.add(name, False, f"{line}: {exc}")
+            self.echo(f"tg {name} FAILED to run: {exc}")
             return False
-        ok = r.returncode == 0
-        out.add(
-            name,
-            ok,
-            line
-            if ok
-            else f"{line}: exit {r.returncode}: {(r.stderr or r.stdout or '').strip()[:200]}",
-        )
-        return ok
+        if r.returncode == 0:
+            out.add(name, True, line)
+            # tg prints `OK tg#<id>`: the log shows which message carried this alert
+            self.echo(f"tg {name} sent: {(r.stdout or '').strip() or 'OK'}")
+            return True
+        from printer_ops.jobwatch_message import refusal_reason
+
+        said = (r.stderr or r.stdout or "").strip()
+        out.add(name, False, f"{line}: exit {r.returncode}: {said[:1200]}")
+        # the reason belongs in the watch log, not only in outcome.json: a refused alert is a watch that
+        # cannot reach the owner
+        self.echo(f"tg {name} REFUSED (exit {r.returncode}): {refusal_reason(said)}")
+        return False
 
     def call(self, text: str, out: Outcome) -> None:
         self.tg([self.tg_binary or "tg", "call", "me", "--say", text], out, "call")
 
     def message(self, text: str, frame: str | None, out: Outcome) -> None:
+        """The owner's problem report with the camera frame: tg accepts the frame only as `--kind camera` from the
+        vision cache, and the text only in its problem format (printer_ops/jobwatch_message.py)."""
+        from printer_ops.jobwatch_message import camera_photos, format_notice
+
         binary = self.tg_binary or "tg"
+        formatted = format_notice(text, out)
+        photos = (
+            camera_photos([frame], Path(out.evidence_dir), copy=not self.tg_dry_run)
+            if frame
+            else []
+        )
+        # --automated: a program-written monitor alert (tg's documented case); tg still checks the problem's
+        # attempts/results and current recovery
+        head = [binary, "--tag", "problem", "--format", "html", "--automated"]
         rich = [
-            binary,
-            "--tag",
-            "problem",
-            *(["--photo", frame] if frame else []),
-            text,
+            *head,
+            *(["--kind", "camera"] if photos else []),
+            *(a for p in photos for a in ("--photo", p)),
+            formatted,
         ]
-        if not self.tg(rich, out, "message") and not self.tg_dry_run:
-            self.tg([binary, text], out, "message_plain")
+        if not self.tg(rich, out, "message") and not self.tg_dry_run and photos:
+            # the same validated text without the attachment, when only the photo upload failed
+            self.tg([*head, formatted], out, "message_plain")
+
+    def hello(self, text: str) -> bool:
+        """One line to the owner when the watch starts, logged as delivered or not: a watch whose messages tg
+        refuses must say so at the start, not at the first lost print (Chekhov 2026-10-23, cat-key-rack 2026-12-16)."""
+        out = Outcome(
+            self.bound.printer,
+            self.bound.filename,
+            "hello",
+            self.dry_run,
+            [],
+            str(self.out_dir),
+        )
+        ok = self.tg([self.tg_binary or "tg", "--automated", text], out, "hello")
+        if self.tg_dry_run:
+            verdict = "dry run, not sent"
+        elif ok:
+            verdict = "delivered"
+        else:
+            verdict = "NOT delivered, alerts of this watch cannot reach the phone"
+        self.echo(f"hello to the owner: {verdict}")
+        return ok
 
     # -- 4. klippy lines
 
@@ -315,7 +355,7 @@ class Responder:
         if action in ("pause", "cancel"):
             self.job_evidence(d, out)
         glue = self.glue_note(self.bound.printer)
-        self.message(text + (f"\n{glue}" if glue else "") + f"\nEvidence: {d}", frame, out)
+        self.message(text + (f"\n{glue}" if glue else ""), frame, out)
         (d / "outcome.json").write_text(
             json.dumps(out.to_json(), indent=1, default=str) + "\n", encoding="utf-8"
         )

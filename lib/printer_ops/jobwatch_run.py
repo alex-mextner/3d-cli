@@ -53,6 +53,7 @@ from printer_ops.quality import QualityConfig, quality_config
 
 USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gcode FILE.gcode] [--out DIR]
     [--interval S] [--checkpoints L1@25%,L1@50%,L1@100%,25%,50%,100%] [--dry-run | --tg-dry-run] [--no-quality]
+    [--hello TEXT]
     [--fixture SCENARIO.json] [--duration S] [--wait-start S]
   Watch ONE running print and ABORT IT when it is lost. Start it right after `3d printer start NAME FILE --yes`
   (or give `start` --watch): it follows that job until it ends. Unlike the always-on `3d printer watch NAME`
@@ -64,7 +65,8 @@ USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gc
               learnt from layer 3 on, then `part_gone` (little of it left), `part_moved`, `spaghetti` (much new
               material beyond it). A finding needs 2 readings of the last 4 (a toolhead over the part is not
               a finding). With the plate out of view, no baseline or no camera calibration to warp it, the
-              camera says `blind` — never "gone".
+              camera says `blind` — never "gone"; a baseline from more than 2 mm away in Z is warped only with
+              this camera's own calibration (<config>/vision/NAME-camera.yaml), never the model's bundled one.
     signals   the same Moonraker events as the always-on watch (filament runout, heater loss, bed off, exception,
               G-code error, homing lost) and the printer's own defect detection (`noodle` verdicts, p >= 0.8).
     quality   the PRINT-QUALITY monitor (printer_ops/quality.py, lib/print_quality.py): white stringing debris,
@@ -79,8 +81,10 @@ USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gc
               (the QualityConfig fields).
   On a critical finding: the job is stopped, the frames + finding.json + the klippy.log lines of the job are saved
   to DIR/<date>-NAME-jobwatch/ (default ./print/runs), `tg call me --say "<russian text>"` rings the owner, then
-  `tg --photo FRAME "<text>"` sends the picture. A warning (part moved, nothing seen, a heater drift) is a tg
-  message with the frame and nothing is touched. The owner is called only for a lost print.
+  `tg --tag problem --format html --automated --kind camera --photo FRAME "<problem report>"` sends the picture
+  (copied into <cache>/vision/evidence/, the only place tg takes a camera frame from). A warning (part moved,
+  nothing seen, a heater drift) is a tg message with the frame and nothing is touched. The owner is called only
+  for a lost print. A message tg refuses is logged as `tg message REFUSED (exit N): <tg's reason>`.
 
   --on-fail auto     (default) CANCEL when the part is gone, or a camera finding in the first layers (layer <= 3);
                      PAUSE for everything else (runout, heater, later spaghetti: resumable). `pause` / `cancel`:
@@ -92,6 +96,8 @@ USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gc
   --dry-run          nothing is sent to the printer or the phone: the stop and both tg commands are printed
   --tg-dry-run       the job is really stopped, the tg commands are only printed
   --no-quality       skip the print-quality monitor (and its report)
+  --hello TEXT       send TEXT to the owner when the watch starts and log whether tg delivered it: proof that
+                     the alerts of this watch can reach the phone (a refused hello logs tg's reason)
   --fixture FILE     no network at all: the printer and the camera come from a scenario file with saved frames
                      (implies --dry-run for the phone; a fixture printer records the stop it is given)
   --duration S       stop watching after S seconds (default: until the job ends)
@@ -136,6 +142,7 @@ class Args:
     duration: float | None
     wait_start: float | None
     no_quality: bool = False
+    hello: str | None = None
 
 
 class _Parser(argparse.ArgumentParser):
@@ -164,6 +171,7 @@ def parse_args(argv: list[str]) -> Args:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--tg-dry-run", action="store_true")
     p.add_argument("--no-quality", action="store_true")
+    p.add_argument("--hello")
     a = p.parse_args(argv)
     return Args(
         a.name,
@@ -181,6 +189,7 @@ def parse_args(argv: list[str]) -> Args:
         a.duration,
         a.wait_start,
         a.no_quality,
+        a.hello,
     )
 
 
@@ -804,6 +813,8 @@ def _run_watch(
         + (" [DRY RUN: nothing is sent]" if args.dry_run else ""),
         flush=True,
     )
+    if args.hello:
+        responder.hello(args.hello)
     return watch.run(args.duration)
 
 
