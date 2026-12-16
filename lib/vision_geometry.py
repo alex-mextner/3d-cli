@@ -704,12 +704,18 @@ def read_camera(path: pathlib.Path) -> CameraModel:
     )
 
 
+def device_calibration_path(printer: str) -> pathlib.Path:
+    """`<config dir>/vision/<printer>-camera.yaml`: the calibration measured for THIS printer's camera. The bundled
+    model calibration is a factory guess for the mount; only this file validates carrying a picture to another Z."""
+    from cli.paths import config_dir
+
+    return config_dir() / "vision" / f"{printer}-camera.yaml"
+
+
 def load_calibration(printer: str) -> CameraModel | None:
     """`<config dir>/vision/<printer>-camera.yaml`, else the bundled calibration of the
     device's model (devices.yaml `model:`), else None."""
-    from cli.paths import config_dir
-
-    own = config_dir() / "vision" / f"{printer}-camera.yaml"
+    own = device_calibration_path(printer)
     if own.is_file():
         return read_camera(own)
     try:

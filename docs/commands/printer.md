@@ -1257,6 +1257,12 @@ G-code, no resume, no start. In particular **the bed is not moved during a print
 Z 130 the plate is mostly out of view and the camera is `blind` (`min_view` 0.5): the signals keep
 running, the part check does not.
 
+**Another Z only with this camera's own calibration** (#818). The baseline is warped to the frame's Z
+only when `<config>/vision/<printer>-camera.yaml` exists. With just the model's bundled calibration (a
+factory guess for the mount) a frame more than `z_tol_mm` (2 mm) from the baseline's Z is `blind` with
+that reason, never `part_gone`: on 2026-12-16 the U1 paused a print at Z 1.05 judged against its Z 10
+reference that way.
+
 <a id="job-watch-no-calibration"></a>
 **A printer without a camera calibration (the K1 SE, a `watch.bed.roi` polygon) follows the plate.**
 Nothing says how the bed's move in Z shows in its picture, and the old rule (judge the part only within

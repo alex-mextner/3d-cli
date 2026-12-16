@@ -322,6 +322,26 @@ class Aligned:
     corr: float | None = None
 
 
+def unvalidated_z(
+    device: Device, cam: CameraModel | None, z: float, base_z: float, z_tol: float
+) -> str | None:
+    """Why the baseline cannot be carried to Z `z`, when the only calibration is the model's bundled one (a factory
+    guess for the mount, never checked against this camera) and the Z is beyond `z_tol` of the baseline's. A
+    reference from another Z without validated Z support is UNKNOWN, never `part_gone` (printer-safety rule after
+    the 2026-11-30 charging-shelf cancel; #818: the U1 paused a print at Z 1.05 judged against a Z 10 reference)."""
+    from vision_geometry import device_calibration_path
+
+    if cam is None or abs(z - base_z) <= z_tol:
+        return None
+    own = device_calibration_path(device.name)
+    if own.is_file():
+        return None
+    return (
+        f"the reference was taken at Z {base_z:.1f}, the frame is at Z {z:.1f}, and {device.name} has no camera "
+        f"calibration of its own ({own.name}), only the model's bundled one: the reference cannot be carried to this Z"
+    )
+
+
 def align_baseline(
     base: np.ndarray,
     img: np.ndarray,
@@ -374,6 +394,9 @@ def measure(
     if seen is not None and seen < min_view:
         why = f"the camera sees {seen:.0%} of the plate at Z {z:.1f}, under {min_view:.0%}"
         return blind(why, view=seen), None, None
+    unvalidated = unvalidated_z(device, cam, z, base_z, z_tol)
+    if unvalidated is not None:
+        return blind(unvalidated, view=seen), None, None
     img, base = B.decode_small(jpeg), B.decode_small(base_jpeg)
     if img.shape != base.shape:
         why = f"the frame is {img.shape[1]}x{img.shape[0]}, the baseline {base.shape[1]}x{base.shape[0]}"

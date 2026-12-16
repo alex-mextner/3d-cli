@@ -64,7 +64,8 @@ USAGE = """3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gc
               learnt from layer 3 on, then `part_gone` (little of it left), `part_moved`, `spaghetti` (much new
               material beyond it). A finding needs 2 readings of the last 4 (a toolhead over the part is not
               a finding). With the plate out of view, no baseline or no camera calibration to warp it, the
-              camera says `blind` — never "gone".
+              camera says `blind` — never "gone"; a baseline from more than 2 mm away in Z is warped only with
+              this camera's own calibration (<config>/vision/NAME-camera.yaml), never the model's bundled one.
     signals   the same Moonraker events as the always-on watch (filament runout, heater loss, bed off, exception,
               G-code error, homing lost) and the printer's own defect detection (`noodle` verdicts, p >= 0.8).
     quality   the PRINT-QUALITY monitor (printer_ops/quality.py, lib/print_quality.py): white stringing debris,

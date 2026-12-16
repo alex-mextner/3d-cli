@@ -266,7 +266,15 @@ def test_no_quality_turns_the_tier_and_its_report_off(
 def test_the_report_is_written_even_when_a_lost_part_ends_the_watch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """What the monitor saw until the part came off is part of the evidence."""
+    """What the monitor saw until the part came off is part of the evidence. The part comes off 4 mm above the
+    baseline's Z: only a calibration of this camera carries the baseline there (#818), so the fixture has one."""
+    import shutil
+
+    import vision_geometry as VG
+
+    own = VG.device_calibration_path("u1")
+    own.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(VG._BUILTIN_DIR / "u1-camera.yaml", own)
     steps = [
         *HEALTHY,
         at(180, "u1_f7.jpg", 3),
