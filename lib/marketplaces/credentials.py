@@ -13,11 +13,15 @@
     }
 
 Values never go to argv or output; `auth status` reports only which sources hold a field.
+MakerWorld's `token` may be stored as the bare cookie value or as whatever was copied around it
+(`token=...`, a DevTools cookie row, a `Cookie:`/`Authorization:` header): see check_makerworld_token.
 """
+
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -32,7 +36,12 @@ from marketplaces.base import MarketplaceError
 
 THINGIVERSE_APPS_URL = "https://www.thingiverse.com/apps/create"
 CULTS_KEYS_URL = "https://cults3d.com/en/api/keys"
-KEYCHAIN_CALLER = "3d-cli"  # keychain-cli lets a caller read and write its own `3d-cli/*`
+KEYCHAIN_CALLER = (
+    "3d-cli"  # keychain-cli lets a caller read and write its own `3d-cli/*`
+)
+# A real MakerWorld `token` cookie is about 140 characters of URL-safe base64. A much shorter value
+# is a mistyped, truncated or placeholder paste: caught here, not later as a misleading HTTP 403.
+MAKERWORLD_TOKEN_MIN_LENGTH = 24
 
 
 @dataclass(frozen=True)
@@ -45,17 +54,47 @@ class Field:
 
 
 FIELDS: dict[str, tuple[Field, ...]] = {
-    "thingiverse": (Field("thingiverse", "token", "THINGIVERSE_TOKEN", "3d-cli/thingiverse-token",
-                          "Thingiverse App Token"),),
+    "thingiverse": (
+        Field(
+            "thingiverse",
+            "token",
+            "THINGIVERSE_TOKEN",
+            "3d-cli/thingiverse-token",
+            "Thingiverse App Token",
+        ),
+    ),
     # Writing to Thingiverse needs the user's OAuth access token (authorize + code exchange,
     # see docs/commands/models.md), not the read-only App Token above. Used by `models publish`.
-    "thingiverse-upload": (Field("thingiverse-upload", "token", "THINGIVERSE_UPLOAD_TOKEN",
-                                 "3d-cli/thingiverse-upload-token",
-                                 "Thingiverse OAuth access token (write scope)"),),
-    "cults": (Field("cults", "username", "CULTS_USERNAME", "3d-cli/cults3d-user", "Cults3D username"),
-              Field("cults", "api_key", "CULTS_API_KEY", "3d-cli/cults3d-key", "Cults3D API key")),
-    "makerworld": (Field("makerworld", "token", "MAKERWORLD_TOKEN", "3d-cli/makerworld-token",
-                         "MakerWorld `token` cookie"),),
+    "thingiverse-upload": (
+        Field(
+            "thingiverse-upload",
+            "token",
+            "THINGIVERSE_UPLOAD_TOKEN",
+            "3d-cli/thingiverse-upload-token",
+            "Thingiverse OAuth access token (write scope)",
+        ),
+    ),
+    "cults": (
+        Field(
+            "cults",
+            "username",
+            "CULTS_USERNAME",
+            "3d-cli/cults3d-user",
+            "Cults3D username",
+        ),
+        Field(
+            "cults", "api_key", "CULTS_API_KEY", "3d-cli/cults3d-key", "Cults3D API key"
+        ),
+    ),
+    "makerworld": (
+        Field(
+            "makerworld",
+            "token",
+            "MAKERWORLD_TOKEN",
+            "3d-cli/makerworld-token",
+            "MakerWorld `token` cookie",
+        ),
+    ),
 }
 
 
@@ -86,6 +125,7 @@ class KeychainStore:
             return None
 
     def set(self, ref: str, value: str, label: str) -> None:
+        value = _checked_for_store(ref, value)
         try:
             self._writer.set(ref, value, label=label)
         except self._errors.KeychainError as exc:
@@ -102,9 +142,39 @@ class KeychainStore:
 
 
 def _store_error(action: str, ref: str, exc: Exception) -> MarketplaceError:
-    site = next((f.site for fields in FIELDS.values() for f in fields if f.keychain == ref), "models")
-    return MarketplaceError(site, "auth", f"the keychain refused to {action} {ref}: {exc}",
-                            remediation=["Run `keychain doctor` to check the secret store."])
+    site = next(
+        (f.site for fields in FIELDS.values() for f in fields if f.keychain == ref),
+        "models",
+    )
+    return MarketplaceError(
+        site,
+        "auth",
+        f"the keychain refused to {action} {ref}: {exc}",
+        remediation=["Run `keychain doctor` to check the secret store."],
+    )
+
+
+def _checked_for_store(ref: str, value: str) -> str:
+    """What `auth set` keeps. MakerWorld's token is cut down to the bare cookie value, and a value
+    that cannot work is refused rather than stored: a 3-character value sat in the owner's keychain
+    and every download answered with the 403 of an expired login. A terminal hands a multi-line
+    paste over as its first line (`token`, `token:`), so this is where such a paste is caught."""
+    if ref != FIELDS["makerworld"][0].keychain:
+        return value
+    check = check_makerworld_token(value)
+    if check.problem:
+        raise MarketplaceError(
+            "makerworld",
+            "auth",
+            f"not storing the MakerWorld token: {check.problem}",
+            remediation=[
+                _COPY_TOKEN,
+                "Pipe a long or multi-line paste instead of typing it at the prompt, which keeps "
+                "its first line only: `pbpaste | 3d models auth set makerworld` (macOS), "
+                "`wl-paste | ...` (Wayland) or `xclip -o | ...` (X11).",
+            ],
+        )
+    return check.token
 
 
 def _import_keychainlib() -> tuple[Any, Any] | None:
@@ -112,6 +182,7 @@ def _import_keychainlib() -> tuple[Any, Any] | None:
     the installer's ~/.local/bin/keychain symlink points into (not a site-package)."""
     try:
         from keychainlib import Keychain, errors
+
         return Keychain, errors
     except ImportError:
         pass
@@ -124,6 +195,7 @@ def _import_keychainlib() -> tuple[Any, Any] | None:
     sys.path.append(str(root))
     try:
         from keychainlib import Keychain, errors
+
         return Keychain, errors
     except ImportError:
         return None
@@ -169,9 +241,15 @@ def _auth_json(site: str) -> dict[str, Any]:
     try:
         return read_auth_section(site)
     except ThreeDError as exc:
-        raise MarketplaceError(site, "auth", f"cannot read {auth_path()}: {exc.message}",
-                               remediation=[f"Fix or remove {auth_path()}, or store the credentials "
-                                            f"with `3d models auth set {site}`."]) from exc
+        raise MarketplaceError(
+            site,
+            "auth",
+            f"cannot read {auth_path()}: {exc.message}",
+            remediation=[
+                f"Fix or remove {auth_path()}, or store the credentials "
+                f"with `3d models auth set {site}`."
+            ],
+        ) from exc
 
 
 def _value(field: Field) -> str:
@@ -204,32 +282,42 @@ def sources(field: Field) -> list[str]:
 
 def require_store() -> SecretStore:
     if keychain_disabled():
-        raise UsageError("the keychain is switched off (THREED_KEYCHAIN=off)", command="models",
-                         remediation=["Unset THREED_KEYCHAIN to use the OS keychain."])
+        raise UsageError(
+            "the keychain is switched off (THREED_KEYCHAIN=off)",
+            command="models",
+            remediation=["Unset THREED_KEYCHAIN to use the OS keychain."],
+        )
     store = secret_store()
     if store is None:
         raise MissingDependency(
             "keychain-cli (keychainlib)",
             install="curl -fsSL https://git.hyperide.ai/ultrabricks/keychain-cli/raw/branch/main/install.sh | bash",
             degrades="credentials come only from environment variables and auth.json",
-            command="models")
+            command="models",
+        )
     return store
 
 
 def _where(site: str) -> str:
     fields = FIELDS[site]
     example = json.dumps({site: {f.key: "..." for f in fields}})
-    return (f"Store it with `3d models auth set {site}` (OS keychain), export "
-            f"{' and '.join(f.env for f in fields)}, or put it in {auth_path()} as {example}.")
+    return (
+        f"Store it with `3d models auth set {site}` (OS keychain), export "
+        f"{' and '.join(f.env for f in fields)}, or put it in {auth_path()} as {example}."
+    )
 
 
 def thingiverse_token() -> str:
     token = _value(FIELDS["thingiverse"][0])
     if not token:
         raise MarketplaceError(
-            "thingiverse", "auth", "the Thingiverse API needs an App Token (none configured)",
-            remediation=[f"Create a free app at {THINGIVERSE_APPS_URL} and copy its App Token.",
-                         _where("thingiverse")],
+            "thingiverse",
+            "auth",
+            "the Thingiverse API needs an App Token (none configured)",
+            remediation=[
+                f"Create a free app at {THINGIVERSE_APPS_URL} and copy its App Token.",
+                _where("thingiverse"),
+            ],
         )
     return token
 
@@ -238,7 +326,9 @@ def thingiverse_upload_token() -> str:
     token = _value(FIELDS["thingiverse-upload"][0])
     if not token:
         raise MarketplaceError(
-            "thingiverse", "auth", "publishing to Thingiverse needs an OAuth access token with write "
+            "thingiverse",
+            "auth",
+            "publishing to Thingiverse needs an OAuth access token with write "
             "scope (none configured)",
             remediation=[
                 f"Create an app at {THINGIVERSE_APPS_URL}, open "
@@ -255,24 +345,113 @@ def cults_basic_auth() -> tuple[str, str]:
     username, api_key = (_value(f) for f in FIELDS["cults"])
     if not (username and api_key):
         raise MarketplaceError(
-            "cults", "auth", "the Cults3D GraphQL API needs a username and API key "
+            "cults",
+            "auth",
+            "the Cults3D GraphQL API needs a username and API key "
             "(none configured); the website itself is behind a Cloudflare challenge",
-            remediation=[f"Log in to Cults3D and create an API key at {CULTS_KEYS_URL}.",
-                         _where("cults")],
+            remediation=[
+                f"Log in to Cults3D and create an API key at {CULTS_KEYS_URL}.",
+                _where("cults"),
+            ],
         )
     return username, api_key
 
 
-def makerworld_token() -> str:
-    token = _value(FIELDS["makerworld"][0])
+_TOKEN_CHARS = r"[A-Za-z0-9._~+/=\-]"
+# The cookie named exactly `token` (not `mall_token`, `csrf-token`, `refreshToken`) written as
+# `token=V`, `token: V`, `"token": "V"` or a DevTools row `token<TAB>V...`, alone or inside a
+# pasted Cookie header.
+_COOKIE_TOKEN = re.compile(
+    rf"(?<![A-Za-z0-9_.\-])token[\"']?[ \t]*[=:\t][ \t]*[\"']?({_TOKEN_CHARS}+)",
+    re.IGNORECASE,
+)
+_COOKIE_HEADER = re.compile(r"\bcookie[ \t]*:", re.IGNORECASE)
+_BEARER = re.compile(rf"\bbearer[ \t]+({_TOKEN_CHARS}+)", re.IGNORECASE)
+_BARE = re.compile(rf"{_TOKEN_CHARS}+")
+_COOKIE_NAME = re.compile(r"(?:^|[;\s])([A-Za-z0-9_.\-]+)=")
+_COPY_TOKEN = (
+    "Log in at https://makerworld.com in a browser, then copy the whole value of the `token` "
+    "cookie (DevTools -> Application -> Cookies -> https://makerworld.com -> `token`)."
+)
+
+
+@dataclass(frozen=True)
+class TokenCheck:
+    """What a stored or pasted MakerWorld credential is. `token` is the bare value to send (empty when
+    none was found), `form` names how it was written (never the value) and `problem` is a secret-free
+    reason it cannot work (empty when it can)."""
+
+    token: str
+    form: str
+    problem: str = ""
+
+
+def _extract_token(text: str) -> tuple[str, str]:
+    """(form, token) of the `token` cookie in `text`; token is "" when there is none."""
+    cookie = _COOKIE_TOKEN.search(text)
+    if cookie:
+        header = _COOKIE_HEADER.search(text) or ";" in text
+        return ("Cookie header" if header else "labelled token"), cookie.group(1)
+    bearer = _BEARER.search(text)
+    if bearer:
+        return "Authorization header", bearer.group(1)
+    bare = text.strip("\"'")
+    if _BARE.fullmatch(bare):
+        return "bare token", bare
+    return "unrecognised text", ""
+
+
+def check_makerworld_token(raw: str) -> TokenCheck:
+    """Reduce what was stored or pasted to the bare `token` cookie value and judge it offline.
+
+    Accepted: the bare value (quotes allowed), `token=V`, `token: V`, a DevTools cookie row, a whole
+    `Cookie:` header or cURL dump (the `token` cookie is picked out of it) and `Authorization:
+    Bearer V`. The verdict never contains the value: only its length, form and cookie names."""
+    text = raw.strip()
+    if not text:
+        return TokenCheck("", "empty", "the MakerWorld token is empty")
+    form, token = _extract_token(text)
     if not token:
+        names = list(dict.fromkeys(_COOKIE_NAME.findall(text)))[:8]
+        seen = f" (cookies in it: {', '.join(names)})" if names else ""
+        return TokenCheck(
+            "",
+            form,
+            f"no `token` cookie found in the {len(text)}-character value{seen}",
+        )
+    if len(token) < MAKERWORLD_TOKEN_MIN_LENGTH:
+        return TokenCheck(
+            token,
+            form,
+            f"the token has only {len(token)} characters; a real `token` cookie "
+            "has about 140, so this one is truncated, mistyped or a placeholder",
+        )
+    return TokenCheck(token, form)
+
+
+def makerworld_token() -> str:
+    raw = _value(FIELDS["makerworld"][0])
+    if not raw:
         raise MarketplaceError(
-            "makerworld", "auth", "MakerWorld only serves files to a logged-in account "
-            "(no token configured)",
+            "makerworld",
+            "auth",
+            "MakerWorld only serves files to a logged-in account (no token configured)",
             remediation=[
                 "Log in at https://makerworld.com in a browser, copy the value of the `token` "
                 "cookie (DevTools -> Application -> Cookies).",
                 _where("makerworld"),
             ],
         )
-    return token
+    check = check_makerworld_token(raw)
+    if check.problem:
+        raise MarketplaceError(
+            "makerworld",
+            "auth",
+            f"the stored MakerWorld token cannot work: {check.problem}",
+            remediation=[
+                _COPY_TOKEN,
+                _where("makerworld"),
+                "Which source it came from (names only): `3d models auth status`.",
+            ],
+        )
+    return check.token

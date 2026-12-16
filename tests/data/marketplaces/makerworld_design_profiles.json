@@ -1,0 +1,38 @@
+{
+  "id": 2720125,
+  "title": "Katzen Schluesselbrett mit Pfoten und 5 Haken ",
+  "slug": "cat-key-rack-with-paws-and-5-hooks",
+  "coverUrl": "https://makerworld.bblmw.com/makerworld/model/US19f15ea3bb7674/design/69478834b194a65e.png",
+  "summary": "<p>*Das Schl\u00fcsselbrett ist als Klebebrett entworfen.</p><p>\ud83d\udc3e Vier verschlafene Katzen schauen ueber einem detailreichen Ast hervor.<br>\ud83d\udd11 5 Haken bieten Platz fuer Schluessel und kleine Alltagshelfer.</p>",
+  "likeCount": 1074,
+  "downloadCount": 1093,
+  "printCount": 557,
+  "license": "Standard Digital File License",
+  "tags": ["schluesselbrett", "key holder", "key rack", "katze", "pfotenhaken"],
+  "designCreator": {"uid": 3217059403, "name": "3D Home Decoration", "handle": "3D_Decoration"},
+  "paidSetting": {"isPaid": false, "crowdfunding": 0},
+  "isPointRedeemable": false,
+  "isExclusive": true,
+  "createTime": "2026-04-26T12:51:29Z",
+  "defaultInstanceId": 3013170,
+  "designExtension": {
+    "model_files": [],
+    "design_pictures": [
+      {"name": "IMG_20260426_143543276_AE.jpg", "url": "https://makerworld.bblmw.com/makerworld/model/US19f15ea3bb7674/design/4ede023dfbfa69ea.jpg"}
+    ]
+  },
+  "instances": [
+    {
+      "id": 3013170,
+      "profileId": 732571379,
+      "title": "0.2mm layer, 2 walls, 15% infill",
+      "weight": 113,
+      "prediction": 14084,
+      "downloadCount": 1639,
+      "printCount": 557,
+      "isDefault": false,
+      "needAms": false,
+      "status": 1
+    }
+  ]
+}

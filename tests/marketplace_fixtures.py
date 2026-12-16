@@ -7,6 +7,7 @@ stand-in for a curl-impersonate binary (`curl_chrome146`) that speaks the subset
 CLI the MakerWorld lane uses (-o, -H @file, -w '%{http_code} %{url_effective}').
 No test touches a real site.
 """
+
 from __future__ import annotations
 
 import base64
@@ -20,13 +21,16 @@ from typing import Any
 DATA = Path(__file__).resolve().parent / "data" / "marketplaces"
 THINGIVERSE_TOKEN = "tv-test-token"
 CULTS_USER, CULTS_KEY = "tester", "cults-test-key"
-MAKERWORLD_TOKEN = "mw-test-token"
+# The length class of a real MakerWorld `token` cookie (about 140 URL-safe characters): a shorter
+# value is refused before any request (credentials.MAKERWORLD_TOKEN_MIN_LENGTH).
+MAKERWORLD_TOKEN = "mw-test-" + "0123456789abcdef" * 8
 FILES = {
     "spoon_handle.stl": b"solid spoon_handle\nendsolid spoon_handle\n",
     "spoon_pull.stl": b"solid tv1\nendsolid tv1\n",
     "spoon_pull_v2.stl": b"solid tv2\nendsolid tv2\n",
     "spoon-pull.stl": b"solid cults\nendsolid cults\n",
     "makerworld-1871683.zip": b"PK\x05\x06" + b"\x00" * 18,
+    "KT01SA.3mf": b"PK\x03\x04" + b"\x00" * 18,
 }
 
 
@@ -81,9 +85,17 @@ class MarketplaceServer:
 
     # -- responses ---------------------------------------------------------------------
     @staticmethod
-    def send(handler: BaseHTTPRequestHandler, status: int, payload: Any,
-             content_type: str = "application/json") -> None:
-        body = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
+    def send(
+        handler: BaseHTTPRequestHandler,
+        status: int,
+        payload: Any,
+        content_type: str = "application/json",
+    ) -> None:
+        body = (
+            payload
+            if isinstance(payload, bytes)
+            else json.dumps(payload).encode("utf-8")
+        )
         handler.send_response(status)
         handler.send_header("Content-Type", content_type)
         handler.send_header("Content-Length", str(len(body)))
@@ -111,8 +123,11 @@ class MarketplaceServer:
         elif path.startswith("/redirect/"):
             # A CDN hand-off to another host name (localhost instead of 127.0.0.1).
             h.send_response(302)
-            h.send_header("Location", f"http://localhost:{self.httpd.server_address[1]}"
-                                      f"/files/{path.removeprefix('/redirect/')}")
+            h.send_header(
+                "Location",
+                f"http://localhost:{self.httpd.server_address[1]}"
+                f"/files/{path.removeprefix('/redirect/')}",
+            )
             h.send_header("Content-Length", "0")
             h.end_headers()
         elif path.startswith("/status/"):
@@ -132,7 +147,9 @@ class MarketplaceServer:
                 self.send(h, 200, load("printables_search"))
             elif "getDownloadLink" in query:
                 link = load("printables_download_link")
-                link["data"]["getDownloadLink"]["output"]["link"] = self.file_url("spoon_handle.stl")
+                link["data"]["getDownloadLink"]["output"]["link"] = self.file_url(
+                    "spoon_handle.stl"
+                )
                 self.send(h, 200, link)
             elif variables.get("id") == "311253":
                 self.send(h, 200, load("printables_model"))
@@ -149,15 +166,23 @@ class MarketplaceServer:
             else:
                 creation = load("cults_creation")
                 creation["data"]["creation"]["blueprints"][0]["fileUrl"] = (
-                    self.file_url("spoon-pull.stl") + "?sig=x")
+                    self.file_url("spoon-pull.stl") + "?sig=x"
+                )
                 self.send(h, 200, creation)
         else:
             self.send(h, 404, {"error": "unknown route"})
 
     def thingiverse(self, h: BaseHTTPRequestHandler, path: str) -> None:
         if h.headers.get("Authorization") != f"Bearer {THINGIVERSE_TOKEN}":
-            self.send(h, 401, {"error": "Unauthorized access. No authentication was provided.",
-                               "code": 401, "type": "NO_TOKEN_PROVIDED"})
+            self.send(
+                h,
+                401,
+                {
+                    "error": "Unauthorized access. No authentication was provided.",
+                    "code": 401,
+                    "type": "NO_TOKEN_PROVIDED",
+                },
+            )
         elif path.startswith("/search/"):
             self.send(h, 200, load("thingiverse_search"))
         elif path == "/things/5594736":
@@ -179,10 +204,32 @@ class MarketplaceServer:
             self.send(h, 200, load("makerworld_design"))
         elif path == "/api/v1/design-service/design/1871683/model":
             if h.headers.get("Authorization") != f"Bearer {MAKERWORLD_TOKEN}":
-                self.send(h, 403, {"code": 1, "error": "Please log in to download models."})
+                self.send(
+                    h, 403, {"code": 1, "error": "Please log in to download models."}
+                )
             else:
-                self.send(h, 200, {"name": "makerworld-1871683.zip",
-                                   "url": self.file_url("makerworld-1871683.zip")})
+                self.send(
+                    h,
+                    200,
+                    {
+                        "name": "makerworld-1871683.zip",
+                        "url": self.file_url("makerworld-1871683.zip"),
+                    },
+                )
+        elif path == "/api/v1/design-service/design/2720125":
+            self.send(h, 200, load("makerworld_design_profiles"))
+        elif path == "/api/v1/design-service/instance/3013170/f3mf":
+            cookie = (h.headers.get("Cookie") or "").split("; ")
+            if (
+                f"token={MAKERWORLD_TOKEN}" not in cookie
+            ):  # what the website itself sends
+                self.send(
+                    h, 403, {"code": 1, "error": "Please log in to download models."}
+                )
+            else:
+                answer = load("makerworld_f3mf")
+                answer["url"] = self.file_url(answer["name"])
+                self.send(h, 200, answer)
         else:
             self.send(h, 404, {"error": "unknown route"})
 
@@ -228,6 +275,8 @@ def write_fake_curl(directory: Path) -> tuple[Path, Path]:
     directory.mkdir(parents=True, exist_ok=True)
     log = directory / "curl.log"
     binary = directory / "curl_chrome146"
-    binary.write_text(FAKE_CURL.format(python=sys.executable, log=str(log)), encoding="utf-8")
+    binary.write_text(
+        FAKE_CURL.format(python=sys.executable, log=str(log)), encoding="utf-8"
+    )
     binary.chmod(0o755)
     return binary, log

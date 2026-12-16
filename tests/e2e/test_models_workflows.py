@@ -360,6 +360,26 @@ def test_makerworld_download_without_login_says_how_to_log_in(tmp_path: Path) ->
     assert "MakerWorld only serves files to a logged-in account" in result.stderr
 
 
+def test_makerworld_download_with_a_value_that_is_not_a_token_names_the_problem(
+    tmp_path: Path,
+) -> None:
+    """The owner's keychain held 3 characters, so every download got MakerWorld's 403 and read
+    like an expired login. The value itself is now named as the problem, before any request
+    for the files, and is never echoed."""
+    with MarketplaceServer() as server:
+        result = run_cli(
+            tmp_path,
+            "models",
+            "download",
+            "https://makerworld.com/en/models/1871683",
+            env_extra=_env(server, tmp_path, MAKERWORLD_TOKEN="q9z"),
+        )
+        asked_for_files = [p for _, p, _ in server.requests if p.endswith("/model")]
+    assert result.returncode == 2
+    assert "only 3 characters" in result.stderr and "q9z" not in result.stderr
+    assert asked_for_files == []
+
+
 def test_bad_invocations_are_structured(tmp_path: Path) -> None:
     """Typos get structured errors: an unknown site lists the accepted ones, a foreign URL
     lists the accepted URL forms, and a bare `3d models` prints the usage."""
@@ -374,7 +394,9 @@ def test_bad_invocations_are_structured(tmp_path: Path) -> None:
     assert "an integer 1..100" in limit.stderr
     bare = run_cli(tmp_path, "models")
     assert bare.returncode == 1
-    assert bare.stdout.startswith("3d models <search|searches|rerank|followups|browse|act|show|download|analyze|publish|offer|auth>")
+    assert bare.stdout.startswith(
+        "3d models <search|searches|rerank|followups|browse|act|show|download|analyze|publish|offer|auth>"
+    )
 
 
 def test_auth_status_names_sources_but_never_values(tmp_path: Path) -> None:
@@ -416,18 +438,32 @@ def test_help_and_docs_list_the_same_flags_and_examples(tmp_path: Path) -> None:
         "--site",
         "--limit",
         "--dir",
-        "--json", "--platform", "--dry-run", "--yes",
-        "--kind", "--of", "--design", "--make", "--note", "--printer", "--publish", "--reason", "--trigger",
-        "--allow-nonprintable", "--drop-nonprintable",
+        "--json",
+        "--platform",
+        "--dry-run",
+        "--yes",
+        "--kind",
+        "--of",
+        "--design",
+        "--make",
+        "--note",
+        "--printer",
+        "--publish",
+        "--reason",
+        "--trigger",
+        "--allow-nonprintable",
+        "--drop-nonprintable",
         "--images",
         "--columns",
         "--deep",
-        "--deep-max-mb", "--deep-top",
+        "--deep-max-mb",
+        "--deep-top",
         "--cad",
         "--for-vitamin",
         "--no-details",
         "--no-save",
-        "--db", "--idempotency-key",
+        "--db",
+        "--idempotency-key",
         "--file",
         "--role",
         "--vitamin",
@@ -474,3 +510,26 @@ def test_help_and_docs_list_the_same_flags_and_examples(tmp_path: Path) -> None:
         assert example in doc, (
             f"example missing from docs/commands/models.md: {example}"
         )
+
+
+def test_makerworld_profile_download_from_a_page_url(tmp_path: Path) -> None:
+    """The address bar's URL of a design that only has print profiles, `#profileId-N` and all:
+    `3d models download` saves that profile's .3mf with the profile in model.json."""
+    url = "https://makerworld.com/ru/models/2720125-cat-key-rack-with-paws-and-5-hooks#profileId-3013170"
+    dest = tmp_path / "rack"
+    with MarketplaceServer() as server:
+        result = run_cli(
+            tmp_path,
+            "models",
+            "download",
+            url,
+            "--dir",
+            str(dest),
+            "--json",
+            env_extra=_env(server, tmp_path, **CREDENTIALS),
+        )
+    assert result.returncode == 0, result.stderr
+    assert (dest / "KT01SA.3mf").read_bytes() == FILES["KT01SA.3mf"]
+    meta = json.loads((dest / "model.json").read_text(encoding="utf-8"))
+    assert meta["profile"]["id"] == "3013170" and meta["files"][0]["kind"] == "3mf"
+    assert json.loads(result.stdout)["files"][0]["name"] == "KT01SA.3mf"

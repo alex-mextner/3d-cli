@@ -1,4 +1,5 @@
 """Shared model shape, site names and errors for the marketplace clients."""
+
 from __future__ import annotations
 
 import re
@@ -21,6 +22,20 @@ class ModelFile:
     size: int | None = None
     ref: str = ""
     kind: str = ""
+
+
+@dataclass(frozen=True)
+class Profile:
+    """One print profile of a design: a ready-sliced `.3mf` project of it. MakerWorld calls it an
+    "instance"; its `id` is the number after `#profileId-` in the site's own URLs. `print_s` is the
+    site's predicted print time in seconds, `weight_g` the filament it predicts."""
+
+    id: str
+    title: str = ""
+    weight_g: int | None = None
+    print_s: int | None = None
+    downloads: int | None = None
+    default: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,11 +67,18 @@ class Model:
     views: int | None = None
     category: str = ""
     files_known: bool = False
+    # Print profiles (MakerWorld): a design published only as profiles has no raw `files`, yet its
+    # `.3mf` can be downloaded. Absent from `to_json()` when the site lists none.
+    profiles: tuple[Profile, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
         data["tags"] = list(self.tags)
         data["images"] = list(self.images)
+        if self.profiles:
+            data["profiles"] = [asdict(p) for p in self.profiles]
+        else:
+            del data["profiles"]
         return data
 
 
@@ -79,7 +101,9 @@ class MarketplaceError(ThreeDError):
         *,
         remediation: Sequence[str] | None = None,
     ) -> None:
-        super().__init__(f"{site}: {message}", command="models", remediation=remediation)
+        super().__init__(
+            f"{site}: {message}", command="models", remediation=remediation
+        )
         self.site = site
         self.kind = kind
         self.exit_code = 2 if kind == "auth" else 1
@@ -90,8 +114,12 @@ class MarketplaceError(ThreeDError):
         return self.message.removeprefix(f"{self.site}: ")
 
     def to_json(self) -> dict[str, Any]:
-        return {"site": self.site, "kind": self.kind, "message": self.reason,
-                "remediation": list(self.remediation)}
+        return {
+            "site": self.site,
+            "kind": self.kind,
+            "message": self.reason,
+            "remediation": list(self.remediation),
+        }
 
 
 def as_int(value: object) -> int | None:
@@ -113,7 +141,11 @@ def as_str(value: object) -> str:
     if value.isascii():
         return value.strip()
     # UTF-16 round trip: each lone surrogate decodes back as exactly one U+FFFD.
-    return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").strip()
+    return (
+        value.encode("utf-16-le", "surrogatepass")
+        .decode("utf-16-le", "replace")
+        .strip()
+    )
 
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.I)
@@ -125,7 +157,9 @@ def safe_name(name: str, fallback: str = "file") -> str:
     """A file/dir name from site data that is valid on Linux, macOS and Windows: no path
     separators or characters Windows rejects, no leading dots, no trailing dots/spaces, and
     no reserved device names (CON, NUL, COM1, ...)."""
-    cleaned = _clip(re.sub(r'[\x00-\x1f/\\:*?"<>|]+', "_", name).strip().lstrip(".")).rstrip(". ")
+    cleaned = _clip(
+        re.sub(r'[\x00-\x1f/\\:*?"<>|]+', "_", name).strip().lstrip(".")
+    ).rstrip(". ")
     if _WINDOWS_RESERVED.match(cleaned):
         cleaned = f"_{cleaned}"
     return cleaned or fallback
@@ -145,12 +179,18 @@ def _clip(name: str) -> str:
 
 def require_dict(site: str, value: object, what: str) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise MarketplaceError(site, "parse", f"unexpected response: {what} is not an object")
+        raise MarketplaceError(
+            site, "parse", f"unexpected response: {what} is not an object"
+        )
     return value
 
 
 def dict_list(value: object) -> list[dict[str, Any]]:
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+    return (
+        [item for item in value if isinstance(item, dict)]
+        if isinstance(value, list)
+        else []
+    )
 
 
 def child(parent: dict[str, Any], key: str) -> dict[str, Any]:
@@ -160,10 +200,16 @@ def child(parent: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def str_list(value: object) -> tuple[str, ...]:
-    return tuple(v.strip() for v in value if isinstance(v, str)) if isinstance(value, list) else ()
+    return (
+        tuple(v.strip() for v in value if isinstance(v, str))
+        if isinstance(value, list)
+        else ()
+    )
 
 
-def collect_pages(fetch: Callable[[int, int], list[Model]], limit: int, page_size: int) -> list[Model]:
+def collect_pages(
+    fetch: Callable[[int, int], list[Model]], limit: int, page_size: int
+) -> list[Model]:
     """Up to `limit` models from an offset-paged search: `fetch(offset, size)` is called once per
     page of at most `page_size` until `limit` is reached or the site answers a short or empty
     page. Repeats across pages (a site re-ranking between requests) are dropped."""
