@@ -214,6 +214,48 @@ def test_without_a_slope_limit_the_cap_boundary_is_a_cliff(
     assert limited.stats["max_step_ratio"] <= 0.21
 
 
+# ------------------------------------------------------------------------------------------ bottom floor
+def test_floor_keeps_the_layers_over_the_first_one_from_going_thin(
+    sphere: trimesh.Trimesh,
+) -> None:
+    """The sphere's south pole asks for 0.08 mm right above the fixed 0.2 mm first layer (the control); the floor holds
+    them at 0.12 mm up to `floor_z`, and the plan is still slope limited and keeps its thin layers further up."""
+    plain = plan_layers(sphere)
+    floored = plan_layers(sphere, floor=0.12, floor_z=0.7)
+    assert plain.heights[1] < 0.1
+    zone = [
+        h
+        for h, top in zip(floored.heights[1:], floored.z_tops[1:], strict=True)
+        if top <= 0.7
+    ]
+    assert len(zone) >= 3 and min(zone) >= 0.12 - 2e-3
+    assert floored.stats["max_step_ratio"] <= 0.21
+    assert min(floored.heights[1:]) == pytest.approx(HMIN, abs=1e-6)  # the north pole
+    assert floored.verdict == "PASS", floored.reasons
+
+
+def test_floor_leaves_the_plan_alone_above_its_zone(sphere: trimesh.Trimesh) -> None:
+    """The floor falls from 0.12 to hmin at the slope: 0.2 mm above `floor_z`, it no longer changes the profile."""
+    plain = plan_layers(sphere)
+    floored = plan_layers(sphere, floor=0.12, floor_z=0.5)
+    zs = np.linspace(0.9, 5.0, 40)
+    pf, pp = np.array(floored.profile), np.array(plain.profile)
+    assert np.allclose(
+        np.interp(zs, pf[:, 0], pf[:, 1]), np.interp(zs, pp[:, 0], pp[:, 1]), atol=2e-3
+    )
+    assert (
+        np.interp(0.3, pf[:, 0], pf[:, 1]) >= 0.12 - 2e-3
+    )  # inside the zone it is held up
+
+
+@pytest.mark.parametrize(("floor", "floor_z"), [(0.05, 0.7), (0.4, 0.7), (0.12, 0.0)])
+def test_floor_outside_the_band_is_an_invalid_argument(
+    sphere: trimesh.Trimesh, floor: float, floor_z: float
+) -> None:
+    with pytest.raises(InvalidArgument):
+        plan_layers(sphere, floor=floor, floor_z=floor_z)
+
+
 # ------------------------------------------------------------------------------------------ top and text
 def test_stack_lands_on_the_model_top(
     sphere: trimesh.Trimesh, cylinder: trimesh.Trimesh

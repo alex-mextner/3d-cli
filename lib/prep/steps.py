@@ -343,6 +343,8 @@ def _layers(pipe: Pipeline) -> StepOutput:
         hmax=cfg.hmax,
         mix_zranges=zr,
         mix_cap=cfg.mix_cap,
+        floor=cfg.floor,
+        floor_z=cfg.floor_z,
     )
     data = result_dict(plan)
     verdicts: list[Verdict] = [plan.verdict]

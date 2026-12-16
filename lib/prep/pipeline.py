@@ -121,6 +121,9 @@ class PrepConfig:
     hmin: float = 0.08
     hmax: float = 0.32
     mix_cap: float = 0.12
+    #: thinnest layer above the first one in the bottom zone, `floor_z` mm over the plate (None: no floor)
+    floor: float | None = None
+    floor_z: float = 0.7
     brim_mm: float = 0.0
     #: `none` | `auto` (K1 SE only: easy tear-off supports)
     supports: str = "none"
@@ -445,7 +448,13 @@ class Pipeline:
                 "pitch": max(c.pitch, 0.5),
             },
             "colors": {"spec": spec_digest, "mix_cap": c.mix_cap},
-            "layers": {"hmin": c.hmin, "hmax": c.hmax, "mix_cap": c.mix_cap},
+            "layers": {
+                "hmin": c.hmin,
+                "hmax": c.hmax,
+                "mix_cap": c.mix_cap,
+                "floor": c.floor,
+                "floor_z": c.floor_z,
+            },
             "project": {
                 "printer": c.printer,
                 "preset": c.process_name,

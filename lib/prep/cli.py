@@ -40,6 +40,8 @@ _PROCESS_KEYS = {
     "infill",
     "layer_min",
     "layer_max",
+    "layer_floor",
+    "layer_floor_z",
     "brim",
     "mix_cap",
     "supports",
@@ -68,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--infill", type=int, default=None)
     p.add_argument("--layer-min", type=float, default=None)
     p.add_argument("--layer-max", type=float, default=None)
+    p.add_argument("--layer-floor", type=float, default=None)
+    p.add_argument("--layer-floor-z", type=float, default=None)
     p.add_argument("--brim", type=float, default=None)
     p.add_argument("--supports", default=None)
     p.add_argument("--set", action="append", default=[], dest="set_process")
@@ -189,6 +193,7 @@ def make_config(ns: argparse.Namespace) -> PrepConfig:
     if ns.max_volumetric is not None:
         set_filament["filament_max_volumetric_speed"] = f"{ns.max_volumetric:g}"
     overlay = pick(ns.overlay, process.get("overlay"), None)
+    floor = pick(ns.layer_floor, process.get("layer_floor"), None)
     cfg = PrepConfig(
         model=model,
         out=out,
@@ -211,6 +216,8 @@ def make_config(ns: argparse.Namespace) -> PrepConfig:
         hmin=float(pick(ns.layer_min, process.get("layer_min"), 0.08)),
         hmax=float(pick(ns.layer_max, process.get("layer_max"), 0.32)),
         mix_cap=float(pick(None, process.get("mix_cap"), 0.12)),
+        floor=None if floor is None else float(floor),
+        floor_z=float(pick(ns.layer_floor_z, process.get("layer_floor_z"), 0.7)),
         brim_mm=float(pick(ns.brim, process.get("brim"), 0.0)),
         supports=str(pick(ns.supports, process.get("supports"), "none")),
         set_process=set_process,

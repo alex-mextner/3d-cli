@@ -61,7 +61,7 @@ everything; `--only a,b` runs just those steps and what they need; `--skip a,b` 
 - `--spec FILE.yaml` — settings file: `printer`, `orient`, `angle`, `pitch`, `adapt` (bool, or `{zones: [...]}`),
   `overhang: {bridge_max_mm}`, `fit` (items file), `holder` (the `fit.HolderSpec` fields), `loads` (extra
   stability loads), `stability` (analysis options), `colors`, `process: {preset, filament_preset, walls,
-  infill, layer_min, layer_max, brim, mix_cap}`, `gcode` (gate thresholds; `null` switches a gate off). Relative
+  infill, layer_min, layer_max, layer_floor, layer_floor_z, brim, mix_cap}`, `gcode` (gate thresholds; `null` switches a gate off). Relative
   paths resolve against the spec file. A flag always wins over the spec. An option name that `stability` or
   `gcode` does not know fails that step and lists the accepted names. A colour spec only needs the filaments it
   uses: the printer's other slots get stub spools. See `examples/prep/chekhov/prep.yaml`.
@@ -92,6 +92,10 @@ everything; `--only a,b` runs just those steps and what they need; `--skip a,b` 
 - `--overlay FILE.json` — k1se: `{"process": {...}, "filament": {...}, "machine": {...}}` over the preset.
   `--set`/`--fset` win over the file.
 - `--layer-min 0.08 --layer-max 0.32` — adaptive layer band in mm.
+- `--layer-floor 0.12 [--layer-floor-z 0.7]` — the first layer is fixed, and the adaptive plan does not reach it, so a
+  rounded bottom edge can put a 0.09 mm layer 2 on a 0.2 mm first layer. The floor keeps every layer above the first
+  one at 0.12 mm or thicker up to 0.7 mm over the plate, then lets it fall to `--layer-min` at 0.2 mm per mm of z (the
+  plan's own slope limit). Default: no floor.
 - `--brim MM` — brim width.
 - `--only a,b`, `--skip a,b`, `--from STEP`, `--force` — cache and step selection.
 - `--no-slice` — stop before slicing (no Orca needed).

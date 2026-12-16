@@ -380,6 +380,47 @@ def _land_on_top(
     return best[1], best[2], best[3]
 
 
+def _check_floor(floor: float | None, floor_z: float, hmin: float, hmax: float) -> None:
+    if floor is not None and not hmin <= floor <= hmax:
+        raise InvalidArgument(
+            "layer floor",
+            f"{floor:g}",
+            [f"hmin <= floor <= hmax ({hmin:g} .. {hmax:g} mm)"],
+            command=CMD_NAME,
+        )
+    if floor_z <= 0:
+        raise InvalidArgument(
+            "layer floor height",
+            f"{floor_z:g}",
+            ["a positive z in mm over the plate"],
+            command=CMD_NAME,
+        )
+
+
+def _apply_floor(
+    h: Floats,
+    z: Floats,
+    floor: float | None,
+    floor_z: float,
+    slope: float,
+    hmin: float,
+    hmax: float,
+) -> Floats:
+    """`h` held up to `floor` mm up to `floor_z` over the plate, then to a floor falling to `hmin` at `slope` mm per mm
+    of z: Lipschitz like `h`, so the maximum of both is Lipschitz too. No floor: `h` itself."""
+    if floor is None:
+        return h
+    h_floor = np.maximum(floor - slope * np.maximum(z - floor_z, 0.0), hmin)
+    return np.asarray(np.minimum(np.maximum(h, h_floor), hmax), dtype=np.float64)
+
+
+def _verdict_of(reasons: Sequence[str]) -> Verdict:
+    if not reasons:
+        return "PASS"
+    mixed = any(r.startswith("layer over a mix range") for r in reasons)
+    return "FAIL" if mixed else "WARN"
+
+
 def plan_layers(
     mesh: trimesh.Trimesh,
     *,
@@ -394,6 +435,8 @@ def plan_layers(
     mix_cap: float = 0.12,
     mix_margin: float = 0.5,
     object_id: int = 1,
+    floor: float | None = None,
+    floor_z: float = 0.7,
 ) -> LayerPlan:
     """Adaptive layer-height profile of `mesh` (print frame).
 
@@ -404,8 +447,14 @@ def plan_layers(
     are widened by `mix_margin` so the layer straddling a boundary is capped too. A mix range that starts on the
     bed lowers the first layer to `mix_cap` (`first_height`, to be written as `initial_layer_print_height`).
 
+    `floor` / `floor_z`: the layers above the fixed first layer are never thinner than `floor` up to `floor_z` mm over the
+    plate, then the floor falls to `hmin` at `slope` mm per mm of z. The Lipschitz limit above does not reach the fixed
+    first layer, so a rounded bottom edge can put a 0.09 mm layer 2 on a 0.2 mm first layer that is only as flat as the
+    bed mesh: the nozzle then rides closer to that layer than its thickness varies. None: no floor.
+
     FAIL: a layer over a mix range exceeds the cap. WARN: the stack misses the top by more than half of `hmin`."""
     _check_params(hmin, hmax, first, slope, mix_cap, hmin_fraction)
+    _check_floor(floor, floor_z, hmin, hmax)
     if len(mesh.faces) == 0:
         raise InvalidArgument(
             "model",
@@ -428,6 +477,7 @@ def plan_layers(
         in_zone = (sev.z >= lo - mix_margin) & (sev.z <= hi + mix_margin)
         h_req = np.where(in_zone, np.minimum(h_req, mix_cap), h_req)
     h_s = np.clip(_lipschitz(h_req, slope, SLAB_MM), hmin, hmax)
+    h_s = _apply_floor(h_s, sev.z, floor, floor_z, slope, hmin, hmax)
     height = round(sev.height, 4)
     centres = sev.z[sev.z < height - 1e-6]
     zs = np.round(np.concatenate([[0.0], centres, [height]]), 4)
@@ -459,14 +509,7 @@ def plan_layers(
         stats,
     )
     reasons = plan_problems(plan)
-    verdict: Verdict = "PASS"
-    if reasons:
-        verdict = (
-            "FAIL"
-            if any(r.startswith("layer over a mix range") for r in reasons)
-            else "WARN"
-        )
-    plan.verdict, plan.reasons = verdict, tuple(reasons)
+    plan.verdict, plan.reasons = _verdict_of(reasons), tuple(reasons)
     return plan
 
 
