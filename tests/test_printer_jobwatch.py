@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -714,3 +715,206 @@ def test_the_real_tg_runs_only_through_the_injected_runner(tmp_path: Path) -> No
         )
     assert [a[:3] for a in sent] == [["tg", "call", "me"], ["tg", "--tag", "problem"]]
     assert PRINTING  # the fake was printing when the job was bound
+
+
+# ---- the alert must survive tg's gates (cat-key-rack on the U1, 2026-12-16: every alert was refused) ----------
+
+LONG_DETECTOR_TEXT = (
+    "внимание: поверхность потеряла ровный рисунок линий: полосы и шероховатость (недо- или переэкструзия) "
+    "(рисунок линий хуже на 0.18). Что менять: проверить сухость филамента и сопло, откалибровать поток и "
+    "температуру, затем сравнить следующий кадр с эталоном пустого стола и решить по месту, что делать дальше."
+)
+_TAG = re.compile(r"<[^>]+>")
+
+
+class FakeTg:
+    """The two tg gates the job alert met, as tg-cli enforces them: an image from a 3D context only as
+    `--kind camera` from <cache>/3d-cli/vision/evidence (tg-cli#785); a `--tag problem` body only with >= 2
+    headings, <hr>, evidence in <code> and no prose line over 350 visible characters (tg-cli#706)."""
+
+    def __init__(self, cache: Path) -> None:
+        self.evidence = cache / "3d-cli" / "vision" / "evidence"
+        self.sent: list[list[str]] = []
+
+    def refusal(self, argv: list[str]) -> str | None:
+        photos = [argv[i + 1] for i, a in enumerate(argv) if a == "--photo"]
+        if photos and "--kind" not in argv:
+            return "tg: dimension gate: BLOCKED — image without a .dims.json sidecar"
+        for p in photos:
+            if not Path(p).is_relative_to(self.evidence) or not Path(p).is_file():
+                return f"tg: --kind camera refused: {p} is not under the vision cache"
+        body = argv[-1]
+        lines = re.sub(r"(<(?:h3|p|ul|li)\b)", r"\n\1", body).splitlines()
+        prose = [ln for ln in lines if not ln.lstrip().startswith(("<li", "<ul"))]
+        if (
+            len(re.findall(r"<h3\b", body)) < 2
+            or "<hr" not in body
+            or "<code>" not in body
+            or any(len(_TAG.sub("", ln)) > 350 for ln in prose)
+        ):
+            return (
+                "tg: intent gate: BLOCKED — this problem is not in the problem format."
+            )
+        return None
+
+    def __call__(self, argv: list[str], **kw: Any) -> Any:
+        why = self.refusal(argv) if argv[1:3] == ["--tag", "problem"] else None
+
+        class Result:
+            returncode = 1 if why else 0
+            stdout = ""
+            stderr = f"{why}\nBlocked: nothing was sent." if why else ""
+
+        if not why:
+            self.sent.append(argv)
+        return Result()
+
+
+def alert_with_frame(tmp_path: Path, runner: Any, echoed: list[str]) -> A.Outcome:
+    frame = tmp_path / "cam.jpg"
+    frame.write_bytes(b"\xff\xd8 not a real jpeg, tg only checks where it lives")
+    m = moon()
+    with m.serve():
+        adapter = MoonrakerAdapter("u1", "127.0.0.1", m.port)
+        r = A.Responder(
+            adapter,
+            A.bind(adapter),
+            out_dir=tmp_path / "runs",
+            runner=runner,
+            sleep=lambda s: None,
+            verify_s=0.0,
+            echo=echoed.append,
+            evidence_fn=lambda p, j, d: "fake",
+            glue_note=lambda printer: None,
+        )
+        return r.respond(
+            "alert",
+            [J.Finding("quality_texture_warning", False, LONG_DETECTOR_TEXT)],
+            layer=6,
+            files={"frame.raw.jpg": str(frame)},
+            extra={},
+        )
+
+
+def test_a_camera_alert_passes_the_tg_gates_with_its_frame(tmp_path: Path) -> None:
+    tg = FakeTg(tmp_path / "cache")
+    echoed: list[str] = []
+    o = alert_with_frame(tmp_path, tg, echoed)
+    assert {s.name: s.ok for s in o.steps}["message"] is True, [
+        s.detail for s in o.steps
+    ]
+    (argv,) = tg.sent
+    assert argv[argv.index("--kind") + 1] == "camera"
+    (photo,) = [argv[i + 1] for i, a in enumerate(argv) if a == "--photo"]
+    assert (
+        Path(photo).name == "frame.raw.jpg"
+        and Path(photo).parent.name == Path(o.evidence_dir).name
+    )
+    assert (
+        Path(o.evidence_dir) / "frame.raw.jpg"
+    ).is_file()  # the incident keeps its own copy
+
+
+def test_a_refused_alert_logs_tg_reason(tmp_path: Path) -> None:
+    def refuse(argv: list[str], **kw: Any) -> Any:
+        class Result:
+            returncode, stdout = 1, ""
+            stderr = "tg: intent gate: BLOCKED — this problem is not in the problem format.\nFix: ..."
+
+        return Result()
+
+    echoed: list[str] = []
+    o = alert_with_frame(tmp_path, refuse, echoed)
+    assert not any(s.ok for s in o.steps if s.name.startswith("message"))
+    assert (
+        "tg message REFUSED (exit 1): tg: intent gate: BLOCKED — this problem is not in the problem format."
+        in echoed
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "stdout", "stderr", "logged"),
+    [
+        (
+            0,
+            "OK tg#7\n",
+            "",
+            ["tg hello sent: OK tg#7", "hello to the owner: delivered"],
+        ),
+        (
+            1,
+            "",
+            "Error: the message names a local file without attaching it:\n  /x/finding.json\n",
+            [
+                "tg hello REFUSED (exit 1): Error: the message names a local file without attaching it: /x/finding.json",
+                "hello to the owner: NOT delivered, alerts of this watch cannot reach the phone",
+            ],
+        ),
+    ],
+)
+def test_the_hello_at_the_start_logs_whether_tg_delivered_it(
+    tmp_path: Path, code: int, stdout: str, stderr: str, logged: list[str]
+) -> None:
+    sent: list[list[str]] = []
+
+    def runner(argv: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        sent.append(argv)
+        return subprocess.CompletedProcess(argv, code, stdout, stderr)
+
+    echoed: list[str] = []
+    r = A.Responder(
+        MoonrakerAdapter(
+            "u1", "127.0.0.1", 1
+        ),  # never contacted: the hello does not read the printer
+        A.Bound("u1", "part.gcode", "000042"),
+        out_dir=tmp_path / "runs",
+        runner=runner,
+        echo=echoed.append,
+        glue_note=lambda printer: None,
+    )
+    assert r.hello("Вочер перезапущен") is (code == 0)
+    assert sent == [["tg", "--automated", "Вочер перезапущен"]]
+    assert echoed == logged
+
+
+# ---- #818: a reference from another Z is carried only with this camera's own calibration ----------------------
+
+
+def u1_device() -> Any:
+    from printer_ops.devices import Device
+
+    return Device(
+        "u1", "moonraker", "127.0.0.1", 1, "Snapmaker U1", Path("devices.yaml")
+    )
+
+
+def test_a_z10_reference_at_z1_with_only_the_bundled_calibration_is_blind(
+    xdg: Path,
+) -> None:
+    """2026-12-16: the U1 paused a print at Z 1.05 on part_gone judged against its Z 10 reference through the
+    factory calibration of the model. Without this camera's own calibration the answer is blind, not numbers."""
+    frame, base = (DATA / "part.jpg").read_bytes(), (DATA / "empty.jpg").read_bytes()
+    nums, changed, _ = bed_part.measure(
+        frame, base, device=u1_device(), z=1.05, base_z=10.0
+    )
+    assert nums["status"] == "blind" and changed is None
+    assert "no camera calibration of its own (u1-camera.yaml)" in nums["reason"]
+    near, _, _ = bed_part.measure(frame, base, device=u1_device(), z=9.0, base_z=10.0)
+    assert "calibration of its own" not in near.get(
+        "reason", ""
+    )  # within z_tol: judged as before
+
+
+def test_this_cameras_own_calibration_carries_the_reference_to_another_z(
+    xdg: Path,
+) -> None:
+    import shutil
+
+    import vision_geometry as VG
+
+    own = VG.device_calibration_path("u1")
+    own.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(VG._BUILTIN_DIR / "u1-camera.yaml", own)
+    frame, base = (DATA / "part.jpg").read_bytes(), (DATA / "empty.jpg").read_bytes()
+    nums, _, _ = bed_part.measure(frame, base, device=u1_device(), z=1.05, base_z=10.0)
+    assert "calibration of its own" not in nums.get("reason", "")

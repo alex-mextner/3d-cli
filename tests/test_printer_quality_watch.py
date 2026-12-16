@@ -179,7 +179,7 @@ def test_stringing_debris_on_real_frames_is_warned_once_and_never_stops_the_job(
     )
     text = msgs[0][-1]
     assert "белые ниточки" in text and "Что менять" in text and "температур" in text
-    assert "Evidence:" in text  # the owner can find the frame
+    assert "-jobwatch/finding.json</code>" in text  # the owner can find the frame
 
 
 def test_the_clean_first_layer_raises_nothing_and_the_report_says_it_was_checked(

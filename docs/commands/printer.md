@@ -1177,7 +1177,7 @@ alerts an agent): this one *acts*, so it needs `--yes` — you authorise a pause
 ```
 3d printer watch NAME --job --yes [--on-fail auto|pause|cancel] [--gcode FILE.gcode] [--out DIR]
     [--interval S] [--checkpoints L1@25%,L1@50%,L1@100%,25%,50%,100%] [--dry-run | --tg-dry-run]
-    [--fixture SCENARIO.json] [--duration S] [--wait-start S] [--no-quality]
+    [--fixture SCENARIO.json] [--duration S] [--wait-start S] [--no-quality] [--hello TEXT]
 ```
 
 Start it right after `3d printer start NAME FILE --yes` (or give `start` [`--watch`](#start---watch));
@@ -1207,10 +1207,18 @@ quarter, half and all of the first layer — the first-layer marks need `--gcode
    job, never an idle printer; once per job, verified in the printer state);
 3. `tg call me --say "<russian text>"` rings the owner;
 4. the klippy.log lines of the job via `3d printer evidence` (GET only) into the same folder;
-5. `tg --photo FRAME "<text>"` with the frame that showed it.
+5. `tg --tag problem --format html --automated --kind camera --photo FRAME "<problem report>"` with the
+   frame that showed it. tg refuses a camera frame from anywhere but the 3d-cli vision cache and a problem
+   report without its format (evidence in `<code>`, short lines), so the frame is copied into
+   `<cache>/vision/evidence/<incident>/` and the report is built by `printer_ops/jobwatch_message.py`.
+   A message tg refuses is logged as `tg message REFUSED (exit N): <tg's reason>`, a delivered one as
+   `tg message sent: OK tg#<id>`.
 
 A warning (part moved, nothing seen, a heater drift) is only a tg message with the frame; nothing is
 touched and nobody is called.
+
+`--hello TEXT` sends TEXT to the owner when the watch starts and logs `hello to the owner: delivered`
+or `NOT delivered` with tg's reason: proof at the start that the alerts of this watch reach the phone.
 
 <a id="print-quality-monitor"></a>
 **The print-quality monitor** (#733; `lib/print_quality.py` measures, `printer_ops/quality.py` decides) runs
