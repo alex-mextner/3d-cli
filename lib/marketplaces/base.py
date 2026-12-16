@@ -1,4 +1,5 @@
 """Shared model shape, site names and errors for the marketplace clients."""
+
 from __future__ import annotations
 
 import re
@@ -79,7 +80,9 @@ class MarketplaceError(ThreeDError):
         *,
         remediation: Sequence[str] | None = None,
     ) -> None:
-        super().__init__(f"{site}: {message}", command="models", remediation=remediation)
+        super().__init__(
+            f"{site}: {message}", command="models", remediation=remediation
+        )
         self.site = site
         self.kind = kind
         self.exit_code = 2 if kind == "auth" else 1
@@ -90,8 +93,12 @@ class MarketplaceError(ThreeDError):
         return self.message.removeprefix(f"{self.site}: ")
 
     def to_json(self) -> dict[str, Any]:
-        return {"site": self.site, "kind": self.kind, "message": self.reason,
-                "remediation": list(self.remediation)}
+        return {
+            "site": self.site,
+            "kind": self.kind,
+            "message": self.reason,
+            "remediation": list(self.remediation),
+        }
 
 
 def as_int(value: object) -> int | None:
@@ -113,7 +120,11 @@ def as_str(value: object) -> str:
     if value.isascii():
         return value.strip()
     # UTF-16 round trip: each lone surrogate decodes back as exactly one U+FFFD.
-    return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").strip()
+    return (
+        value.encode("utf-16-le", "surrogatepass")
+        .decode("utf-16-le", "replace")
+        .strip()
+    )
 
 
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.I)
@@ -125,7 +136,9 @@ def safe_name(name: str, fallback: str = "file") -> str:
     """A file/dir name from site data that is valid on Linux, macOS and Windows: no path
     separators or characters Windows rejects, no leading dots, no trailing dots/spaces, and
     no reserved device names (CON, NUL, COM1, ...)."""
-    cleaned = _clip(re.sub(r'[\x00-\x1f/\\:*?"<>|]+', "_", name).strip().lstrip(".")).rstrip(". ")
+    cleaned = _clip(
+        re.sub(r'[\x00-\x1f/\\:*?"<>|]+', "_", name).strip().lstrip(".")
+    ).rstrip(". ")
     if _WINDOWS_RESERVED.match(cleaned):
         cleaned = f"_{cleaned}"
     return cleaned or fallback
@@ -145,12 +158,18 @@ def _clip(name: str) -> str:
 
 def require_dict(site: str, value: object, what: str) -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise MarketplaceError(site, "parse", f"unexpected response: {what} is not an object")
+        raise MarketplaceError(
+            site, "parse", f"unexpected response: {what} is not an object"
+        )
     return value
 
 
 def dict_list(value: object) -> list[dict[str, Any]]:
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+    return (
+        [item for item in value if isinstance(item, dict)]
+        if isinstance(value, list)
+        else []
+    )
 
 
 def child(parent: dict[str, Any], key: str) -> dict[str, Any]:
@@ -160,10 +179,16 @@ def child(parent: dict[str, Any], key: str) -> dict[str, Any]:
 
 
 def str_list(value: object) -> tuple[str, ...]:
-    return tuple(v.strip() for v in value if isinstance(v, str)) if isinstance(value, list) else ()
+    return (
+        tuple(v.strip() for v in value if isinstance(v, str))
+        if isinstance(value, list)
+        else ()
+    )
 
 
-def collect_pages(fetch: Callable[[int, int], list[Model]], limit: int, page_size: int) -> list[Model]:
+def collect_pages(
+    fetch: Callable[[int, int], list[Model]], limit: int, page_size: int
+) -> list[Model]:
     """Up to `limit` models from an offset-paged search: `fetch(offset, size)` is called once per
     page of at most `page_size` until `limit` is reached or the site answers a short or empty
     page. Repeats across pages (a site re-ranking between requests) are dropped."""

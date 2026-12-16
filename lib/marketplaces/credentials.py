@@ -14,6 +14,7 @@
 
 Values never go to argv or output; `auth status` reports only which sources hold a field.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,7 +33,9 @@ from marketplaces.base import MarketplaceError
 
 THINGIVERSE_APPS_URL = "https://www.thingiverse.com/apps/create"
 CULTS_KEYS_URL = "https://cults3d.com/en/api/keys"
-KEYCHAIN_CALLER = "3d-cli"  # keychain-cli lets a caller read and write its own `3d-cli/*`
+KEYCHAIN_CALLER = (
+    "3d-cli"  # keychain-cli lets a caller read and write its own `3d-cli/*`
+)
 
 
 @dataclass(frozen=True)
@@ -45,17 +48,47 @@ class Field:
 
 
 FIELDS: dict[str, tuple[Field, ...]] = {
-    "thingiverse": (Field("thingiverse", "token", "THINGIVERSE_TOKEN", "3d-cli/thingiverse-token",
-                          "Thingiverse App Token"),),
+    "thingiverse": (
+        Field(
+            "thingiverse",
+            "token",
+            "THINGIVERSE_TOKEN",
+            "3d-cli/thingiverse-token",
+            "Thingiverse App Token",
+        ),
+    ),
     # Writing to Thingiverse needs the user's OAuth access token (authorize + code exchange,
     # see docs/commands/models.md), not the read-only App Token above. Used by `models publish`.
-    "thingiverse-upload": (Field("thingiverse-upload", "token", "THINGIVERSE_UPLOAD_TOKEN",
-                                 "3d-cli/thingiverse-upload-token",
-                                 "Thingiverse OAuth access token (write scope)"),),
-    "cults": (Field("cults", "username", "CULTS_USERNAME", "3d-cli/cults3d-user", "Cults3D username"),
-              Field("cults", "api_key", "CULTS_API_KEY", "3d-cli/cults3d-key", "Cults3D API key")),
-    "makerworld": (Field("makerworld", "token", "MAKERWORLD_TOKEN", "3d-cli/makerworld-token",
-                         "MakerWorld `token` cookie"),),
+    "thingiverse-upload": (
+        Field(
+            "thingiverse-upload",
+            "token",
+            "THINGIVERSE_UPLOAD_TOKEN",
+            "3d-cli/thingiverse-upload-token",
+            "Thingiverse OAuth access token (write scope)",
+        ),
+    ),
+    "cults": (
+        Field(
+            "cults",
+            "username",
+            "CULTS_USERNAME",
+            "3d-cli/cults3d-user",
+            "Cults3D username",
+        ),
+        Field(
+            "cults", "api_key", "CULTS_API_KEY", "3d-cli/cults3d-key", "Cults3D API key"
+        ),
+    ),
+    "makerworld": (
+        Field(
+            "makerworld",
+            "token",
+            "MAKERWORLD_TOKEN",
+            "3d-cli/makerworld-token",
+            "MakerWorld `token` cookie",
+        ),
+    ),
 }
 
 
@@ -102,9 +135,16 @@ class KeychainStore:
 
 
 def _store_error(action: str, ref: str, exc: Exception) -> MarketplaceError:
-    site = next((f.site for fields in FIELDS.values() for f in fields if f.keychain == ref), "models")
-    return MarketplaceError(site, "auth", f"the keychain refused to {action} {ref}: {exc}",
-                            remediation=["Run `keychain doctor` to check the secret store."])
+    site = next(
+        (f.site for fields in FIELDS.values() for f in fields if f.keychain == ref),
+        "models",
+    )
+    return MarketplaceError(
+        site,
+        "auth",
+        f"the keychain refused to {action} {ref}: {exc}",
+        remediation=["Run `keychain doctor` to check the secret store."],
+    )
 
 
 def _import_keychainlib() -> tuple[Any, Any] | None:
@@ -112,6 +152,7 @@ def _import_keychainlib() -> tuple[Any, Any] | None:
     the installer's ~/.local/bin/keychain symlink points into (not a site-package)."""
     try:
         from keychainlib import Keychain, errors
+
         return Keychain, errors
     except ImportError:
         pass
@@ -124,6 +165,7 @@ def _import_keychainlib() -> tuple[Any, Any] | None:
     sys.path.append(str(root))
     try:
         from keychainlib import Keychain, errors
+
         return Keychain, errors
     except ImportError:
         return None
@@ -169,9 +211,15 @@ def _auth_json(site: str) -> dict[str, Any]:
     try:
         return read_auth_section(site)
     except ThreeDError as exc:
-        raise MarketplaceError(site, "auth", f"cannot read {auth_path()}: {exc.message}",
-                               remediation=[f"Fix or remove {auth_path()}, or store the credentials "
-                                            f"with `3d models auth set {site}`."]) from exc
+        raise MarketplaceError(
+            site,
+            "auth",
+            f"cannot read {auth_path()}: {exc.message}",
+            remediation=[
+                f"Fix or remove {auth_path()}, or store the credentials "
+                f"with `3d models auth set {site}`."
+            ],
+        ) from exc
 
 
 def _value(field: Field) -> str:
@@ -204,32 +252,42 @@ def sources(field: Field) -> list[str]:
 
 def require_store() -> SecretStore:
     if keychain_disabled():
-        raise UsageError("the keychain is switched off (THREED_KEYCHAIN=off)", command="models",
-                         remediation=["Unset THREED_KEYCHAIN to use the OS keychain."])
+        raise UsageError(
+            "the keychain is switched off (THREED_KEYCHAIN=off)",
+            command="models",
+            remediation=["Unset THREED_KEYCHAIN to use the OS keychain."],
+        )
     store = secret_store()
     if store is None:
         raise MissingDependency(
             "keychain-cli (keychainlib)",
             install="curl -fsSL https://git.hyperide.ai/ultrabricks/keychain-cli/raw/branch/main/install.sh | bash",
             degrades="credentials come only from environment variables and auth.json",
-            command="models")
+            command="models",
+        )
     return store
 
 
 def _where(site: str) -> str:
     fields = FIELDS[site]
     example = json.dumps({site: {f.key: "..." for f in fields}})
-    return (f"Store it with `3d models auth set {site}` (OS keychain), export "
-            f"{' and '.join(f.env for f in fields)}, or put it in {auth_path()} as {example}.")
+    return (
+        f"Store it with `3d models auth set {site}` (OS keychain), export "
+        f"{' and '.join(f.env for f in fields)}, or put it in {auth_path()} as {example}."
+    )
 
 
 def thingiverse_token() -> str:
     token = _value(FIELDS["thingiverse"][0])
     if not token:
         raise MarketplaceError(
-            "thingiverse", "auth", "the Thingiverse API needs an App Token (none configured)",
-            remediation=[f"Create a free app at {THINGIVERSE_APPS_URL} and copy its App Token.",
-                         _where("thingiverse")],
+            "thingiverse",
+            "auth",
+            "the Thingiverse API needs an App Token (none configured)",
+            remediation=[
+                f"Create a free app at {THINGIVERSE_APPS_URL} and copy its App Token.",
+                _where("thingiverse"),
+            ],
         )
     return token
 
@@ -238,7 +296,9 @@ def thingiverse_upload_token() -> str:
     token = _value(FIELDS["thingiverse-upload"][0])
     if not token:
         raise MarketplaceError(
-            "thingiverse", "auth", "publishing to Thingiverse needs an OAuth access token with write "
+            "thingiverse",
+            "auth",
+            "publishing to Thingiverse needs an OAuth access token with write "
             "scope (none configured)",
             remediation=[
                 f"Create an app at {THINGIVERSE_APPS_URL}, open "
@@ -255,10 +315,14 @@ def cults_basic_auth() -> tuple[str, str]:
     username, api_key = (_value(f) for f in FIELDS["cults"])
     if not (username and api_key):
         raise MarketplaceError(
-            "cults", "auth", "the Cults3D GraphQL API needs a username and API key "
+            "cults",
+            "auth",
+            "the Cults3D GraphQL API needs a username and API key "
             "(none configured); the website itself is behind a Cloudflare challenge",
-            remediation=[f"Log in to Cults3D and create an API key at {CULTS_KEYS_URL}.",
-                         _where("cults")],
+            remediation=[
+                f"Log in to Cults3D and create an API key at {CULTS_KEYS_URL}.",
+                _where("cults"),
+            ],
         )
     return username, api_key
 
@@ -267,8 +331,9 @@ def makerworld_token() -> str:
     token = _value(FIELDS["makerworld"][0])
     if not token:
         raise MarketplaceError(
-            "makerworld", "auth", "MakerWorld only serves files to a logged-in account "
-            "(no token configured)",
+            "makerworld",
+            "auth",
+            "MakerWorld only serves files to a logged-in account (no token configured)",
             remediation=[
                 "Log in at https://makerworld.com in a browser, copy the value of the `token` "
                 "cookie (DevTools -> Application -> Cookies).",
