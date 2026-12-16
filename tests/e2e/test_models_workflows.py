@@ -360,6 +360,25 @@ def test_makerworld_download_without_login_says_how_to_log_in(tmp_path: Path) ->
     assert "MakerWorld only serves files to a logged-in account" in result.stderr
 
 
+def test_makerworld_download_with_a_value_that_is_not_a_token_names_the_problem(
+    tmp_path: Path,
+) -> None:
+    """The owner's keychain held 3 characters, so every download got MakerWorld's 403 and read
+    like an expired login. The value itself is now named as the problem, before any request
+    for the files, and is never echoed."""
+    with MarketplaceServer() as server:
+        result = run_cli(
+            tmp_path,
+            "models",
+            "download",
+            "https://makerworld.com/en/models/1871683",
+            env_extra=_env(server, tmp_path, MAKERWORLD_TOKEN="q9z"),
+        )
+        asked_for_files = [p for _, p, _ in server.requests if p.endswith("/model")]
+    assert result.returncode == 2
+    assert "only 3 characters" in result.stderr and "q9z" not in result.stderr
+    assert asked_for_files == []
+
 def test_bad_invocations_are_structured(tmp_path: Path) -> None:
     """Typos get structured errors: an unknown site lists the accepted ones, a foreign URL
     lists the accepted URL forms, and a bare `3d models` prints the usage."""

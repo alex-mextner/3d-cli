@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from marketplace_fixtures import (
     FILES,
+    MAKERWORLD_TOKEN,
     THINGIVERSE_TOKEN,
     MarketplaceServer,
     load,
@@ -358,7 +359,10 @@ def test_lookup_order_is_env_then_keychain_then_auth_json(
     auth.parent.mkdir(parents=True)
     auth.write_text(
         json.dumps(
-            {"thingiverse": {"token": "from-file"}, "makerworld": {"token": "mw-file"}}
+            {
+                "thingiverse": {"token": "from-file"},
+                "makerworld": {"token": MAKERWORLD_TOKEN},
+            }
         ),
         encoding="utf-8",
     )
@@ -372,7 +376,9 @@ def test_lookup_order_is_env_then_keychain_then_auth_json(
     monkeypatch.setattr(credentials, "secret_store", lambda: store)
     assert credentials.thingiverse_token() == "from-keychain"
     assert credentials.cults_basic_auth() == ("nick", "key")
-    assert credentials.makerworld_token() == "mw-file"  # not in the keychain: auth.json
+    assert (
+        credentials.makerworld_token() == MAKERWORLD_TOKEN
+    )  # not in the keychain: auth.json
     monkeypatch.setenv("THINGIVERSE_TOKEN", "from-env")
     assert credentials.thingiverse_token() == "from-env"
     field = credentials.FIELDS["thingiverse"][0]
@@ -381,6 +387,76 @@ def test_lookup_order_is_env_then_keychain_then_auth_json(
         "keychain 3d-cli/thingiverse-token",
         "auth.json thingiverse.token",
     ]
+
+
+# -- MakerWorld token forms (a 3-character value in the keychain was the owner's real failure) ----------
+
+
+@pytest.mark.parametrize(
+    ("pasted", "form"),
+    [
+        (MAKERWORLD_TOKEN, "bare token"),
+        (f"  '{MAKERWORLD_TOKEN}'\n", "bare token"),
+        (f"token={MAKERWORLD_TOKEN}", "labelled token"),
+        (f"token: {MAKERWORLD_TOKEN}", "labelled token"),
+        (f'{{"token": "{MAKERWORLD_TOKEN}"}}', "labelled token"),
+        (
+            f"token\t{MAKERWORLD_TOKEN}\t.makerworld.com\t/\t2027-03-16T00:20:00.000Z\t142",
+            "labelled token",
+        ),
+        (
+            f"Cookie: lang=en; mall_token=other-session-value-1234567890; token={MAKERWORLD_TOKEN}; theme-mode=dark",
+            "Cookie header",
+        ),
+        (
+            f"-H 'cookie: refreshToken=zzz; token={MAKERWORLD_TOKEN}' -H 'accept: */*'",
+            "Cookie header",
+        ),
+        (f"Authorization: Bearer {MAKERWORLD_TOKEN}", "Authorization header"),
+    ],
+)
+def test_makerworld_token_is_cut_out_of_whatever_was_pasted(
+    pasted: str, form: str
+) -> None:
+    check = credentials.check_makerworld_token(pasted)
+    assert (check.token, check.form, check.problem) == (MAKERWORLD_TOKEN, form, "")
+
+
+@pytest.mark.parametrize(
+    ("pasted", "needle"),
+    [
+        ("q9z", "only 3 characters"),
+        ("token=q9z", "only 3 characters"),
+        (
+            f"Cookie: lang=en; theme-mode=dark; mall_token={MAKERWORLD_TOKEN}",
+            "no `token` cookie found",
+        ),
+        ("two words", "no `token` cookie found"),
+        ("   ", "empty"),
+    ],
+)
+def test_makerworld_values_that_cannot_work_say_why_without_echoing_them(
+    pasted: str, needle: str
+) -> None:
+    check = credentials.check_makerworld_token(pasted)
+    assert needle in check.problem
+    assert "q9z" not in check.problem and MAKERWORLD_TOKEN not in check.problem
+
+
+def test_a_stored_makerworld_value_that_is_not_a_token_fails_before_any_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner's keychain held 3 characters: every download got a 403 that read like a login
+    problem. Now the value itself is named as the problem, offline, with the fix."""
+    monkeypatch.setenv("MAKERWORLD_TOKEN", "q9z")
+    with pytest.raises(MarketplaceError) as err:
+        credentials.makerworld_token()
+    assert err.value.kind == "auth" and err.value.exit_code == 2
+    assert "only 3 characters" in err.value.message
+    assert "`token` cookie" in err.value.remediation[0]
+    assert "q9z" not in err.value.message + " ".join(err.value.remediation)
+    monkeypatch.setenv("MAKERWORLD_TOKEN", f"Cookie: lang=en; token={MAKERWORLD_TOKEN}")
+    assert credentials.makerworld_token() == MAKERWORLD_TOKEN
 
 
 def _fake_keychainlib(
@@ -673,14 +749,17 @@ def test_impersonated_fetch_uses_axe_curl_build_with_headers_off_argv(
         monkeypatch.setenv("THREED_MAKERWORLD_URL", f"{server.base}/makerworld")
         design = makerworld.show("1871683")
         auth_seen = [hdrs.get("Authorization") for _, _, hdrs in server.requests]
-        monkeypatch.setenv("MAKERWORLD_TOKEN", "secret-token")
+        wrong = (
+            "x" * 40
+        )  # token-shaped, so the request goes out; the loopback refuses it
+        monkeypatch.setenv("MAKERWORLD_TOKEN", wrong)
         with pytest.raises(MarketplaceError) as err:
             makerworld.download_links(design)
     assert design.title.startswith("Modern Angular")
     assert log.read_text().count("/makerworld/") == 2
     assert auth_seen == [None]
-    assert err.value.kind == "auth"  # loopback wants MAKERWORLD_TOKEN=mw-test-token
-    assert "secret-token" not in log.read_text()
+    assert err.value.kind == "auth"  # loopback wants MAKERWORLD_TOKEN from the fixtures
+    assert wrong not in log.read_text()
 
 
 def test_impersonated_fetch_without_any_lane_is_a_missing_dependency(

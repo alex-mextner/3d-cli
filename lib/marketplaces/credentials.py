@@ -13,12 +13,15 @@
     }
 
 Values never go to argv or output; `auth status` reports only which sources hold a field.
+MakerWorld's `token` may be stored as the bare cookie value or as whatever was copied around it
+(`token=...`, a DevTools cookie row, a `Cookie:`/`Authorization:` header): see check_makerworld_token.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -36,6 +39,9 @@ CULTS_KEYS_URL = "https://cults3d.com/en/api/keys"
 KEYCHAIN_CALLER = (
     "3d-cli"  # keychain-cli lets a caller read and write its own `3d-cli/*`
 )
+# A real MakerWorld `token` cookie is about 140 characters of URL-safe base64. A much shorter value
+# is a mistyped, truncated or placeholder paste: caught here, not later as a misleading HTTP 403.
+MAKERWORLD_TOKEN_MIN_LENGTH = 24
 
 
 @dataclass(frozen=True)
@@ -327,9 +333,81 @@ def cults_basic_auth() -> tuple[str, str]:
     return username, api_key
 
 
-def makerworld_token() -> str:
-    token = _value(FIELDS["makerworld"][0])
+_TOKEN_CHARS = r"[A-Za-z0-9._~+/=\-]"
+# The cookie named exactly `token` (not `mall_token`, `csrf-token`, `refreshToken`) written as
+# `token=V`, `token: V`, `"token": "V"` or a DevTools row `token<TAB>V...`, alone or inside a
+# pasted Cookie header.
+_COOKIE_TOKEN = re.compile(
+    rf"(?<![A-Za-z0-9_.\-])token[\"']?[ \t]*[=:\t][ \t]*[\"']?({_TOKEN_CHARS}+)",
+    re.IGNORECASE,
+)
+_COOKIE_HEADER = re.compile(r"\bcookie[ \t]*:", re.IGNORECASE)
+_BEARER = re.compile(rf"\bbearer[ \t]+({_TOKEN_CHARS}+)", re.IGNORECASE)
+_BARE = re.compile(rf"{_TOKEN_CHARS}+")
+_COOKIE_NAME = re.compile(r"(?:^|[;\s])([A-Za-z0-9_.\-]+)=")
+_COPY_TOKEN = (
+    "Log in at https://makerworld.com in a browser, then copy the whole value of the `token` "
+    "cookie (DevTools -> Application -> Cookies -> https://makerworld.com -> `token`)."
+)
+
+
+@dataclass(frozen=True)
+class TokenCheck:
+    """What a stored or pasted MakerWorld credential is. `token` is the bare value to send (empty when
+    none was found), `form` names how it was written (never the value) and `problem` is a secret-free
+    reason it cannot work (empty when it can)."""
+
+    token: str
+    form: str
+    problem: str = ""
+
+
+def _extract_token(text: str) -> tuple[str, str]:
+    """(form, token) of the `token` cookie in `text`; token is "" when there is none."""
+    cookie = _COOKIE_TOKEN.search(text)
+    if cookie:
+        header = _COOKIE_HEADER.search(text) or ";" in text
+        return ("Cookie header" if header else "labelled token"), cookie.group(1)
+    bearer = _BEARER.search(text)
+    if bearer:
+        return "Authorization header", bearer.group(1)
+    bare = text.strip("\"'")
+    if _BARE.fullmatch(bare):
+        return "bare token", bare
+    return "unrecognised text", ""
+
+
+def check_makerworld_token(raw: str) -> TokenCheck:
+    """Reduce what was stored or pasted to the bare `token` cookie value and judge it offline.
+
+    Accepted: the bare value (quotes allowed), `token=V`, `token: V`, a DevTools cookie row, a whole
+    `Cookie:` header or cURL dump (the `token` cookie is picked out of it) and `Authorization:
+    Bearer V`. The verdict never contains the value: only its length, form and cookie names."""
+    text = raw.strip()
+    if not text:
+        return TokenCheck("", "empty", "the MakerWorld token is empty")
+    form, token = _extract_token(text)
     if not token:
+        names = list(dict.fromkeys(_COOKIE_NAME.findall(text)))[:8]
+        seen = f" (cookies in it: {', '.join(names)})" if names else ""
+        return TokenCheck(
+            "",
+            form,
+            f"no `token` cookie found in the {len(text)}-character value{seen}",
+        )
+    if len(token) < MAKERWORLD_TOKEN_MIN_LENGTH:
+        return TokenCheck(
+            token,
+            form,
+            f"the token has only {len(token)} characters; a real `token` cookie "
+            "has about 140, so this one is truncated, mistyped or a placeholder",
+        )
+    return TokenCheck(token, form)
+
+
+def makerworld_token() -> str:
+    raw = _value(FIELDS["makerworld"][0])
+    if not raw:
         raise MarketplaceError(
             "makerworld",
             "auth",
@@ -340,4 +418,16 @@ def makerworld_token() -> str:
                 _where("makerworld"),
             ],
         )
-    return token
+    check = check_makerworld_token(raw)
+    if check.problem:
+        raise MarketplaceError(
+            "makerworld",
+            "auth",
+            f"the stored MakerWorld token cannot work: {check.problem}",
+            remediation=[
+                _COPY_TOKEN,
+                _where("makerworld"),
+                "Which source it came from (names only): `3d models auth status`.",
+            ],
+        )
+    return check.token

@@ -762,6 +762,15 @@ Each value is looked up in this order:
   (`env …`, `keychain …`, `auth.json …`) — names only, never values.
 - `3d models auth delete SITE` removes SITE's keychain items.
 - `THREED_KEYCHAIN=off` skips the keychain lookup (the test suite sets it).
+- The MakerWorld value is the `token` cookie: about 140 URL-safe characters, an opaque string
+  (not a JWT). Whatever was copied around it is accepted and cut down to that value: `token=…`,
+  `token: …`, a DevTools cookie row (`token<TAB>…`), a whole `Cookie:` header or cURL dump (only
+  the cookie named exactly `token` is used, never `mall_token` or `refreshToken`) and
+  `Authorization: Bearer …`. A value that cannot work (fewer than 24 characters, or no `token`
+  cookie in what was pasted) is refused before any request with a message that names the problem
+  (its length, the cookie names found) and never echoes the value. Without this check a mistyped
+  value reached the site and came back as the same HTTP 403 "Please log in to download models"
+  as an expired login.
 
 ## The MakerWorld TLS lane
 

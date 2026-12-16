@@ -21,7 +21,9 @@ from typing import Any
 DATA = Path(__file__).resolve().parent / "data" / "marketplaces"
 THINGIVERSE_TOKEN = "tv-test-token"
 CULTS_USER, CULTS_KEY = "tester", "cults-test-key"
-MAKERWORLD_TOKEN = "mw-test-token"
+# The length class of a real MakerWorld `token` cookie (about 140 URL-safe characters): a shorter
+# value is refused before any request (credentials.MAKERWORLD_TOKEN_MIN_LENGTH).
+MAKERWORLD_TOKEN = "mw-test-" + "0123456789abcdef" * 8
 FILES = {
     "spoon_handle.stl": b"solid spoon_handle\nendsolid spoon_handle\n",
     "spoon_pull.stl": b"solid tv1\nendsolid tv1\n",
