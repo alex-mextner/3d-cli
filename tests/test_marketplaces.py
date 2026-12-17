@@ -14,7 +14,7 @@ import urllib.error
 from pathlib import Path
 
 import pytest
-from marketplace_fixtures import FILES, THINGIVERSE_TOKEN, MarketplaceServer, load, write_fake_curl
+from marketplace_fixtures import FILES, MAKERWORLD_TOKEN, THINGIVERSE_TOKEN, MarketplaceServer, load, write_fake_curl
 
 from errors import InvalidArgument, MissingDependency, UsageError
 from marketplaces import catalog, credentials, cults, makerworld, printables, thingiverse, transport
@@ -128,6 +128,23 @@ def test_makerworld_download_answer() -> None:
     assert makerworld.parse_download({"name": "a.zip", "url": "https://cdn/x"}) == ("a.zip", "https://cdn/x")
     with pytest.raises(MarketplaceError, match="no download URL"):
         makerworld.parse_download({"code": 1})
+
+
+def test_makerworld_archive_request_asks_for_every_file(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The website's Download All sends modelType=all; the same path without it answers 404 even to
+    a logged-in account (live, design 3178941), so the archive request must carry both parameters."""
+    binary, _log = write_fake_curl(tmp_path / "axe-bin")
+    monkeypatch.setenv("AXE_CURL_IMPERSONATE_DIR", str(binary.parent))
+    with MarketplaceServer() as server:
+        monkeypatch.setenv("THREED_MAKERWORLD_URL", f"{server.base}/makerworld")
+        monkeypatch.setenv("MAKERWORLD_TOKEN", MAKERWORLD_TOKEN)
+        links = makerworld.download_links(makerworld.show("1871683"))
+        asked = [path for _, path, _ in server.requests if "/model" in path]
+    assert asked == ["/makerworld/api/v1/design-service/design/1871683/model?modelType=all&type=download"]
+    archive, url, headers = links[0]
+    assert (len(links), archive.kind, archive.name) == (1, "archive", "makerworld-1871683.zip")
+    assert url == server.file_url("makerworld-1871683.zip") and headers == {}
 
 
 def test_thingiverse_search_files_and_thing() -> None:

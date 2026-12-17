@@ -141,12 +141,14 @@ def parse_download(payload: Any) -> tuple[str, str]:
 
 
 def download_links(model: Model) -> DownloadLinks:
-    """One archive with every raw model file of the design (the website's "Download STL/CAD
-    files" button)."""
+    """One archive with every raw model file of the design: what "Download All" in the website's
+    "Download STL/CAD Files" dialog fetches. The request needs `modelType=all`; without it the
+    same path answers HTTP 404 {"code": 404, "error": "The server cannot find the requested
+    resource."} even for a logged-in account (seen 2026-12-17 on makerworld.com/en/models/3178941)."""
     token = credentials.makerworld_token()
     hint = ("MakerWorld refused the token: log in again in a browser and copy a fresh `token` "
             "cookie into auth.json `makerworld.token` / MAKERWORLD_TOKEN.")
-    payload = _get(f"/api/v1/design-service/design/{model.id}/model?type=download",
+    payload = _get(f"/api/v1/design-service/design/{model.id}/model?modelType=all&type=download",
                    headers={"Authorization": f"Bearer {token}", "Cookie": f"token={token}"},
                    auth_hint=hint)
     name, url = parse_download(payload)
