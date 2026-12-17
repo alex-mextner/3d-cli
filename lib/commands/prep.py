@@ -33,7 +33,7 @@ USAGE = """3d prep MODEL.stl|.3mf [--out DIR] [--printer u1|k1se] [--colors colo
 Options:
   --spec FILE.yaml        settings file (printer, orient, angle, pitch, adapt, fit, holder, loads, stability,
                           colors, process{preset,filament_preset,walls,infill,layer_min,layer_max,brim,mix_cap,
-                          supports,set,fset,overlay}, gcode)
+                          tower_xy,supports,set,fset,overlay}, gcode)
   --printer u1            target printer: u1 (4-head, 3MF project) or k1se (one head, STL + flat Orca presets; default u1)
   --orient auto|keep      auto = rotate to the best candidate when it clearly cuts overhang (default), keep = never
   --angle 45              overhang limit, degrees from vertical (default 45)
@@ -58,6 +58,8 @@ Options:
                           to "... - prep overrides" (the G-code then no longer claims the fleet preset)
   --layer-min 0.08 --layer-max 0.32   adaptive layer-height band in mm
   --brim MM               brim width (default 0)
+  --tower-xy X,Y          u1: prime-tower corner in bed mm (default: the first free 60 mm square beside the model,
+                          so a plate wider than about 128 mm needs it; ribs and brim extend 13 mm around the 30 mm tower)
   --only a,b              run just these steps (and what they need); --skip a,b leaves steps out
   --from STEP             forget the cache from STEP onwards and recompute; --force recomputes everything
   --no-slice              stop before slicing (no Orca needed)

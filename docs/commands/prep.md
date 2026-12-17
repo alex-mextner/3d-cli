@@ -61,7 +61,7 @@ everything; `--only a,b` runs just those steps and what they need; `--skip a,b` 
 - `--spec FILE.yaml` — settings file: `printer`, `orient`, `angle`, `pitch`, `adapt` (bool, or `{zones: [...]}`),
   `overhang: {bridge_max_mm}`, `fit` (items file), `holder` (the `fit.HolderSpec` fields), `loads` (extra
   stability loads), `stability` (analysis options), `colors`, `process: {preset, filament_preset, walls,
-  infill, layer_min, layer_max, brim, mix_cap}`, `gcode` (gate thresholds; `null` switches a gate off). Relative
+  infill, layer_min, layer_max, brim, mix_cap, tower_xy}`, `gcode` (gate thresholds; `null` switches a gate off). Relative
   paths resolve against the spec file. A flag always wins over the spec. An option name that `stability` or
   `gcode` does not know fails that step and lists the accepted names. A colour spec only needs the filaments it
   uses: the printer's other slots get stub spools. See `examples/prep/chekhov/prep.yaml`.
@@ -93,6 +93,11 @@ everything; `--only a,b` runs just those steps and what they need; `--skip a,b` 
   `--set`/`--fset` win over the file.
 - `--layer-min 0.08 --layer-max 0.32` — adaptive layer band in mm.
 - `--brim MM` — brim width.
+- `--tower-xy X,Y` — u1: the prime-tower corner in bed mm. By default the tower goes to the first free 60 mm square
+  (30 mm tower plus a 15 mm ring for brim and ribs) beside the model, 6 mm clear of its footprint, and a plate wider than
+  about 128 mm has none, so the project step refuses it ("prime tower ... free bed area beside the model"). Give the
+  corner by hand (the ribs and brim extend about 13 mm around the 30 mm tower; keep it clear of the plate and the bed edge).
+  Also `process: {tower_xy: [X, Y]}` in a spec; the flag wins.
 - `--only a,b`, `--skip a,b`, `--from STEP`, `--force` — cache and step selection.
 - `--no-slice` — stop before slicing (no Orca needed).
 - `--no-lock` — do not take the heavy lock (see [`3d heavy`](heavy.md)); by default the whole run holds it, so

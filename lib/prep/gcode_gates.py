@@ -981,6 +981,10 @@ def _partial_mix(parsed: Parsed, reg: Region, exp: GateExpectations) -> _Partial
     if not slab:
         return _Partial(f"no layers in z {reg.z_min:g}..{reg.z_max:g}", [], [])
     present = {k: _tools_inside(layer, reg.bbox, excl) for k, layer in slab}
+    # a layer where none of the mix's tools extrudes inside the bbox (the thin tip of a part, finer than the slicer's
+    # smallest feature) printed nothing of the region: no tool failed to follow the pattern there
+    mix_tools = set(reg.mix)
+    printed = {k: bool(_tools_inside(layer, reg.bbox, mix_tools)) for k, layer in slab}
     adjacent: list[str] = []
     follow: list[str] = []
     ks = [k for k, _ in slab]
@@ -988,7 +992,7 @@ def _partial_mix(parsed: Parsed, reg: Region, exp: GateExpectations) -> _Partial
         adj = _tool_adjacent(parsed, reg, tool, ks, present)
         if adj:
             adjacent.append(adj)
-        fol = _tool_follow(reg, tool, ks, present)
+        fol = _tool_follow(reg, tool, ks, present, printed)
         if fol:
             follow.append(fol)
     return _Partial(None, adjacent, follow)
@@ -1007,11 +1011,19 @@ def _tool_adjacent(
 
 
 def _tool_follow(
-    reg: Region, tool: int, ks: list[int], present: dict[int, set[int]]
+    reg: Region,
+    tool: int,
+    ks: list[int],
+    present: dict[int, set[int]],
+    printed: dict[int, bool],
 ) -> str | None:
     pat = reg.mix
     assert pat
-    missing = [k for k in ks if pat[k % len(pat)] == tool and tool not in present[k]]
+    missing = [
+        k
+        for k in ks
+        if pat[k % len(pat)] == tool and tool not in present[k] and printed[k]
+    ]
     extra = [k for k in ks if pat[k % len(pat)] != tool and tool in present[k]]
     if not (missing or extra):
         return None

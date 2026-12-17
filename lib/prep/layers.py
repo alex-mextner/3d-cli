@@ -191,10 +191,18 @@ def _compress(zs: Floats, hs: Floats, tol: float) -> tuple[Floats, Floats]:
 
 # ---------------------------------------------------------------------------------------------- profile text
 def profile_text_of(profile: Sequence[tuple[float, float]], object_id: int = 1) -> str:
-    """One line of `Metadata/layer_heights_profile.txt`: `object_id=N|z0;h0;z1;h1;...` + newline, `%f` values."""
+    """One line of `Metadata/layer_heights_profile.txt`: `object_id=N|z0;h0;z1;h1;...` + newline, `%f` values.
+
+    Snapmaker Orca's 3MF importer refuses a profile of 4 values or fewer ("Found invalid layer heights profile",
+    bbs_3mf.cpp) and the slicer then cuts uniform default layers, so a two-point profile (a constant height, e.g.
+    `--layer-min 0.08 --layer-max 0.08`) gets its midpoint as a third point: the curve stays the same line."""
+    points = list(profile)
+    if len(points) == 2:
+        (z0, h0), (z1, h1) = points
+        points.insert(1, ((z0 + z1) / 2, (h0 + h1) / 2))
     return (
         f"object_id={object_id}|"
-        + ";".join(f"{v:f}" for z, h in profile for v in (z, h))
+        + ";".join(f"{v:f}" for z, h in points for v in (z, h))
         + "\n"
     )
 

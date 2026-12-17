@@ -521,6 +521,7 @@ def _project(pipe: Pipeline) -> StepOutput:
         overrides=overrides,
         layer_plan=plan,
         brim_mm=cfg.brim_mm,
+        tower_xy=cfg.tower_xy,
         mix_layer_mm=cfg.mix_cap,
         mix_cap_mm=cfg.mix_cap,
     )

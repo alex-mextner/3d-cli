@@ -528,6 +528,14 @@ def test_missing_green_on_a_pattern_layer_fails_region_tools_only(tmp_path: Path
     assert gate(rep, "mix-minor-adjacent").verdict == "PASS"
 
 
+def test_a_layer_where_the_region_prints_nothing_is_not_a_lost_stripe(tmp_path: Path) -> None:
+    """A thin tip leaves the last layers of the slab empty inside the bbox: no tool failed to follow the pattern there."""
+    layers = list(GOOD_EYES)
+    layers[11] = (0.1, [])  # odd layer: the pattern wants tool 3, and nothing of the eye prints at all
+    rep = parts_report(tmp_path, layers)
+    assert gate(rep, "region-tools").verdict == "PASS", gate(rep, "region-tools").detail
+
+
 def test_green_outside_the_bbox_does_not_count(tmp_path: Path) -> None:
     # green printed on the body in an even layer, next to an odd layer's green inside the bbox
     rep = parts_report(tmp_path, GOOD_EYES, outside_bbox={10: 3, 12: 3})

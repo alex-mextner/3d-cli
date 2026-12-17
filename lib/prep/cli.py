@@ -42,6 +42,7 @@ _PROCESS_KEYS = {
     "layer_max",
     "brim",
     "mix_cap",
+    "tower_xy",
     "supports",
     "set",
     "fset",
@@ -69,6 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--layer-min", type=float, default=None)
     p.add_argument("--layer-max", type=float, default=None)
     p.add_argument("--brim", type=float, default=None)
+    p.add_argument("--tower-xy", default=None)
     p.add_argument("--supports", default=None)
     p.add_argument("--set", action="append", default=[], dest="set_process")
     p.add_argument("--fset", action="append", default=[])
@@ -82,6 +84,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.add_argument("--quiet", action="store_true")
     return p
+
+
+def _tower_xy(raw: Any, where: str) -> tuple[float, float] | None:
+    """`--tower-xy X,Y` or `process: tower_xy: [X, Y]`: the prime-tower corner in bed mm."""
+    if raw is None:
+        return None
+    parts = raw.split(",") if isinstance(raw, str) else raw
+    try:
+        x, y = (float(v) for v in parts)
+    except (TypeError, ValueError):
+        raise InvalidArgument(
+            where, str(raw), ["two numbers in bed mm: X,Y"], command="prep"
+        ) from None
+    return (x, y)
 
 
 def _csv(text: str) -> frozenset[str]:
@@ -212,6 +228,9 @@ def make_config(ns: argparse.Namespace) -> PrepConfig:
         hmax=float(pick(ns.layer_max, process.get("layer_max"), 0.32)),
         mix_cap=float(pick(None, process.get("mix_cap"), 0.12)),
         brim_mm=float(pick(ns.brim, process.get("brim"), 0.0)),
+        tower_xy=_tower_xy(
+            pick(ns.tower_xy, process.get("tower_xy"), None), "--tower-xy"
+        ),
         supports=str(pick(ns.supports, process.get("supports"), "none")),
         set_process=set_process,
         set_filament=set_filament,
