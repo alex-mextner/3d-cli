@@ -122,6 +122,8 @@ class PrepConfig:
     hmax: float = 0.32
     mix_cap: float = 0.12
     brim_mm: float = 0.0
+    #: prime-tower corner in bed mm; None: the first free spot beside the model (`project3mf.free_spot`)
+    tower_xy: tuple[float, float] | None = None
     #: `none` | `auto` (K1 SE only: easy tear-off supports)
     supports: str = "none"
     #: `--set` / `--fset` / `--max-volumetric` and the overlay file: slicer settings over the preset (`flat_profiles`)
@@ -453,6 +455,7 @@ class Pipeline:
                 "walls": c.walls,
                 "infill": c.infill_pct,
                 "brim": c.brim_mm,
+                "tower_xy": c.tower_xy,
                 "name": c.name,
                 "supports": c.supports,
                 "set": c.set_process,
