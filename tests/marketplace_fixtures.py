@@ -13,6 +13,7 @@ import base64
 import json
 import sys
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -178,8 +179,13 @@ class MarketplaceServer:
         elif path == "/api/v1/design-service/design/1871683":
             self.send(h, 200, load("makerworld_design"))
         elif path == "/api/v1/design-service/design/1871683/model":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(h.path).query)
             if h.headers.get("Authorization") != f"Bearer {MAKERWORLD_TOKEN}":
                 self.send(h, 403, {"code": 1, "error": "Please log in to download models."})
+            elif query.get("modelType") != ["all"] or query.get("type") != ["download"]:
+                # The live API answers the archive request without modelType=all with this 404
+                # even for a logged-in account (recorded 2026-12-17, design 3178941).
+                self.send(h, 404, {"code": 404, "error": "The server cannot find the requested resource."})
             else:
                 self.send(h, 200, {"name": "makerworld-1871683.zip",
                                    "url": self.file_url("makerworld-1871683.zip")})
