@@ -1,0 +1,241 @@
+{
+  "schema": "rig-lint-check/v1",
+  "ok": false,
+  "exit_code": 1,
+  "staged": false,
+  "analyzer": {
+    "name": "cccc",
+    "version": "1.8.4",
+    "path": "/home/ultra/.local/share/rig/cccc/v1.8.4/cccc",
+    "sha256": "e09bc0ec6e9b8e55a57188b0137fdb38a11bba3cc115be8f6ef28df7f4a1d578",
+    "verified": true
+  },
+  "config": {
+    "enabled": true,
+    "complexity": {
+      "enabled": true,
+      "max_cognitive": 15,
+      "max_cyclomatic": 20
+    },
+    "codehygiene": {
+      "enabled": true,
+      "timeout_seconds": 10,
+      "gate": false
+    },
+    "file_lines": {
+      "enabled": true,
+      "warn_above": 1200,
+      "error_above": 2400,
+      "exempt_extensions": [
+        "json",
+        "lock"
+      ],
+      "exempt_filenames": [
+        "pnpm-lock.yaml",
+        "go.sum",
+        "go.work.sum"
+      ]
+    }
+  },
+  "checks": {
+    "complexity": {
+      "status": "fail"
+    },
+    "file_lines": {
+      "status": "pass"
+    },
+    "codehygiene": {
+      "enabled": true,
+      "gate": false,
+      "status": "incomplete",
+      "model": {
+        "name": "codehygiene",
+        "version": "0.4.0",
+        "revision": "423c7e1f02ef409bbaea209268bfcde36e0f1cb0"
+      },
+      "score_is_defect_probability": false,
+      "files": [
+        {
+          "path": "lib/commands/vision_inspect.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "model-column-limit-128"
+          ],
+          "total_lines": 129,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.5058,
+          "finding_count": 2
+        },
+        {
+          "path": "lib/printer_ops/inspection_motion.py",
+          "status": "clean",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 159,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.8121,
+          "finding_count": 0
+        },
+        {
+          "path": "lib/printer_ops/vision_benchmark.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 179,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.7167,
+          "finding_count": 1
+        },
+        {
+          "path": "lib/printer_ops/vision_evidence.py",
+          "status": "clean",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 64,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.8876,
+          "finding_count": 0
+        },
+        {
+          "path": "lib/printer_ops/vision_reconstruct.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 77,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.6806,
+          "finding_count": 1
+        }
+      ],
+      "findings": [
+        {
+          "path": "lib/commands/vision_inspect.py",
+          "line": 19,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/vision_inspect.py",
+          "line": 23,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/vision_benchmark.py",
+          "line": 55,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/vision_reconstruct.py",
+          "line": 57,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8707
+        }
+      ],
+      "assessed_files": 5,
+      "eligible_files": 5,
+      "excluded_files": 0,
+      "file_counts": {
+        "incomplete": 1,
+        "clean": 2,
+        "advisory": 2
+      },
+      "reason_counts": {
+        "model-column-limit-128": 1
+      },
+      "finding_count": 4,
+      "omitted_files": 0,
+      "omitted_findings": 0,
+      "report_truncated": false
+    }
+  },
+  "findings": [
+    {
+      "rule": "complexity/cognitive",
+      "severity": "error",
+      "path": "lib/commands/vision_inspect.py",
+      "line": 36,
+      "function": "run",
+      "value": 23,
+      "limit": 15,
+      "fixable": false,
+      "message": "cognitive complexity 23 exceeds 15"
+    },
+    {
+      "rule": "complexity/cognitive",
+      "severity": "error",
+      "path": "lib/printer_ops/inspection_motion.py",
+      "line": 23,
+      "function": "plan",
+      "value": 20,
+      "limit": 15,
+      "fixable": false,
+      "message": "cognitive complexity 20 exceeds 15"
+    },
+    {
+      "rule": "complexity/cyclomatic",
+      "severity": "error",
+      "path": "lib/printer_ops/inspection_motion.py",
+      "line": 23,
+      "function": "plan",
+      "value": 22,
+      "limit": 20,
+      "fixable": false,
+      "message": "cyclomatic complexity 22 exceeds 20"
+    },
+    {
+      "rule": "complexity/cognitive",
+      "severity": "error",
+      "path": "lib/printer_ops/vision_benchmark.py",
+      "line": 90,
+      "function": "sequence_metrics",
+      "value": 20,
+      "limit": 15,
+      "fixable": false,
+      "message": "cognitive complexity 20 exceeds 15"
+    },
+    {
+      "rule": "complexity/cognitive",
+      "severity": "error",
+      "path": "lib/printer_ops/vision_reconstruct.py",
+      "line": 12,
+      "function": "triangulate",
+      "value": 19,
+      "limit": 15,
+      "fixable": false,
+      "message": "cognitive complexity 19 exceeds 15"
+    }
+  ],
+  "skipped": [],
+  "incomplete": [],
+  "fix": {
+    "requested": false,
+    "applied": [],
+    "reverted": [],
+    "unresolved": [],
+    "notes": [],
+    "analyzer_rerun": false
+  },
+  "summary": {
+    "files_considered": 5,
+    "errors": 5,
+    "warnings": 0,
+    "incomplete": 0,
+    "fixed": 0
+  }
+}

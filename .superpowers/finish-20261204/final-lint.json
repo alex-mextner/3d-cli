@@ -1,0 +1,311 @@
+{
+  "schema": "rig-lint-check/v1",
+  "ok": false,
+  "exit_code": 1,
+  "staged": true,
+  "analyzer": {
+    "name": "cccc",
+    "version": "1.8.4",
+    "path": "/home/ultra/.local/share/rig/cccc/v1.8.4/cccc",
+    "sha256": "e09bc0ec6e9b8e55a57188b0137fdb38a11bba3cc115be8f6ef28df7f4a1d578",
+    "verified": true
+  },
+  "config": {
+    "enabled": true,
+    "complexity": {
+      "enabled": true,
+      "max_cognitive": 15,
+      "max_cyclomatic": 20
+    },
+    "codehygiene": {
+      "enabled": true,
+      "timeout_seconds": 10,
+      "gate": false
+    },
+    "file_lines": {
+      "enabled": true,
+      "warn_above": 1200,
+      "error_above": 2400,
+      "exempt_extensions": [
+        "json",
+        "lock"
+      ],
+      "exempt_filenames": [
+        "pnpm-lock.yaml",
+        "go.sum",
+        "go.work.sum"
+      ]
+    }
+  },
+  "checks": {
+    "complexity": {
+      "status": "fail"
+    },
+    "file_lines": {
+      "status": "pass"
+    },
+    "codehygiene": {
+      "enabled": true,
+      "gate": false,
+      "status": "incomplete",
+      "model": {
+        "name": "codehygiene",
+        "version": "0.4.0",
+        "revision": "423c7e1f02ef409bbaea209268bfcde36e0f1cb0"
+      },
+      "score_is_defect_probability": false,
+      "files": [
+        {
+          "path": "lib/commands/vision_inspect.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 157,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "lib/commands/vision_inspect_analyze.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 173,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "lib/printer_ops/vision_multiview.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 182,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "lib/printer_ops/vision_reconstruct.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 94,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 815,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "lib/vision_detect.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 1688,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 241,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/e2e/test_vision_multiview_workflows.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 132,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 222,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/test_topcam_v4l2_layout.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 27,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/test_vision_analyze_inputs.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 134,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/test_vision_inspect_cli.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 72,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/test_vision_multiview.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 115,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/test_vision_quality.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 256,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        },
+        {
+          "path": "tests/test_vision_reconstruct.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 82,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "Command '['/home/ultra/.local/share/uv/tools/hyper-rig/bin/python', '-I', '-S', '-B', '/home/ultra/.local/share/uv/tools/hyper-rig/lib/python3.14/site-packages/riglib/codehygiene_worker.py', '/tmp/rig-codehygiene-ezc39v7_/request.json']'...",
+          "detail_truncated": true
+        }
+      ],
+      "findings": [],
+      "assessed_files": 0,
+      "eligible_files": 15,
+      "excluded_files": 3,
+      "file_counts": {
+        "incomplete": 15
+      },
+      "reason_counts": {
+        "aggregate-time-budget": 15
+      },
+      "finding_count": 0,
+      "omitted_files": 0,
+      "omitted_findings": 0,
+      "report_truncated": true
+    }
+  },
+  "findings": [
+    {
+      "rule": "file-lines/max-lines",
+      "severity": "warning",
+      "path": "lib/vision_detect.py",
+      "line": null,
+      "function": null,
+      "value": 1688,
+      "limit": 1200,
+      "fixable": false,
+      "message": "1688 lines exceeds the warning limit 1200; NEVER delete or lossy-compress comments, docstrings or history to shrink it; split along real seams in small behavior-preserving commits named `refactor: extract X from Y (no behavior change)`."
+    },
+    {
+      "rule": "complexity/cognitive",
+      "severity": "error",
+      "path": "lib/vision_detect.py",
+      "line": 807,
+      "function": "_once_report",
+      "value": 18,
+      "limit": 15,
+      "fixable": false,
+      "message": "cognitive complexity 18 exceeds 15"
+    }
+  ],
+  "skipped": [],
+  "incomplete": [],
+  "fix": {
+    "requested": false,
+    "applied": [],
+    "reverted": [],
+    "unresolved": [],
+    "notes": [],
+    "analyzer_rerun": false
+  },
+  "summary": {
+    "files_considered": 18,
+    "errors": 1,
+    "warnings": 1,
+    "incomplete": 0,
+    "fixed": 0
+  }
+}

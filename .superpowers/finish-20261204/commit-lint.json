@@ -1,0 +1,1087 @@
+{
+  "schema": "rig-lint-check/v1",
+  "ok": true,
+  "exit_code": 0,
+  "staged": true,
+  "analyzer": {
+    "name": "cccc",
+    "version": "1.8.4",
+    "path": "/home/ultra/.local/share/rig/cccc/v1.8.4/cccc",
+    "sha256": "e09bc0ec6e9b8e55a57188b0137fdb38a11bba3cc115be8f6ef28df7f4a1d578",
+    "verified": true
+  },
+  "config": {
+    "enabled": true,
+    "complexity": {
+      "enabled": true,
+      "max_cognitive": 15,
+      "max_cyclomatic": 20
+    },
+    "codehygiene": {
+      "enabled": true,
+      "timeout_seconds": 10,
+      "gate": false
+    },
+    "file_lines": {
+      "enabled": true,
+      "warn_above": 1200,
+      "error_above": 2400,
+      "exempt_extensions": [
+        "json",
+        "lock"
+      ],
+      "exempt_filenames": [
+        "pnpm-lock.yaml",
+        "go.sum",
+        "go.work.sum"
+      ]
+    }
+  },
+  "checks": {
+    "complexity": {
+      "status": "pass"
+    },
+    "file_lines": {
+      "status": "pass"
+    },
+    "codehygiene": {
+      "enabled": true,
+      "gate": false,
+      "status": "incomplete",
+      "model": {
+        "name": "codehygiene",
+        "version": "0.4.0",
+        "revision": "423c7e1f02ef409bbaea209268bfcde36e0f1cb0"
+      },
+      "score_is_defect_probability": false,
+      "files": [
+        {
+          "path": "lib/commands/vision_inspect.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "model-column-limit-128"
+          ],
+          "total_lines": 157,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.5235,
+          "finding_count": 2
+        },
+        {
+          "path": "lib/commands/vision_inspect_analyze.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "model-column-limit-128"
+          ],
+          "total_lines": 173,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.6294,
+          "finding_count": 1
+        },
+        {
+          "path": "lib/printer_ops/vision_multiview.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 182,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.7697,
+          "finding_count": 1
+        },
+        {
+          "path": "lib/printer_ops/vision_reconstruct.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 94,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.6968,
+          "finding_count": 1
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 815,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.3577,
+          "finding_count": 34
+        },
+        {
+          "path": "lib/vision_detect.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "model-incomplete"
+          ],
+          "total_lines": 1694,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "MemoryError"
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 241,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.3567,
+          "finding_count": 16
+        },
+        {
+          "path": "tests/e2e/test_vision_multiview_workflows.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 132,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.6411,
+          "finding_count": 3
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 859,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.4232,
+          "finding_count": 28
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 222,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.5906,
+          "finding_count": 12
+        },
+        {
+          "path": "tests/test_topcam_v4l2_layout.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 27,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "aggregate-time-budget"
+        },
+        {
+          "path": "tests/test_vision_analyze_inputs.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 134,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "aggregate-time-budget"
+        },
+        {
+          "path": "tests/test_vision_inspect_cli.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 72,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "aggregate-time-budget"
+        },
+        {
+          "path": "tests/test_vision_multiview.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 115,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "aggregate-time-budget"
+        },
+        {
+          "path": "tests/test_vision_quality.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 256,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "aggregate-time-budget"
+        },
+        {
+          "path": "tests/test_vision_reconstruct.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "aggregate-time-budget"
+          ],
+          "total_lines": 82,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "aggregate-time-budget"
+        }
+      ],
+      "findings": [
+        {
+          "path": "lib/commands/vision_inspect.py",
+          "line": 19,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/vision_inspect.py",
+          "line": 23,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/commands/vision_inspect_analyze.py",
+          "line": 109,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/vision_multiview.py",
+          "line": 166,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.7237
+        },
+        {
+          "path": "lib/printer_ops/vision_reconstruct.py",
+          "line": 74,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8707
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 251,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8867
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 252,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8837
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 433,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6466
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 444,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8852
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 446,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9257
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 447,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9074
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 448,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 467,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6466
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 484,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.849
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 485,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9047
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 486,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6905
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 488,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.7691
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 489,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9203
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 490,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.933
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 491,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 492,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 493,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 547,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8507
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 620,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 621,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 622,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 623,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 624,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 625,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 626,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 663,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.7905
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 664,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9224
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 665,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9174
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 666,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 686,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.7792
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 687,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9174
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 688,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9339
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 689,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/topcam/v4l2.py",
+          "line": 690,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 4,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 5,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 7,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8319
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 13,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8319
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 15,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 16,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 17,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 19,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.7817
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 22,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 23,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 26,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 43,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 54,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 55,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 177,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/vision_quality.py",
+          "line": 236,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "tests/e2e/test_vision_multiview_workflows.py",
+          "line": 7,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/e2e/test_vision_multiview_workflows.py",
+          "line": 19,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/e2e/test_vision_multiview_workflows.py",
+          "line": 62,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 116,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 196,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 227,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 239,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 252,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 299,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 309,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 318,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 320,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 324,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 338,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 354,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 381,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 388,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 404,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 431,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 443,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 449,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 457,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 466,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.7509
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 487,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 548,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 573,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 636,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 747,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 783,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 806,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_printer_vision_cycle.py",
+          "line": 848,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 43,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 62,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 79,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 110,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 128,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 145,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 152,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 163,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 181,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 192,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 210,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "tests/test_topcam_v4l2.py",
+          "line": 221,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.6015
+        }
+      ],
+      "assessed_files": 9,
+      "eligible_files": 16,
+      "excluded_files": 3,
+      "file_counts": {
+        "incomplete": 12,
+        "advisory": 4
+      },
+      "reason_counts": {
+        "model-column-limit-128": 2,
+        "lossy-non-ascii-encoding": 3,
+        "model-incomplete": 1,
+        "aggregate-time-budget": 6
+      },
+      "finding_count": 98,
+      "omitted_files": 0,
+      "omitted_findings": 0,
+      "report_truncated": false
+    }
+  },
+  "findings": [
+    {
+      "rule": "file-lines/max-lines",
+      "severity": "warning",
+      "path": "lib/vision_detect.py",
+      "line": null,
+      "function": null,
+      "value": 1694,
+      "limit": 1200,
+      "fixable": false,
+      "message": "1694 lines exceeds the warning limit 1200; NEVER delete or lossy-compress comments, docstrings or history to shrink it; split along real seams in small behavior-preserving commits named `refactor: extract X from Y (no behavior change)`."
+    }
+  ],
+  "skipped": [],
+  "incomplete": [],
+  "fix": {
+    "requested": false,
+    "applied": [],
+    "reverted": [],
+    "unresolved": [],
+    "notes": [],
+    "analyzer_rerun": false
+  },
+  "summary": {
+    "files_considered": 19,
+    "errors": 0,
+    "warnings": 1,
+    "incomplete": 0,
+    "fixed": 0
+  }
+}
