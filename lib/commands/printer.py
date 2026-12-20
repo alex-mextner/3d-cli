@@ -790,6 +790,8 @@ def _cmd_bed(argv: list[str]) -> int:
     from cli.pyrun import exec_tool
     from printer_ops.bed import BED_DEPS, BED_TOOL
 
+    if argv and argv[0] == "inspect":
+        return exec_tool(BED_DEPS, "bed_inspect.py", argv[1:])
     return exec_tool(BED_DEPS, BED_TOOL, argv)
 
 

@@ -1570,3 +1570,60 @@ Stationarity uses both the commanded endpoint and `motion_report` live position/
 move. Motion scheduled between the two exposure samples invalidates the frame even if the
 head returned to the same coordinates. These are firmware estimates, not encoder measurements.
 The admission guard issues GET queries only.
+
+### Bed inspection series (dirty-bed pause investigation)
+
+`3d printer bed inspect u1 --json` captures three fresh illuminated raw images with telemetry before
+and after each exposure, a contact sheet and `report.json`. It may photograph a paused or printing
+printer, but those frames are **diagnostic only**: it never declares an active bed empty and never moves,
+resumes, cancels, homes, or publishes a new reference. It leaves an interrupted capture's partial report
+UNKNOWN and retains the images. `--frames 3..9` controls the sample count; `--out DIR` must be a new directory.
+
+`3d printer bed inspect u1 --heights 30,60 --part-height 0` is a read-only plan. Only after confirming
+that the given part-height upper bound is correct, and with the printer idle, axes homed and the head
+at a visually verified configured `watch.bed.reference_park_xy`, `--yes` performs the scan. The whole
+height list is validated before the first move. The existing guarded Z-move and physical-Z restoration
+code protects the excursion; a new print or changed coordinate frame blocks moves. An unrestored bed
+retains its recovery marker and is never reported clear. No paused-print motion exception exists.
+
+A clear result needs at least three distinct, recent, lit frames at **each** requested view, valid matching
+references, a visible build plate (>=85%), consistent Z, verified stationary head and an unchanged job.
+A missing/old reference, corrupt or frozen camera, poor exposure or contradictory frames yields UNKNOWN;
+that result must not be converted into an empty-bed authorization. Two trustworthy consistent occupied
+frames preserve an obstacle warning. Use `3d printer bed inspect --report DIR/report.json` for an offline,
+historical re-evaluation with raw-image hash checking; it never claims to inspect the bed now.
+
+U1 startup nuance: the native dirty-bed routine uses temporary Z coordinates and clears Z homing when
+finished. In job 0000A8 (2026-12-03), a final `item` covered 99.54% of the camera frame after two zero-item
+frames and abnormal-image errors. This is suspicious, not proof of either an obstacle or its absence.
+Do not send G28/G1 to a paused bed to resolve it. Inspect actual lit frames, check the exact startup
+position and native resume macro, and require current owner authorization for native RESUME. Firmware
+obstacle protection remains enabled. Native near-full-frame item warnings now explicitly request inspection.
+
+Multiple heights provide comparison evidence, **not a verified 3D reconstruction**. A stationary camera
+plus arbitrary head motion is not stereo. A geometry-based reconstruction needs trusted camera/bed poses,
+correspondences and coverage; featureless/occluded areas remain unknown even with such a model.
+
+### Automatic dirty-bed pause evidence
+
+With `watch.bed.enabled: true`, the normal `3d printer watch` service attaches a
+stationary inspection sink for full-access Moonraker printers. Native U1 exception
+532/code 1 or a corresponding paused-state event starts a bounded evidence worker,
+not a motion/recovery action. Ordinary alert delivery is not blocked. Repeated
+notifications are coalesced while the capture is running and for that pause.
+
+The child uses `bed inspect NAME --paused-file FILE --frames 3`: before changing
+the light or grabbing frames it requires that exact file, a ready printer, the
+native dirty-bed exception and a real inactive-SD-card pause. A resumed/different
+job refuses the capture. Three original JPEGs, exposure telemetry, light readback,
+a contact sheet, the trigger event and failure logs are retained under the bed
+evidence directory's `automatic/NAME/` subdirectory. Collection times out after
+90 seconds; incomplete collection is not clearance. The `bed_inspection` event
+links this evidence. The diagnostic result is always UNKNOWN, never an automatic
+resume, cancel, reference publication or proof of an empty bed.
+
+Multi-height scans remain **idle-only**, with trusted XYZ, verified parking and
+explicit object-height clearance. No scan is allowed during a native startup pause
+where Z has been marked unhomed; displayed/synthetic coordinates are not an absolute
+position measurement. The empty-bed baselines must be taken later, with the plate
+physically clear and the head safely parked; this cannot be done over a running print.

@@ -360,6 +360,7 @@ class CameraCheck:
         run_dir.mkdir(parents=True, exist_ok=True)
         self.n = 0
         self.last_sha: str | None = None
+        self.selection_key: Any = None
 
     @property
     def reference(self) -> dict[str, Any] | None:
@@ -441,6 +442,26 @@ class CameraCheck:
             self.dir / f"annotated-{self.n % 6}.jpg",
         )
         frame.write_bytes(jpeg)
+        # Selection comes from the same live GET as this observation's filename.
+        selection_args: list[str] = []
+        relearn_selection = False
+        if "object_selection" in o.extra:
+            from printer_ops.object_selection import parse_selection
+            try:
+                selection = parse_selection(o.extra["object_selection"])
+            except ValueError as exc:
+                return PartReading("blind", {"reason": str(exc)}, str(frame))
+            key = (o.filename, selection)
+            if self.selection_key != key:
+                self.archive_state(False)
+                relearn_selection = True
+                self.selection_key = key
+            context_path = self.dir / "object-context.json"
+            context_path.write_text(json.dumps({"filename": o.filename,
+                "frame_sha256": sha, "selection": o.extra["object_selection"]}))
+            selection_args = ["--object-context", str(context_path), "--job", o.filename or ""]
+        elif self.selection_key is not None:
+            return PartReading("blind", {"reason": "object selection telemetry unavailable"}, str(frame))
         argv = [
             "check",
             self.name,
@@ -470,7 +491,9 @@ class CameraCheck:
             argv += ["--prev-ref", str(cached["id"])]
             if isinstance(cached.get("generation"), int):
                 argv += ["--prev-generation", str(cached["generation"])]
-        nums = self.tool(argv)
+        nums = self.tool(argv + selection_args)
+        if relearn_selection:
+            nums["relearn"] = "active/excluded object selection changed; old footprint and votes discarded"
         if (relearn := self.keep_reference(nums)) is not None:
             nums["relearn"] = relearn
         return PartReading(
@@ -610,6 +633,8 @@ class JobWatch:
             **({"baseline.jpg": str(baseline)} if baseline.is_file() else {}),
             **({"baseline.json": str(receipt)} if receipt.is_file() else {}),
             "footprint.png": str(self.camera.dir / "footprint.png"),
+            **({"object-context.json": str(self.camera.dir / "object-context.json")}
+               if (self.camera.dir / "object-context.json").is_file() else {}),
         }
 
     def poll(self, now: float) -> Observation | None:

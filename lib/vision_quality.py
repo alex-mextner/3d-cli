@@ -80,6 +80,7 @@ class QualityTier:
             None  # the first frame of the print at 480 px, its Z
         )
         self.last: dict[str, Any] = {}
+        self._selection_key: Any = None
 
     # -- print boundaries
 
@@ -116,11 +117,33 @@ class QualityTier:
                 "reason": "no print position context (the plate region needs the Z)",
             }
             return []
+        if not ctx.filename:
+            self.last = {
+                "status": "not_applicable",
+                "reason": "no print job; not a printed-surface assessment",
+            }
+            return []
+        key = (ctx.filename, ctx.selection)
+        if key != self._selection_key:
+            self.reset_print()
+            self._selection_key = key
         import print_quality as PQ
 
         img = PQ.prepare(bgr)
         shape = (img.shape[0], img.shape[1])
         region = PQ.shrink(PQ.device_region(self.device, ctx.z, shape))
+        if ctx.selection is not None and ctx.selection.excluded_names:
+            import bed_state as BS
+            from vision_exclusions import ignored_mask
+            if ctx.selection.all_excluded:
+                self.last = {"status": "not_applicable", "reason": "all objects intentionally excluded"}
+                return []
+            try:
+                cam = BS.camera_model(self.device, BS.bed_config(self.device))
+                region &= ignored_mask(ctx.selection, cam, ctx.z, shape) == 0
+            except ValueError as exc:
+                self.last = {"status": "blind", "reason": str(exc)}
+                return []
         numbers, flecks = PQ.measure(
             img, region, f"plate surface of {self.device.name} at Z {ctx.z:g}"
         )

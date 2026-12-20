@@ -608,6 +608,7 @@ def measure_frame(
     track: Track | None = None,
     min_view: float = MIN_VIEW,
     z_tol: float = Z_TOL_MM,
+    object_selection: Any = None,
 ) -> tuple[dict[str, Any], np.ndarray | None, np.ndarray | None]:
     """(numbers, changed mask, region) for one frame against the job's baseline. Numbers `status` is `ok`
     or `blind` (with `reason`); `warp` (ok, no calibration) / `pose` (ok, calibrated) is what to save with the
@@ -652,6 +653,23 @@ def measure_frame(
     if isinstance(carried, str):
         return blind(carried, view=seen, coverage=round(cover, 3)), None, None
     region = al.region & al.valid
+    selection_info: dict[str, Any] = {}
+    if object_selection is not None:
+        from printer_ops.object_selection import parse_selection
+        from vision_exclusions import ignored_mask, trim_presence
+        try:
+            selection = parse_selection(object_selection)
+            selection_info = {"excluded_objects": list(selection.excluded_names),
+                              "active_objects": list(selection.active_names)}
+            if selection.all_excluded:
+                return blind("all objects intentionally excluded; no expected part", **selection_info), None, None
+            ignored = ignored_mask(selection, cam, z, img.shape[:2])
+        except ValueError as exc:
+            return blind(str(exc)), None, None
+        _, carried, region = trim_presence(region, carried, region, ignored)
+        if carried is not None and not carried.any():
+            carried = None
+            selection_info["relearn"] = "no active pixels left in saved footprint"
     th = B.thresholds_for(cfg)
     d = B.difference(
         al.base, img, region, th.level, th.detrend_px, th.shift_px, th.open_px
@@ -679,6 +697,7 @@ def measure_frame(
         "coverage": round(cover, 3),
         "observable": round(observable, 3),
     }
+    out.update(selection_info)
     out.update(tracking_numbers(al, plate[1]))
     if cam is not None:
         out["pose"] = {"kind": "calibrated", "z": z}
@@ -777,6 +796,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--footprint")
     ap.add_argument("--track")
     ap.add_argument("--save-footprint")
+    ap.add_argument("--object-context")
+    ap.add_argument("--job")
     ap.add_argument("--save-track")
     ap.add_argument("--annotated")
     ap.add_argument("--label", default="")
@@ -842,6 +863,15 @@ def run_check(args: argparse.Namespace) -> dict[str, Any]:
 
     device = get_device(args.name)
     jpeg = Path(args.frame).read_bytes()
+    object_selection = None
+    if getattr(args, "object_context", None):
+        try:
+            doc = json.loads(Path(args.object_context).read_text())
+            if doc.get("filename") != args.job or doc.get("frame_sha256") != hashlib.sha256(jpeg).hexdigest():
+                return blind("object selection belongs to another job or frame")
+            object_selection = doc["selection"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            return blind(f"unreadable object selection: {exc}")
     chosen = baseline_for(args, device, jpeg)
     if isinstance(chosen, dict):  # no reference to compare against: blind, with why
         chosen["frame_sha256"] = hashlib.sha256(jpeg).hexdigest()
@@ -863,6 +893,7 @@ def run_check(args: argparse.Namespace) -> dict[str, Any]:
         track=None if switched else read_track(args.track),
         min_view=args.min_view,
         z_tol=args.z_tol,
+        object_selection=object_selection,
     )
     if switched:
         nums["reference_changed"] = switched

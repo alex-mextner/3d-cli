@@ -46,6 +46,8 @@ def query_string(objects: list[str]) -> str:
     """`printer.objects.list` -> the GET query of everything the always-on watch subscribes to, plus the toolhead."""
     sub = moonraker_subscription(objects)
     sub["toolhead"] = ["position", "homed_axes"]
+    if "exclude_object" in objects:
+        sub["exclude_object"] = ["objects", "excluded_objects", "current_object"]
     return "&".join(
         quote(name, safe="") + ("=" + ",".join(fields) if fields else "")
         for name, fields in sub.items()
@@ -113,6 +115,8 @@ class LiveSource:
             file_position(status),
             list(events),
         )
+        if "exclude_object" in self._object_names():
+            o.extra["object_selection"] = status.get("exclude_object")
         if o.layer is None:
             o.layer = self._layer_from_z(o)
         return o

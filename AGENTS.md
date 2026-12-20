@@ -472,3 +472,41 @@ Run the full list, not a subset:
 ## Default delivery to printer memory (owner order 2026-11-30)
 
 For every approved, validated print, upload the ready G-code to the selected printer's local memory even when the owner will start it later from the panel. Verify the remote byte length and SHA-256 by reading the file back where supported; report the exact panel filename, materials, time and required filament. Keep thumbnails. An existing identical uploaded file needs verification, not another upload. Uploading does NOT authorize starting or resuming. Never overwrite a running job or upload while the printer is busy; explicitly report a pending upload instead of claiming it is queued. All editable models and print deliverables stay in `~/xp/garage-band/projects/<project>`; versions belong in Git.
+
+## OWNER_U1_ADHESION_TRAVEL_20261203
+- U1 T1 nozzle is 0.4 mm (owner-confirmed; firmware and ledger agree). Never reintroduce the obsolete 0.2 mm fleet record.
+- All Штампарня jobs: add mouse ears where geometrically possible; use the slicer ear-radius field 6 mm (12 mm diameter). Brim-object gap 0, elephant-foot compensation 0. Check actual first-layer contact, not just UI values. Exceptions (tiny mating surfaces/TPU damage/clearance) require a recorded reason, not silently reverting.
+- U1 after collisions: Normal Lift Z-hop 0.8 mm on all heads, all surfaces. Check BOTH printer and per-filament overrides and actual travel G-code before EVERY job. No Slope/Auto silently overriding it; any exception must be recorded. Disable reduce-infill-retraction, enable avoid-crossing-walls.
+- Prime tower: 8 mm brim, 30 mm tower width, reinforcing ribs, black PLA tower shell; keep prime volume at vendor 45 mm3 unless physically calibrated. Enlarged brim must fit plate and not overlap objects.
+- Do not remove safety-relevant material or prime volume solely to meet a mass target. The failed Ira walls used 0.42 mm skins; use continuous multi-line walls, cross-reinforcement and a strong upper rim, check section coverage in G-code.
+- Camera references ONLY when idle/not paused, plate empty and installed, light ON and read back, head parked away and >=85% plate visible, correct Z and plate recorded. Old unvalidated/dark/mismatched references must not be promoted to valid by assertion.
+- No automatic cancellation or resume. Failed Ira job must not be resumed after owner cleared bed. Only PAUSE/ALERT; cancellation requires fresh named-job owner permission.
+- New render files to Telegram as individual images/albums, NOT render archives. Phone previews USDZ. No commits requested.
+
+Before every U1 upload/start, run python3 ~/.local/share/3d-cli/policies/u1-print-check.py FILE.gcode in addition to native preflight. Must pass or have a documented owner-approved exception. This offline checker never cancels/resumes a print.
+
+
+## NO_CHATGPT_IMAGEGEN — прямое требование пользователя
+- НЕ использовать ChatGPT image_gen / DALL-E для этого проекта, даже для «Blender-style» картинок. Не подменять CAD рендерами выдуманной конструкции.
+- Рендеры, размерные виды, видео и USDZ получать из действительной последней CAD/Blender-модели. Сверять геометрию по хешам источников.
+- Текущая задача меняет только визуальный материал: бордово-малиновый снаружи, чёрный внутри, бежевые ручки. Печатную геометрию, размеры и настройки принтера не менять.
+- В Telegram отправлять отдельные изображения или альбом, видео и USDZ; НЕ архивы рендеров.
+- Draw-cli разрешён только для итогового интерьерного монтажа из настоящего рендера и исходной фотографии Иры; запрещены backend chatgpt/codex/chatgpt-browser. При отсутствии пригодного backend — честный композит настоящего рендера, не выдуманная модель.
+- Демонстрационные предметы имеют документированные размеры и реальные референсы. Неподтверждённые габариты помечать, не уменьшать предметы незаметно ради посадки.
+
+
+## CLOSE_UP_VISIBLE_PRINTS — owner rule 2026-12-04
+For functional printed parts viewed closely, prioritize stable extrusion and clean external surfaces, not merely maximum speed. Use the real latest reinforced CAD; do not revert to thin-wall trials.
+- Prefer Inner/Outer/Inner (`inner-outer-inner wall`) where at least 3 actual paths fit. This is NOT Outer/Inner/Outer. Thin two-path color skins do not acquire a third path merely from the setting. For unsupported overhangs and TPU use Inner/Outer if necessary; inspect paths.
+- Start U1 PLA visible outer walls at 60 mm/s, 1000 mm/s²; top skin 30 mm/s, inner 120 mm/s, 2500 mm/s². These are conservative engineering defaults, not calibrated universal optima. Retain each filament's volumetric cap.
+- Monotonic-line tops, coherent hidden/corner seams, no random seams on display faces; stagger internal seams where suitable. No infill-first by default. Do not turn on Precise Wall as a ritual: it is not a replacement for fit calibration and adds nothing to sandwich ordering in versions where ignored.
+- Variable layer envelope for 0.4 nozzle: 0.08–0.32 mm, first layer 0.20. Use thick layers on simple vertical sections, thin layers on slopes/rounded lips and precision features. Do not use 0.08 everywhere or silently claim a profile is variable: read actual ;HEIGHT and Z paths. Use identical profiles for prime-tower objects; some Snapmaker versions reject different-height objects even with a shared intended profile. Do not remove tower or safety checks to work around that.
+- Ironing only on suitable visible horizontal PLA surfaces after a tuning coupon, not by default on narrow rims, TPU, bridges or functional fits. Scarf seams require tuning; sharp corners can hide standard seams more reliably.
+- U1 hard owner adhesion/travel defaults: ears width6mm, gap0, elephant-foot compensation0; prime tower width30mm/rib, brim8mm, prime45mm³ following prior tower failure; full vertical Normal Lift0.8mm including filament overrides, avoid crossing walls. Check effective final G-code on every print; do not sacrifice bonding for cosmetic settings.
+- User approves print now; no commits requested. Upload files into printer storage with readback before start. Fresh idle/empty bed; fresh lit parked-head references when possible. Only PAUSE on monitor failure, never cancel or automatically resume.
+Sources accessed 2026-12-04:
+https://github.com/OrcaSlicer/OrcaSlicer/wiki/quality_settings_wall_and_surfaces
+https://github.com/OrcaSlicer/OrcaSlicer/wiki/quality_settings_layer_height
+https://github.com/OrcaSlicer/OrcaSlicer/wiki/prepare_variable_layer_height
+https://github.com/OrcaSlicer/OrcaSlicer/wiki/quality_settings_seam
+https://github.com/OrcaSlicer/OrcaSlicer/wiki/quality_settings_ironing

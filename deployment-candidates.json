@@ -1,0 +1,93 @@
+[
+  {
+    "path": "lib/printer_ops/object_selection.py",
+    "expected_live_sha256": null,
+    "actual_live_sha256": null,
+    "patch_sha256": "8ffa009209df31a4e0c7f68f30cfb7f4e4c4d3aed8c7b1e2875971250de9eae8",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/vision_exclusions.py",
+    "expected_live_sha256": null,
+    "actual_live_sha256": null,
+    "patch_sha256": "e9180754b5690f01f90e31fcaaf9270485ad60ef425e799230a7fbb332fd0da5",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/printer_ops/vision.py",
+    "expected_live_sha256": "cd161e87c03fa00a171e6fc31d24e22a09a31ed43d8c9704796828f414e1ac23",
+    "actual_live_sha256": "cd161e87c03fa00a171e6fc31d24e22a09a31ed43d8c9704796828f414e1ac23",
+    "patch_sha256": "522ad451dfcac80f7963b2b2f49385faeb00b4825677c242b0aebc1cd64d1d71",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/vision_detect.py",
+    "expected_live_sha256": "1c2bb31e8b0d084fc3c68337c2f4554ddd40d1ddeec982c370f6fa4985dac8e4",
+    "actual_live_sha256": "1c2bb31e8b0d084fc3c68337c2f4554ddd40d1ddeec982c370f6fa4985dac8e4",
+    "patch_sha256": "9d1dc4532745ecf4e269906d618bff8b184211689c035bd6129fac3027161044",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/printer_ops/jobwatch_sources.py",
+    "expected_live_sha256": "d429ac478bcdca0c26de9edd3f401b1a1c6a7b69d82c5287a0c5b347995ab4f5",
+    "actual_live_sha256": "d429ac478bcdca0c26de9edd3f401b1a1c6a7b69d82c5287a0c5b347995ab4f5",
+    "patch_sha256": "f1165301ddcb6a1ff4f3f16e9cedab44aa33b52085bb40abaf43de6dfdf3699a",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/printer_ops/jobwatch_run.py",
+    "expected_live_sha256": "f81fba2c66de9cfa34368c0c27fca8871f0bc2f05b7da6526c3b18ba767a2b31",
+    "actual_live_sha256": "f81fba2c66de9cfa34368c0c27fca8871f0bc2f05b7da6526c3b18ba767a2b31",
+    "patch_sha256": "b21e263751b27e5b45b181d65b833ea967712907566dc93fc46ac65cef4130d7",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/printer_ops/jobwatch_quality.py",
+    "expected_live_sha256": "372c7fb09a766d0ca549d7bfdc2f26c7e7c35fced567ae1ede2aadf9b8f6608d",
+    "actual_live_sha256": "372c7fb09a766d0ca549d7bfdc2f26c7e7c35fced567ae1ede2aadf9b8f6608d",
+    "patch_sha256": "cdf130c63ed708cf859a01f6f0a9915daceabe8af62d6ec916386b3ff4236bf9",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/print_quality.py",
+    "expected_live_sha256": "14f45ccaab67da6733323e26022cf5e6d67befc560e2ee61595d172ab7512b32",
+    "actual_live_sha256": "14f45ccaab67da6733323e26022cf5e6d67befc560e2ee61595d172ab7512b32",
+    "patch_sha256": "56ed96ed981142363607b818647d828c1113fc584e2ba04658d6ef3a18247b1c",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/bed_part.py",
+    "expected_live_sha256": "c511affeeda249591d98959c9e2041347dffd3005c6c377433e1d8f238843a8b",
+    "actual_live_sha256": "c511affeeda249591d98959c9e2041347dffd3005c6c377433e1d8f238843a8b",
+    "patch_sha256": "b8307c5e7a1e11ff3fed69c05d868e1f6439802b7d3c627f0af9f9d5cc4dc6bd",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/vision_model.py",
+    "expected_live_sha256": "2f2b390c5ddcb8a93a61461286819c6c7f1dd48f092f17a29b6d712913d803f0",
+    "actual_live_sha256": "2f2b390c5ddcb8a93a61461286819c6c7f1dd48f092f17a29b6d712913d803f0",
+    "patch_sha256": "ce324ee0c8df20d810c0d85d83c153879169d15f076462b0eb254fe6f00916a5",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "lib/vision_quality.py",
+    "expected_live_sha256": "491f44ba2718ba6c40828204ead81a1e43a8e5d344662a78f0542c1bd5bb8cfd",
+    "actual_live_sha256": "491f44ba2718ba6c40828204ead81a1e43a8e5d344662a78f0542c1bd5bb8cfd",
+    "patch_sha256": "2cdceacd45d9093fe9e30e8810c6c344aca934c8ebe75487a97d7978ef6c7bec",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "tests/test_vision_excluded_objects.py",
+    "expected_live_sha256": null,
+    "actual_live_sha256": null,
+    "patch_sha256": "72216c9979df5cb58a3ec2b571bde5321d0ed30b01147fda1f4158e57753cef8",
+    "unchanged_since_snapshot": true
+  },
+  {
+    "path": "tools/vision_train/sources.json",
+    "expected_live_sha256": "2efe4382e458aad5eb08ff2792304043dc05de19b0c3947361753e563f8e6057",
+    "actual_live_sha256": "2efe4382e458aad5eb08ff2792304043dc05de19b0c3947361753e563f8e6057",
+    "patch_sha256": "3f905590b04e3890aea0a716f3b7c8efed8b3dcda74ba0f9b91366cd3e56dee9",
+    "unchanged_since_snapshot": true
+  }
+]

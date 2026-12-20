@@ -29,7 +29,7 @@ def _status(state: str) -> dict[str, object]:
     status = u1_status(state, "part.gcode")
     status["gcode_move"] = {"gcode_position": [30.0, 30.0, 5.3, 0.0]}
     status["toolhead"] = {"position": [30.0, 30.0, 10.4, 0.0]}
-    status["exclude_object"] = {"objects": [{"name": "p", "polygon": OBJECT}]}
+    status["exclude_object"] = {"objects": [{"name": "p", "polygon": OBJECT}], "excluded_objects": []}
     return status
 
 

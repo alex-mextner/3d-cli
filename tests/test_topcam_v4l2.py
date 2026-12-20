@@ -29,6 +29,8 @@ def _armhf(cls: Any) -> Any:
         }
         if hasattr(cls, "_pack_"):
             attrs["_pack_"] = cls._pack_
+        if hasattr(cls, "_layout_"):
+            attrs["_layout_"] = cls._layout_
         base = ctypes.Union if issubclass(cls, ctypes.Union) else ctypes.Structure
         return type(cls.__name__ + "32", (base,), attrs)
     return cls
@@ -189,20 +191,29 @@ def test_control_info_as_dict_names_the_alias() -> None:
 
 def test_locked_resets_every_control_to_the_camera_defaults() -> None:
     cam = FakeCamera()
-    cam.values.update(focus_auto=0, focus=40, exposure_auto=1, exposure=900, brightness=10)  # left by someone
+    cam.values.update(
+        focus_auto=0, focus=40, exposure_auto=1, exposure=900, brightness=10
+    )  # left by someone
     dev = FakeDevice(cam, cam.path)
     with v4l2.locked(dev, v4l2.Lock(focus=100, exposure=300, wb=5000)) as got:
         assert cam.values["focus"] == 100 and cam.values["exposure"] == 300
-        assert cam.values["brightness"] == 128  # reset before the lock, not the stale 10
+        assert (
+            cam.values["brightness"] == 128
+        )  # reset before the lock, not the stale 10
     assert got["focus_absolute"] == 100
     defaults = {c[0]: c[7] for c in C920_CONTROLS}
-    assert cam.values == defaults  # autofocus/auto exposure/auto WB back on, factory values
+    assert (
+        cam.values == defaults
+    )  # autofocus/auto exposure/auto WB back on, factory values
 
 
 def test_locked_resets_even_when_the_block_fails() -> None:
     cam = FakeCamera()
     dev = FakeDevice(cam, cam.path)
-    with pytest.raises(RuntimeError, match="boom"), v4l2.locked(dev, v4l2.Lock(focus=60, exposure=200)):
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        v4l2.locked(dev, v4l2.Lock(focus=60, exposure=200)),
+    ):
         raise RuntimeError("boom")
     assert cam.values == {c[0]: c[7] for c in C920_CONTROLS}
 

@@ -227,6 +227,21 @@
       ],
       "publish": false,
       "note": "event frames saved by the live loop: detection boxes are drawn on them, so they are never published"
+    },
+    {
+      "id": "ira-20261206-detached-excluded",
+      "glob": "/home/ultra/.local/share/3d-cli/vision/incidents/ira-20261206-detached-excluded/owner-training.webp",
+      "label": "part_detached",
+      "printer": "snapmaker-u1",
+      "group": "u1-job-0000AA-ira-insert",
+      "split": "train",
+      "keep": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "publish": false
     }
   ],
   "third_party": {
