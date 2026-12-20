@@ -1,0 +1,1346 @@
+{
+  "schema": "rig-lint-check/v1",
+  "ok": true,
+  "exit_code": 0,
+  "staged": true,
+  "analyzer": {
+    "name": "cccc",
+    "version": "1.8.4",
+    "path": "/home/ultra/.local/share/rig/cccc/v1.8.4/cccc",
+    "sha256": "e09bc0ec6e9b8e55a57188b0137fdb38a11bba3cc115be8f6ef28df7f4a1d578",
+    "verified": true
+  },
+  "config": {
+    "enabled": true,
+    "complexity": {
+      "enabled": true,
+      "max_cognitive": 15,
+      "max_cyclomatic": 20
+    },
+    "codehygiene": {
+      "enabled": true,
+      "timeout_seconds": 10,
+      "gate": false
+    },
+    "file_lines": {
+      "enabled": true,
+      "warn_above": 1200,
+      "error_above": 2400,
+      "exempt_extensions": [
+        "json",
+        "lock"
+      ],
+      "exempt_filenames": [
+        "pnpm-lock.yaml",
+        "go.sum",
+        "go.work.sum"
+      ]
+    }
+  },
+  "checks": {
+    "complexity": {
+      "status": "pass"
+    },
+    "file_lines": {
+      "status": "pass"
+    },
+    "codehygiene": {
+      "enabled": true,
+      "gate": false,
+      "status": "incomplete",
+      "model": {
+        "name": "codehygiene",
+        "version": "0.4.0",
+        "revision": "423c7e1f02ef409bbaea209268bfcde36e0f1cb0"
+      },
+      "score_is_defect_probability": false,
+      "files": [
+        {
+          "path": "lib/bed_inspect.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 469,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.4665,
+          "finding_count": 11
+        },
+        {
+          "path": "lib/bed_state.py",
+          "status": "incomplete",
+          "coverage": "none",
+          "reasons": [
+            "model-incomplete"
+          ],
+          "total_lines": 2184,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "detail": "MemoryError"
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "model-column-limit-128",
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 953,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.0121,
+          "finding_count": 155
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_auto.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 226,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.7267,
+          "finding_count": 2
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 175,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.3529,
+          "finding_count": 10
+        },
+        {
+          "path": "lib/printer_ops/bed_inspection.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 152,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.7431,
+          "finding_count": 1
+        },
+        {
+          "path": "lib/printer_ops/vision.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 947,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.3891,
+          "finding_count": 38
+        },
+        {
+          "path": "lib/printer_ops/watch.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "model-column-limit-128",
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 943,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.0212,
+          "finding_count": 100
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 767,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.0418,
+          "finding_count": 45
+        },
+        {
+          "path": "tests/bed_inspect_fakes.py",
+          "status": "clean",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 117,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.8646,
+          "finding_count": 0
+        },
+        {
+          "path": "tests/e2e/test_bed_inspect_workflows.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 106,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.2673,
+          "finding_count": 9
+        },
+        {
+          "path": "tests/test_bed_inspect.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 251,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.3216,
+          "finding_count": 22
+        },
+        {
+          "path": "tests/test_bed_inspect_auto.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 200,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.6708,
+          "finding_count": 6
+        },
+        {
+          "path": "tests/test_bed_inspection.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 96,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.546,
+          "finding_count": 7
+        },
+        {
+          "path": "tests/test_printer_vision.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "model-column-limit-128",
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 853,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.0304,
+          "finding_count": 71
+        },
+        {
+          "path": "tests/test_printer_watch.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 1286,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.0466,
+          "finding_count": 128
+        }
+      ],
+      "findings": [
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 174,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9089
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 175,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9292
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 176,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9369
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 177,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 178,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 188,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6715
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 260,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 261,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 265,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 266,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 267,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 1,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 14,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 15,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 25,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 61,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 62,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6171
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 63,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9239
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 64,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9308
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 65,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 66,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 67,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 68,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 69,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 70,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 71,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 72,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 73,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 74,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.5582
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 75,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 76,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 77,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 78,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 79,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 80,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 81,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 83,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 84,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 86,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 87,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 88,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 89,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 91,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8927
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 93,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.5839
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 94,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8825
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 96,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.5928
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 97,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.5928
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 98,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 99,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9239
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 100,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9308
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 101,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 102,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 103,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 104,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 106,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 107,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 108,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 109,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 110,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 111,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 112,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 113,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 114,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 115,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 116,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 117,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8319
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 118,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 119,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 120,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 121,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 122,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 123,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 125,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 126,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 127,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 128,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 129,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 130,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 131,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 132,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 133,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 134,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 135,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 136,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 137,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 138,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 139,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 140,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 141,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 142,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 143,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 144,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 145,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 146,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 148,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 149,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 150,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 151,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 153,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8927
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 155,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6408
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 156,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8927
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 157,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9052
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 159,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6171
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 160,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6171
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 161,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9052
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 162,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9136
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 164,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 165,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 166,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 167,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 168,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 169,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 170,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 171,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 172,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 173,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 175,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 177,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 178,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 190,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 201,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 203,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 217,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9936
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 218,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8721
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 219,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9294
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 220,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8987
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 240,
+          "rule": "codehygiene/poor_naming",
+          "message": "Over-abstracted (*Factory), cryptic short name, or magic index",
+          "severity": "advisory",
+          "model_activation": 0.8699
+        },
+        {
+          "path": "lib/commands/printer.py",
+          "line": 261,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        }
+      ],
+      "assessed_files": 15,
+      "eligible_files": 16,
+      "excluded_files": 4,
+      "file_counts": {
+        "advisory": 9,
+        "incomplete": 6,
+        "clean": 1
+      },
+      "reason_counts": {
+        "model-incomplete": 1,
+        "model-column-limit-128": 3,
+        "lossy-non-ascii-encoding": 5
+      },
+      "finding_count": 605,
+      "omitted_files": 0,
+      "omitted_findings": 477,
+      "report_truncated": true
+    }
+  },
+  "findings": [
+    {
+      "rule": "file-lines/max-lines",
+      "severity": "warning",
+      "path": "docs/commands/printer.md",
+      "line": null,
+      "function": null,
+      "value": 1629,
+      "limit": 1200,
+      "fixable": false,
+      "message": "1629 lines exceeds the warning limit 1200; NEVER delete or lossy-compress comments, docstrings or history to shrink it; split along real seams in small behavior-preserving commits named `refactor: extract X from Y (no behavior change)`."
+    },
+    {
+      "rule": "file-lines/max-lines",
+      "severity": "warning",
+      "path": "lib/bed_state.py",
+      "line": null,
+      "function": null,
+      "value": 2184,
+      "limit": 1200,
+      "fixable": false,
+      "message": "2184 lines exceeds the warning limit 1200; NEVER delete or lossy-compress comments, docstrings or history to shrink it; split along real seams in small behavior-preserving commits named `refactor: extract X from Y (no behavior change)`."
+    },
+    {
+      "rule": "file-lines/max-lines",
+      "severity": "warning",
+      "path": "tests/test_printer_watch.py",
+      "line": null,
+      "function": null,
+      "value": 1286,
+      "limit": 1200,
+      "fixable": false,
+      "message": "1286 lines exceeds the warning limit 1200; NEVER delete or lossy-compress comments, docstrings or history to shrink it; split along real seams in small behavior-preserving commits named `refactor: extract X from Y (no behavior change)`."
+    }
+  ],
+  "skipped": [],
+  "incomplete": [],
+  "fix": {
+    "requested": false,
+    "applied": [],
+    "reverted": [],
+    "unresolved": [],
+    "notes": [],
+    "analyzer_rerun": false
+  },
+  "summary": {
+    "files_considered": 20,
+    "errors": 0,
+    "warnings": 3,
+    "incomplete": 0,
+    "fixed": 0
+  }
+}

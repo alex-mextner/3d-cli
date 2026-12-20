@@ -1,0 +1,743 @@
+{
+  "schema": "rig-lint-check/v1",
+  "ok": false,
+  "exit_code": 1,
+  "staged": false,
+  "analyzer": {
+    "name": "cccc",
+    "version": "1.8.4",
+    "path": "/home/ultra/.local/share/rig/cccc/v1.8.4/cccc",
+    "sha256": "e09bc0ec6e9b8e55a57188b0137fdb38a11bba3cc115be8f6ef28df7f4a1d578",
+    "verified": true
+  },
+  "config": {
+    "enabled": true,
+    "complexity": {
+      "enabled": true,
+      "max_cognitive": 15,
+      "max_cyclomatic": 20
+    },
+    "codehygiene": {
+      "enabled": true,
+      "timeout_seconds": 10,
+      "gate": false
+    },
+    "file_lines": {
+      "enabled": true,
+      "warn_above": 1200,
+      "error_above": 2400,
+      "exempt_extensions": [
+        "json",
+        "lock"
+      ],
+      "exempt_filenames": [
+        "pnpm-lock.yaml",
+        "go.sum",
+        "go.work.sum"
+      ]
+    }
+  },
+  "checks": {
+    "complexity": {
+      "status": "fail"
+    },
+    "file_lines": {
+      "status": "pass"
+    },
+    "codehygiene": {
+      "enabled": true,
+      "gate": false,
+      "status": "incomplete",
+      "model": {
+        "name": "codehygiene",
+        "version": "0.4.0",
+        "revision": "423c7e1f02ef409bbaea209268bfcde36e0f1cb0"
+      },
+      "score_is_defect_probability": false,
+      "files": [
+        {
+          "path": "lib/bed_inspect.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 469,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.4665,
+          "finding_count": 11
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_auto.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 226,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.7267,
+          "finding_count": 2
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 175,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.3529,
+          "finding_count": 10
+        },
+        {
+          "path": "lib/printer_ops/bed_inspection.py",
+          "status": "advisory",
+          "coverage": "full",
+          "reasons": [],
+          "total_lines": 140,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.7356,
+          "finding_count": 1
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "status": "incomplete",
+          "coverage": "partial",
+          "reasons": [
+            "lossy-non-ascii-encoding"
+          ],
+          "total_lines": 759,
+          "assessed_line_limit": 2048,
+          "assessed_column_limit": 128,
+          "score": 0.0446,
+          "finding_count": 47
+        }
+      ],
+      "findings": [
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 174,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9089
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 175,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9292
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 176,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9369
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 177,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 178,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 188,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.6715
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 260,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 261,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 265,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 266,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/bed_inspect.py",
+          "line": 267,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_auto.py",
+          "line": 29,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_auto.py",
+          "line": 61,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 21,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 27,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8919
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 28,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8919
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 29,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8919
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 30,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 31,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 32,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 33,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 94,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/bed_inspect_capture.py",
+          "line": 131,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8796
+        },
+        {
+          "path": "lib/printer_ops/bed_inspection.py",
+          "line": 114,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 32,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8533
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 71,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 72,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 113,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.7768
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 115,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8391
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 116,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8441
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 117,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8732
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 118,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9324
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 119,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9348
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 120,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 121,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 122,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 123,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 124,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.937
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 125,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 126,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 128,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 129,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 130,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.9213
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 131,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 194,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.851
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 222,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.851
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 255,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 286,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 292,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 293,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.851
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 300,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8533
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 346,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 381,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8683
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 382,
+          "rule": "codehygiene/cramped_layout",
+          "message": "Unbroken statement wall or inconsistent indent",
+          "severity": "advisory",
+          "model_activation": 0.8683
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 494,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8787
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 495,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8787
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 498,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 499,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 500,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.902
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 522,
+          "rule": "codehygiene/deep_nesting",
+          "message": "Deep nesting; flatten with guard clauses",
+          "severity": "advisory",
+          "model_activation": 0.8507
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 531,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 554,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 573,
+          "rule": "codehygiene/swallowed_error",
+          "message": "Ignored error or silent fallback value",
+          "severity": "advisory",
+          "model_activation": 0.8173
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 631,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.5582
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 655,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 673,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8808
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 674,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.8533
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 730,
+          "rule": "codehygiene/duplicate_block",
+          "message": "Duplicated logic block",
+          "severity": "advisory",
+          "model_activation": 0.7539
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 731,
+          "rule": "codehygiene/duplicate_block",
+          "message": "Duplicated logic block",
+          "severity": "advisory",
+          "model_activation": 0.8623
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 732,
+          "rule": "codehygiene/duplicate_block",
+          "message": "Duplicated logic block",
+          "severity": "advisory",
+          "model_activation": 0.8623
+        },
+        {
+          "path": "lib/printer_ops/watch_run.py",
+          "line": 744,
+          "rule": "codehygiene/dense_line",
+          "message": "Long line, chained calls, or nested ternary",
+          "severity": "advisory",
+          "model_activation": 0.5582
+        }
+      ],
+      "assessed_files": 5,
+      "eligible_files": 5,
+      "excluded_files": 0,
+      "file_counts": {
+        "advisory": 4,
+        "incomplete": 1
+      },
+      "reason_counts": {
+        "lossy-non-ascii-encoding": 1
+      },
+      "finding_count": 71,
+      "omitted_files": 0,
+      "omitted_findings": 0,
+      "report_truncated": false
+    }
+  },
+  "findings": [
+    {
+      "rule": "complexity/cognitive",
+      "severity": "error",
+      "path": "lib/printer_ops/bed_inspection.py",
+      "line": 69,
+      "function": "_view_result",
+      "value": 17,
+      "limit": 15,
+      "fixable": false,
+      "message": "cognitive complexity 17 exceeds 15"
+    },
+    {
+      "rule": "complexity/cognitive",
+      "severity": "error",
+      "path": "lib/printer_ops/bed_inspection.py",
+      "line": 108,
+      "function": "summarize",
+      "value": 17,
+      "limit": 15,
+      "fixable": false,
+      "message": "cognitive complexity 17 exceeds 15"
+    }
+  ],
+  "skipped": [],
+  "incomplete": [],
+  "fix": {
+    "requested": false,
+    "applied": [],
+    "reverted": [],
+    "unresolved": [],
+    "notes": [],
+    "analyzer_rerun": false
+  },
+  "summary": {
+    "files_considered": 5,
+    "errors": 2,
+    "warnings": 0,
+    "incomplete": 0,
+    "fixed": 0
+  }
+}
