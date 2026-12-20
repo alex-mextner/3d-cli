@@ -169,7 +169,7 @@ def _validate_reset(args: argparse.Namespace) -> None:
     scopes = [
         name
         for name, value in (("--id", args.id), ("--z", args.z), ("--all", args.all))
-        if value not in (None, False)
+        if value is not None and value is not False  # a Z of 0.0 is a scope
     ]
     if len(scopes) != 1:
         raise _usage(

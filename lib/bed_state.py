@@ -483,6 +483,7 @@ class RefStore:
     def signature(self) -> tuple[tuple[str, int], ...]:
         try:
             files = tuple(sorted((p.name, p.stat().st_mtime_ns) for p in reference_files(self.dir)))
+            files += tuple(sorted((j.name, _mtime_ns(j)) for j in (_sibling(p, ".jpg") for p in reference_files(self.dir))))  # a swapped picture reloads
             return (*files, ("ledger", _mtime_ns(bed_refs.ledger_path(self.printer, self.dir))))  # a reset reloads
         except OSError:
             return ()
@@ -524,6 +525,8 @@ def _load_reference(meta_path: Path, ledger: bed_refs.Ledger) -> Reference | Non
         if not isinstance(meta.get("id"), str):  # a legacy record is identified by its picture
             meta = {**meta, "id": bed_refs.reference_id(jpeg)}
         verdict = bed_refs.assess(meta, ledger, bed_refs.LiveIdentity(ledger.printer))
+        if verdict.status == bed_refs.VALID and (swapped := bed_refs.picture_problem(meta, jpeg)):
+            verdict = replace(verdict, status=bed_refs.INVALID, reasons=(swapped,))  # the picture is not the validated one
         vol = cv2.imread(str(_sibling(meta_path, ".volume.png")), cv2.IMREAD_GRAYSCALE)
         surf = cv2.imread(str(_sibling(meta_path, ".surface.png")), cv2.IMREAD_GRAYSCALE)
         if vol is None or surf is None:
@@ -1486,6 +1489,16 @@ def store_staged(d: Path, st: Staged) -> dict[str, Any]:
                             st.tags, st.extras)
 
 
+def _camera_source(device: Device, cfg: BedConfig) -> str:
+    """Which camera the bed frames come from: `watch.bed.camera` when set, else the printer's `watch.vision.camera`."""
+    from printer_ops.camera import camera_spec
+
+    if cfg.camera is not None:
+        return f"bed:{cfg.camera}"
+    spec = camera_spec(device)
+    return f"{spec.kind}:{spec.snapshot or ''}"
+
+
 def camera_info(device: Device, cfg: BedConfig, jpeg: bytes) -> dict[str, Any]:
     """The `camera` block of a record: a fingerprint of what the pixels are mapped with (the calibration, or the
     `watch.bed.roi` polygon), where the calibration came from, and the camera's native image size."""
@@ -1502,6 +1515,7 @@ def camera_info(device: Device, cfg: BedConfig, jpeg: bytes) -> dict[str, Any]:
         kind, basis, source = "roi", repr(cfg.roi), "roi"
     else:
         kind, basis, source = "none", "", "none"
+    basis += f"|{_camera_source(device, cfg)}"  # another camera of the same size is another camera
     return {"fingerprint": f"{kind}:{hashlib.sha256(basis.encode()).hexdigest()[:16]}", "calibration": source,
             "image_width": None if size is None else size[0], "image_height": None if size is None else size[1]}
 

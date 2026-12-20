@@ -464,6 +464,20 @@ def _ledger_lock(printer: str, refs_dir: Path | str | None) -> Iterator[None]:
             fcntl.flock(fh, fcntl.LOCK_UN)
 
 
+@contextmanager
+def _capture_lock(refs_dir: Path) -> Iterator[None]:
+    """The lock a capture holds while it publishes the sibling files of a reference (bed_state.store_reference)."""
+    import fcntl
+
+    refs_dir.mkdir(parents=True, exist_ok=True)
+    with open(refs_dir / ".capture.lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def _write_ledger(led: Ledger, refs_dir: Path | str | None) -> None:
     path = ledger_path(led.printer, refs_dir)
     doc = {
@@ -569,8 +583,9 @@ def reset_references(
             Ledger(printer, generation, revoked, (*led.resets, entry), led.batches),
             refs_dir,
         )
-    stems = reference_ids(d)
-    archived = _archive_deleted(d, stems, chosen, why, now) if delete else []
+    with _capture_lock(d):  # a capture publishing under a stem must not interleave with the archive of that stem
+        stems = reference_ids(d)  # read under the lock: an id a capture just replaced is no longer there
+        archived = _archive_deleted(d, stems, chosen, why, now) if delete else []
     journal_refresh(
         printer,
         why=why or "reset",

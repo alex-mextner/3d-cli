@@ -24,7 +24,8 @@ the DARK is the failure that matters: the picture says nothing about the plate w
 
 JOB FRAMES are judged looser: the 2026-11-30 u1 frames of a white, clipped part on the plate have 27-30 % of the
 plate clipped and 15-31 % dark while the plate is plainly readable, so a frame is `unreadable` only when more
-than half of the plate surface is clipped or more than 60 % dark. Where the picture cannot carry a change
+than half of the plate surface is clipped or more than 60 % dark, or the whole frame has no contrast (luma std < 8:
+a covered lens at an intermediate grey passes both the dark and the clipped rules). Where the picture cannot carry a change
 (a pixel clipped or black in BOTH the baseline and the frame: a white part on a white plate, a black one on a
 black plate) the pixel is not evidence of absence; `observable_share` counts the share of the footprint that
 could have shown a change, and under `MIN_OBSERVABLE` the answer is uncertainty.
@@ -59,6 +60,7 @@ CLIP_LEVEL = 250  # luma at or above: the sensor/JPEG is saturated
 DARK_LEVEL = 20  # luma at or below: black, a dark part cannot show on it
 FRAME_MAX_CLIPPED = 0.5
 FRAME_MAX_DARK = 0.6
+LOW_CONTRAST_STD = 8.0  # luma spread of the whole frame below which it shows no scene (a uniformly grey frame)
 MIN_OBSERVABLE = 0.5
 OCCLUDER_MIN_SHARE = 0.15
 SMOOTH_STD = 3.0
@@ -142,6 +144,9 @@ def frame_unreadable(img: np.ndarray, surface: np.ndarray) -> str | None:
         return f"over-exposed: {m['clipped_share']:.0%} of the plate is clipped white"
     if m["dark_share"] > FRAME_MAX_DARK:
         return f"too dark: {m['dark_share']:.0%} of the plate is black"
+    spread = float(luma(img).std())
+    if spread < LOW_CONTRAST_STD:  # an obscured lens or a stuck sensor: neither dark nor clipped, but no scene
+        return f"low contrast: the whole frame varies by {spread:.1f} of 255 (needs {LOW_CONTRAST_STD:g})"
     return None
 
 
@@ -154,10 +159,10 @@ def smooth_blob_share(img: np.ndarray) -> float:
     k = (SMOOTH_WINDOW, SMOOTH_WINDOW)
     mean, sq = cv2.blur(g, k), cv2.blur(g * g, k)
     std = np.sqrt(np.maximum(sq - mean * mean, 0.0))
-    smooth = ((std < SMOOTH_STD) & (g > SMOOTH_MIN_LUMA) & (g < CLIP_LEVEL)).astype(
+    raw = ((std < SMOOTH_STD) & (g > SMOOTH_MIN_LUMA) & (g < CLIP_LEVEL)).astype(
         np.uint8
     )
-    smooth = cv2.morphologyEx(smooth, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    smooth = cv2.morphologyEx(raw, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     n, _, stats, _ = cv2.connectedComponentsWithStats(smooth)
     return float(stats[1:, cv2.CC_STAT_AREA].max()) / smooth.size if n > 1 else 0.0
 

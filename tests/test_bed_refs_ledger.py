@@ -292,9 +292,9 @@ def test_a_reset_revokes_only_the_selected_ids_bumps_the_generation_and_keeps_ev
         and out["revoked"] == [metas[0]["id"]]
         and out["archived"] == []
     )
-    assert sorted(p.name for p in d.iterdir() if p.name != "ledger") == [
-        n for n in before if n != "ledger"
-    ]
+    assert sorted(p.name for p in d.iterdir() if p.name != "ledger") == sorted(
+        [n for n in before if n != "ledger"] + [".capture.lock"]
+    )
     led = R.load_ledger("u1", d)
     assert led.generation == 1 and set(led.revoked) == {metas[0]["id"]}
     assert led.revoked[metas[0]["id"]]["why"] == "blurred" and led.resets[0][

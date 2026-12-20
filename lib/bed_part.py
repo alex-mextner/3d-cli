@@ -147,9 +147,9 @@ def warp_baseline(
     warped = cv2.warpPerspective(
         base, h, size, borderMode=cv2.BORDER_CONSTANT, borderValue=0
     )
-    source = bed_mask(cam, z0, base.shape[:2]) > 0
+    in_bed = bed_mask(cam, z0, base.shape[:2]) > 0
     source = cv2.dilate(
-        source.astype(np.uint8), np.ones((2 * ROI_GROW_PX + 1,) * 2, np.uint8)
+        in_bed.astype(np.uint8), np.ones((2 * ROI_GROW_PX + 1,) * 2, np.uint8)
     )
     valid = (
         cv2.warpPerspective(
@@ -510,6 +510,8 @@ def comparable_footprint(
     if footprint is None or footprint.shape != shape:
         return None
     if cam is None:
+        if track is not None and track.bad:  # a track that cannot be read is no pose: never the identity
+            return f"the saved plate track is unusable ({track.bad})"
         return carry_footprint(
             footprint, None if track is None else track.warp, al.warp
         )
@@ -797,6 +799,7 @@ def baseline_for(
                 "check needs --select, or --baseline FILE and --baseline-z Z"
             )
         return Path(args.baseline).read_bytes(), float(args.baseline_z), None
+    import bed_refs
     import bed_refselect as RS
 
     got = RS.select(device, B.bed_config(device), args.z, jpeg, prev_id=args.prev_ref)
@@ -805,7 +808,10 @@ def baseline_for(
             got.reason,
             **({} if got.dropped is None else {"reference_dropped": got.dropped}),
         )
-    return got.path.read_bytes(), got.z, got.receipt()
+    data = got.path.read_bytes()
+    if (changed := bed_refs.picture_problem(got.meta, data)) is not None:  # swapped between the selection and now
+        return blind(f"the reference {got.meta.get('id')} {changed}")
+    return data, got.z, got.receipt()
 
 
 def reference_switched(
