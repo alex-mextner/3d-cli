@@ -1,0 +1,4 @@
+# Declared support-contact gaps
+Goal: distinguish a slicer's deliberate removable support gap from actually unsupported extrusion, without changing thresholds, bypassing preflight, or moving a printer.
+Architecture: retain exact layer thickness from G-code; permit only support paths assigned to the same object below its current extrusion, within the declared top gap rounded by one known layer. Never promote prior MODEL paths, unknown heights, unknown/disabled support, excessive gaps, or other objects. No changes to cameras or print actions.
+Validation: reproduce false failure first; synthetic regressions for real supports, absent/shifted/stale/other-object supports, disabled/malformed settings, varying thickness; existing overhang and preflight tests; real housing slice before/after. Preserve all other uncommitted changes. No commit. Deploy only the independently tested unchanged-target file and helper, using SHA before copying.
