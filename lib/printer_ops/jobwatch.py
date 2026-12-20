@@ -63,6 +63,7 @@ PART_GONE, PART_MOVED, SPAGHETTI, NO_PART = (
     "spaghetti",
     "no_part_seen",
 )
+LEARNING = "learning"
 NOODLE = "printer_noodle"
 CAMERA_KINDS = frozenset({PART_GONE, PART_MOVED, SPAGHETTI, NO_PART, NOODLE})
 NOODLE_CRITICAL_PROB = (
@@ -120,6 +121,8 @@ class JobConfig:
     recheck_s: float = 10.0  # a suspicious reading is checked again this soon
     confirm: int = 2  # suspicious readings within `window` that make a finding
     window: int = 4
+    telegram_topic: int | None = None  # explicit destination for detached monitor messages
+    coverage_alert_s: float = 0.0  # report unverified first layers / persistent blindness
     arm_layer: int = 3  # the part's footprint is learnt from this layer on
     arm_readings: int = 2  # ... after this many readings that show it
     on_fail: str = "pause"  # `auto` and `pause` both pause; `cancel` was removed (#789), see job_config
@@ -249,6 +252,8 @@ class JobJudge:
         self._reported: set[str] = set()
         self._first_arm_layer_at: float | None = None
         self.camera_blind_note: str | None = None
+        self._coverage_since: float | None = None
+        self._coverage_kind: str | None = None
 
     # -- camera
 
@@ -263,16 +268,43 @@ class JobJudge:
     def _camera(self, o: Observation, v: Verdict) -> None:
         label = label_reading(o.part, self.armed, self.cfg)
         if not self.armed and label in (SEEN, EMPTY) and not self._in_arm_window(o):
-            label = BLIND  # the first layers are learnt about, not judged
+            label = LEARNING  # valid pixels, but no verified adhesion/part footprint yet
         v.label = label
-        if label == BLIND:
-            self._note_blind(o, v)
+        if label in (BLIND, LEARNING):
+            self.labels.clear()
+            self._seen_run = 0
+            if label == BLIND:
+                self._note_blind(o, v)
+            else:
+                v.notes.append("first-layer adhesion unverified; presence guard is learning")
+            self._coverage_notice(o, v)
             return
+        self._coverage_since = None
+        self._coverage_kind = None
         self.labels.append(label)
         if not self.armed:
             self._unarmed(o, label, v)
         else:
             self._armed(o, label, v)
+
+    def _coverage_notice(self, o: Observation, v: Verdict) -> None:
+        """Missing coverage is an alert, not evidence that a part disappeared."""
+        if self.cfg.coverage_alert_s <= 0 or o.state != "printing" or (o.layer or 0) < 1:
+            self._coverage_since = None
+            self._coverage_kind = None
+            return
+        kind = "first_layer_unverified" if v.label == LEARNING else "camera_unavailable"
+        if self._coverage_kind != kind or self._coverage_since is None:
+            self._coverage_kind, self._coverage_since = kind, o.now
+        if o.now - self._coverage_since < self.cfg.coverage_alert_s or kind in self._reported:
+            return
+        self._reported.add(kind)
+        why = ("первый слой виден, но его адгезия автоматически ещё не подтверждена"
+               if kind == "first_layer_unverified" else
+               "камера сейчас не даёт надёжной оценки печати: " +
+               str(o.part.numbers.get("reason", "нет пригодного кадра") if o.part else "нет кадра"))
+        v.findings.append(Finding(kind, False, why,
+                                  {"layer": o.layer, "unverified_seconds": o.now - self._coverage_since}))
 
     def _note_blind(self, o: Observation, v: Verdict) -> None:
         why = (
@@ -340,6 +372,12 @@ class JobJudge:
             )
 
     def _confirmed(self, label: str, _slack: int) -> bool:
+        if label == GONE:
+            # Intermittent low overlap with intervening partial evidence is uncertain,
+            # not two confirmations of complete disappearance (U1 incident 2026-12-06).
+            return len(self.labels) >= self.cfg.confirm and all(
+                x == GONE for x in list(self.labels)[-self.cfg.confirm:]
+            )
         return self._count(label) >= self.cfg.confirm
 
     def _finding(self, kind: str, critical: bool, o: Observation, what: str) -> Finding:

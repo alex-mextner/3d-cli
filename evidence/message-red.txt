@@ -1,0 +1,19 @@
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+____________ test_pause_notice_has_actual_results_and_html_escaping ____________
+tests/test_jobwatch_message_format.py:7: in test_pause_notice_has_actual_results_and_html_escaping
+    from printer_ops.jobwatch_message import format_notice
+E   ModuleNotFoundError: No module named 'printer_ops.jobwatch_message'
+___________________ test_alert_does_not_claim_pause_or_retry ___________________
+tests/test_jobwatch_message_format.py:20: in test_alert_does_not_claim_pause_or_retry
+    from printer_ops.jobwatch_message import format_notice
+E   ModuleNotFoundError: No module named 'printer_ops.jobwatch_message'
+_____________________ test_pause_failure_stays_unconfirmed _____________________
+tests/test_jobwatch_message_format.py:29: in test_pause_failure_stays_unconfirmed
+    from printer_ops.jobwatch_message import format_notice
+E   ModuleNotFoundError: No module named 'printer_ops.jobwatch_message'
+=========================== short test summary info ============================
+FAILED tests/test_jobwatch_message_format.py::test_pause_notice_has_actual_results_and_html_escaping
+FAILED tests/test_jobwatch_message_format.py::test_alert_does_not_claim_pause_or_retry
+FAILED tests/test_jobwatch_message_format.py::test_pause_failure_stays_unconfirmed
+3 failed in 0.13s

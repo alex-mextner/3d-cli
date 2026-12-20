@@ -441,13 +441,13 @@ def _ensure_thumbnails(original: Path) -> None:
               f"(sha256 {old[:12]}… -> {file_sha256(original)[:12]}…)")
 
 
-def _glue_check(name: str, adapter: Adapter) -> None:
+def _glue_check(name: str, adapter: Adapter, gcode: Path | None = None) -> None:
     """Before anything is sent: is a fresh glue layer due on NAME's bed (printer_ops/glue.py, issue #762)?
     Warns, asks `Glue applied? [y/N]` on a terminal, never refuses. Prints are counted from the job history
     of the printer this command talks to."""
     from printer_ops.glue import adapter_history, check_before_print
 
-    check_before_print(name, history_for=lambda _name: adapter_history(adapter))
+    check_before_print(name, history_for=lambda _name: adapter_history(adapter), gcode=gcode)
 
 
 def _log_start(name: str, remote: str) -> None:
@@ -481,7 +481,7 @@ def _upload_snapshot(name: str, file: str, local: Path, opts: dict[str, str]) ->
 
     remote = safe_remote_name(local, opts.get("--as"))
     adapter = _adapter(name, opts, write=True)
-    _glue_check(name, adapter)
+    _glue_check(name, adapter, local)
     st = adapter.status()
     if st.busy and (not adapter.upload_while_busy or st.filename == remote):
         why = "it would overwrite the file being printed" if st.filename == remote else \
@@ -689,10 +689,12 @@ def _start_snapshot(name: str, file: str, original: Path, local: Path, source: P
 
     safe_remote_name(local, opts.get("--as"))  # a name the printer would refuse fails before anything is written
     adapter = _adapter(name, opts, write=True)
-    _glue_check(name, adapter)
+    _glue_check(name, adapter, local)
 
     st = adapter.status()
     _refuse_if_busy(name, st, "before preflight")
+    from printer_ops.plate_care import require_bed_leveling
+    require_bed_leveling(name, adapter)
     if "--fix-colour" in opts:
         _fix_colour_and_upload(name, original, local, source, st, adapter, opts)
     remote = safe_remote_name(local, opts.get("--as"))  # content-addressed: <stem>-<sha256[:16]>.gcode
@@ -790,6 +792,8 @@ def _cmd_bed(argv: list[str]) -> int:
     from cli.pyrun import exec_tool
     from printer_ops.bed import BED_DEPS, BED_TOOL
 
+    if argv and argv[0] == "inspect":
+        return exec_tool(BED_DEPS, "bed_inspect.py", argv[1:])
     return exec_tool(BED_DEPS, BED_TOOL, argv)
 
 

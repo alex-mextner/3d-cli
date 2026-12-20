@@ -59,6 +59,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from gcode_labels import LAYER_MARKERS, ObjectLabels, feature, line_width
+from gcode_support_gap import declared_gap, positive_mm, support_levels
 
 if TYPE_CHECKING:
     import numpy as np
@@ -109,12 +110,15 @@ class ObjectResult:
     ledge_mm2: float = 0.0
     islands: list[Island] = field(default_factory=list)
     island_count: int = 0
+    support_gap_mm2: float = 0.0
 
 
 class _Obj:
     """Extrusion of one object as compact arrays: (z, kind) -> x0, y0, x1, y1, width per line."""
 
     def __init__(self) -> None:
+        self.heights: dict[float, float] = {}
+        self.support_gap: float = 0.0
         self.lines: dict[tuple[float, int], array[float]] = defaultdict(
             lambda: array("d")
         )
@@ -191,6 +195,8 @@ def parse(path: str) -> Plate:
 
     config = read_config(path)
     width_default = default_width(config)
+    layer_height = positive_mm(config.get("layer_height"))
+    support_gap = declared_gap(config)
     objects: dict[str, _Obj] = defaultdict(_Obj)
     pre: dict[str, _Obj] = defaultdict(_Obj)
     labels = ObjectLabels()
@@ -215,6 +221,8 @@ def parse(path: str) -> Plate:
                     ftype = tag.lower()
                 elif (w := line_width(line)) is not None:
                     width = _float(w) or width_default
+                elif line.startswith(";HEIGHT:"):
+                    layer_height = positive_mm(line.partition(":")[2].strip())
                 elif line.startswith(_LAYER_MARKERS):
                     marked = True
                 continue
@@ -285,6 +293,9 @@ def parse(path: str) -> Plate:
                 if marked and (first_z is None or zq < first_z):
                     first_z = zq  # the plate's first layer: object, support or raft
                 store = (objects if marked else pre)[owner]
+                store.support_gap = support_gap
+                if kind == OWN and layer_height is not None:
+                    store.heights[zq] = min(store.heights.get(zq, layer_height), layer_height)
                 if g in (2, 3):
                     ci, cj = float(words.get("I", 0)), float(words.get("J", 0))
                     for c in (
@@ -498,6 +509,7 @@ class _LayerOut:
     unsupported: float
     ledges: float
     marks: list[tuple[NDArray[np.intp], NDArray[np.intp], float]]  # raster pixels per island
+    support_gap_mm2: float = 0.0
 
 
 class _Layers:
@@ -524,6 +536,7 @@ class _Layers:
         self.min_area = min_area
         self.ledge_max = ledge_max
         self.keep_marks = keep_marks
+        self.support_zs = o.zs(SUPPORT)
 
     def drawn(self, idx: int) -> tuple[NDArray[np.bool_], NDArray[np.bool_], tuple[slice, slice], float]:
         """(own, own + support, window, reach) of layer idx."""
@@ -537,6 +550,17 @@ class _Layers:
         win = self.ras.window(lines, reach + 1.0)
         mine = self.ras.draw(own, win)
         return mine, mine | self.ras.draw(sup, win), win, reach
+
+    def gap_support(self, z: float, win: tuple[slice, slice]) -> NDArray[np.bool_] | None:
+        """Actual same-object support below this bead within the declared detach gap."""
+        import numpy as np
+
+        levels = support_levels(z, self.o.heights.get(z), self.o.support_gap, self.support_zs)
+        if not levels:
+            return None
+        lines = np.vstack([self.o.get(level, SUPPORT) for level in levels])
+        drawn = self.ras.draw(lines, win)
+        return _carrying_body(drawn, self.ras.px, self.bridge_max)
 
     def run(self, first: int, stop: int) -> tuple[list[_LayerOut], NDArray[np.bool_] | None]:
         """Layers first..stop-1; the carrier of layer first-1 is rebuilt to start from."""
@@ -553,7 +577,15 @@ class _Layers:
             mine, drawn, win, reach = self.drawn(idx)
             z = self.zs[idx]
             if z > self.bed_z + 1e-6 and mine.any():
-                outs.append(self.layer(z, mine, full_prev[win], win, reach))
+                carrier = full_prev[win]
+                support = self.gap_support(z, win)
+                gap_area = 0.0
+                if support is not None:
+                    gap_area = float(np.count_nonzero(mine & support & ~carrier)) * ras.px * ras.px
+                    carrier = carrier | support
+                result = self.layer(z, mine, carrier, win, reach)
+                result.support_gap_mm2 = gap_area
+                outs.append(result)
             else:
                 outs.append(_LayerOut([], 0.0, 0.0, []))
             if footprint is not None:
@@ -705,6 +737,7 @@ def analyze_object(
     islands = [i for out in outs for i in out.islands]
     total = sum(out.unsupported for out in outs)
     ledges = sum(out.ledges for out in outs)
+    gap_area = sum(out.support_gap_mm2 for out in outs)
     if canvas is not None:
         for out in outs:
             for ii, jj, z in out.marks:
@@ -723,6 +756,7 @@ def analyze_object(
         ledge_mm2=round(ledges, 2),
         islands=islands[:_KEEP],
         island_count=len(islands),
+        support_gap_mm2=round(gap_area, 2),
     )
     real = [i for i in islands if i.kind == "island"]
     in_air = [i for i in real if i.first_layer]
@@ -750,6 +784,10 @@ def analyze_object(
         )
     else:
         res.detail = f"every line carried; {where}"
+    if gap_area > min_area:
+        if res.status == "PASS":
+            res.status = "WARN"
+        res.detail += f"; {gap_area:.1f} mm2 above actual support across declared detach gap (not fused)"
     return res
 
 

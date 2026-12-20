@@ -482,7 +482,7 @@ def test_job_watch_message_carries_the_glue_line(tmp_path: Path) -> None:
     sent: list[list[str]] = []
     _watched(tmp_path, sent, glue_note=lambda printer: f"Клей на столе {printer}: пора")
     assert sent[-1][:3] == ["tg", "--tag", "problem"]
-    assert "\nКлей на столе k1se: пора\nEvidence: " in sent[-1][-1]
+    assert "</p><p>Клей на столе k1se: пора</p><p>Evidence: " in sent[-1][-1]
     assert "Клей" not in sent[0][-1]  # the call stays short
 
 

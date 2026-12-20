@@ -17,6 +17,7 @@ never an exception that stops the watch.
 from __future__ import annotations
 
 import json
+import hashlib
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -83,6 +84,7 @@ class QualityWatch:
         self.name, self.dir, self.tool, self.job_cfg = name, run_dir, tool, job_cfg
         self.judge = QualityJudge(cfg, printer=name, job=job)
         self.n = 0
+        self.selection_key: Any = None
         self.last: QualityReading | None = None
         self.last_verdict: QualityVerdict | None = None
 
@@ -90,6 +92,23 @@ class QualityWatch:
 
     def check(self, jpeg: bytes, o: Observation) -> list[Finding]:
         """Measure the frame, judge it, and return the findings to alert (warning / severe only)."""
+        if o.state != "printing" or (o.layer or 0) < 1:
+            self.last_verdict = None
+            return []  # Startup, calibration and parked frames are not printed surfaces.
+        if "object_selection" in o.extra:
+            from printer_ops.object_selection import parse_selection
+            try:
+                selection = parse_selection(o.extra["object_selection"])
+            except ValueError:
+                return []  # Missing intent is not a new quality verdict.
+            key = (o.filename, selection)
+            if self.selection_key != key:
+                self.finish(self.dir / "selection-reports")
+                self.judge = QualityJudge(self.judge.cfg, printer=self.name, job=o.filename or "")
+                self.last = self.last_verdict = None
+                self.selection_key = key
+        elif self.selection_key is not None:
+            return []
         if self.last is not None and o.now - self.last.now < self.judge.cfg.min_gap_s:
             self.last_verdict = None  # a recheck of the part check, seconds after the last look: nothing new to say
             return []
@@ -116,6 +135,12 @@ class QualityWatch:
             str(annotated),
             "--json",
         ]
+        if "object_selection" in o.extra:
+            path = self.dir / "quality-object-context.json"
+            path.write_text(json.dumps({"filename": o.filename,
+                "frame_sha256": hashlib.sha256(jpeg).hexdigest(),
+                "selection": o.extra["object_selection"]}))
+            argv += ["--object-context", str(path), "--job", o.filename or ""]
         numbers = self.tool(argv)
         return QualityReading(
             o.now,

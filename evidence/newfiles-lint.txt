@@ -1,0 +1,53 @@
+E741 Ambiguous variable name: `l`
+  --> tests/test_plate_care.py:55:63
+   |
+53 |         gcode=gcode(tmp_path),
+54 |     )
+55 |     assert not any("GLUE DUE" in l or "glue applied" in l for l in lines)
+   |                                                               ^
+56 |     assert any("plate care" in l.lower() for l in lines)
+   |
+
+E741 Ambiguous variable name: `l`
+  --> tests/test_plate_care.py:56:46
+   |
+54 |     )
+55 |     assert not any("GLUE DUE" in l or "glue applied" in l for l in lines)
+56 |     assert any("plate care" in l.lower() for l in lines)
+   |                                              ^
+
+E741 Ambiguous variable name: `l`
+  --> tests/test_plate_care.py:68:36
+   |
+66 |         gcode=gcode(tmp_path, "PETG;TPU"),
+67 |     )
+68 |     assert any("GLUE DUE" in l for l in lines)
+   |                                    ^
+
+E741 Ambiguous variable name: `l`
+  --> tests/test_plate_care.py:80:36
+   |
+78 |         gcode=gcode(tmp_path, plate="Engineering Plate"),
+79 |     )
+80 |     assert any("GLUE DUE" in l for l in lines)
+   |                                    ^
+
+E741 Ambiguous variable name: `l`
+  --> tests/test_plate_care.py:88:36
+   |
+86 |         "k1se", interactive=False, echo=lines.append, history_for=history
+87 |     )
+88 |     assert any("GLUE DUE" in l for l in lines)
+   |                                    ^
+
+B017 Do not assert blind exception: `Exception`
+   --> tests/test_plate_care.py:153:10
+    |
+151 |     from printer_ops import plate_care as C
+152 |
+153 |     with pytest.raises(Exception):
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^
+154 |         C.record("../u1", now=NOW)
+    |
+
+Found 9 errors (3 fixed, 6 remaining).

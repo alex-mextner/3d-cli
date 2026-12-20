@@ -1,0 +1,61 @@
+FFF.FFFFFFF                                                              [100%]
+=================================== FAILURES ===================================
+___________ test_upload_routes_current_pla_tpu_to_cleaning_not_glue ____________
+tests/test_plate_care.py:25: in test_upload_routes_current_pla_tpu_to_cleaning_not_glue
+    lines=[];glue.check_before_print('u1',interactive=False,echo=lines.append,history_for=history,gcode=gcode(tmp_path))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: check_before_print() got an unexpected keyword argument 'gcode'
+_______________________ test_petg_keeps_adhesive_policy ________________________
+tests/test_plate_care.py:31: in test_petg_keeps_adhesive_policy
+    lines=[];glue.check_before_print('u1',interactive=False,echo=lines.append,history_for=history,gcode=gcode(tmp_path,'PETG;TPU'))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: check_before_print() got an unexpected keyword argument 'gcode'
+__________________ test_different_plate_keeps_original_policy __________________
+tests/test_plate_care.py:36: in test_different_plate_keeps_original_policy
+    lines=[];glue.check_before_print('u1',interactive=False,echo=lines.append,history_for=history,gcode=gcode(tmp_path,plate='Engineering Plate'))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: check_before_print() got an unexpected keyword argument 'gcode'
+_______________ test_recent_report_does_not_fabricate_wash_time ________________
+tests/test_plate_care.py:46: in test_recent_report_does_not_fabricate_wash_time
+    from printer_ops import plate_care as C
+E   ImportError: cannot import name 'plate_care' from 'printer_ops' (/home/ultra/work/sr/u1-care-camera-20261207/lib/printer_ops/__init__.py)
+_______________________ test_exact_wash_and_print_limit ________________________
+tests/test_plate_care.py:56: in test_exact_wash_and_print_limit
+    from printer_ops import plate_care as C
+E   ImportError: cannot import name 'plate_care' from 'printer_ops' (/home/ultra/work/sr/u1-care-camera-20261207/lib/printer_ops/__init__.py)
+___________ test_recent_report_time_limit_is_explicitly_approximate ____________
+tests/test_plate_care.py:64: in test_recent_report_time_limit_is_explicitly_approximate
+    from printer_ops import plate_care as C
+E   ImportError: cannot import name 'plate_care' from 'printer_ops' (/home/ultra/work/sr/u1-care-camera-20261207/lib/printer_ops/__init__.py)
+___________________ test_never_recorded_is_unknown_not_dirty ___________________
+tests/test_plate_care.py:72: in test_never_recorded_is_unknown_not_dirty
+    from printer_ops import plate_care as C
+E   ImportError: cannot import name 'plate_care' from 'printer_ops' (/home/ultra/work/sr/u1-care-camera-20261207/lib/printer_ops/__init__.py)
+_______________ test_telegram_current_policy_never_demands_glue ________________
+tests/test_plate_care.py:80: in test_telegram_current_policy_never_demands_glue
+    assert note and 'Клей на столе' not in note and 'очист' in note.lower()
+E   AssertionError: assert ('Клей на столе u1 пора обновить: нанесение клея не записано. Клей нанесён — отметьте: 3d glue applied --printer u1' and 'Клей на столе' not in 'Клей на сто...--printer u1'
+E     
+E     'Клей на столе' is contained here:
+E       Клей на столе u1 пора обновить: нанесение клея не записано. Клей нанесён — отметьте: 3d glue applied --printer u1
+E     ? +++++++++++++)
+____________________ test_recent_wash_telegram_does_not_nag ____________________
+tests/test_plate_care.py:84: in test_recent_wash_telegram_does_not_nag
+    from printer_ops import plate_care as C
+E   ImportError: cannot import name 'plate_care' from 'printer_ops' (/home/ultra/work/sr/u1-care-camera-20261207/lib/printer_ops/__init__.py)
+____________________ test_invalid_printer_name_is_rejected _____________________
+tests/test_plate_care.py:90: in test_invalid_printer_name_is_rejected
+    from printer_ops import plate_care as C
+E   ImportError: cannot import name 'plate_care' from 'printer_ops' (/home/ultra/work/sr/u1-care-camera-20261207/lib/printer_ops/__init__.py)
+=========================== short test summary info ============================
+FAILED tests/test_plate_care.py::test_upload_routes_current_pla_tpu_to_cleaning_not_glue
+FAILED tests/test_plate_care.py::test_petg_keeps_adhesive_policy - TypeError:...
+FAILED tests/test_plate_care.py::test_different_plate_keeps_original_policy
+FAILED tests/test_plate_care.py::test_recent_report_does_not_fabricate_wash_time
+FAILED tests/test_plate_care.py::test_exact_wash_and_print_limit - ImportErro...
+FAILED tests/test_plate_care.py::test_recent_report_time_limit_is_explicitly_approximate
+FAILED tests/test_plate_care.py::test_never_recorded_is_unknown_not_dirty - I...
+FAILED tests/test_plate_care.py::test_telegram_current_policy_never_demands_glue
+FAILED tests/test_plate_care.py::test_recent_wash_telegram_does_not_nag - Imp...
+FAILED tests/test_plate_care.py::test_invalid_printer_name_is_rejected - Impo...
+10 failed, 1 passed in 0.16s

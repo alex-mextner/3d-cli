@@ -664,6 +664,10 @@ class _FakeScorer:
     def finish_print(self) -> None:
         pass
 
+    def preview(self, jpeg: bytes) -> FrameScore:
+        # This test double has no adaptive tiers; both paths are stateless.
+        return self(jpeg)
+
     def __call__(self, jpeg: bytes) -> FrameScore:
         return FrameScore(
             0.25, [Box(0.1, 0.2, 0.3, 0.4, 0.5)], 77.0, probs=[0.4], q=0.1

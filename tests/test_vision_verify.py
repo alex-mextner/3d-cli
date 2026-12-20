@@ -54,9 +54,10 @@ def test_verified_spaghetti_warns_and_is_not_reported_as_vetoed() -> None:
     mon = VisionMonitor("u1", _Verified([(0.0, 0.0)] * 10 + [(2.5, 2.0)] * 5))
     mon.set_job("printing", "house.gcode")
     events = [e for f in _frames(15) for e in mon.step(f)[1]]
-    assert [e.kind for e in events][:1] == ["vision_spaghetti"]
-    assert events[0].severity == WARNING
-    assert "verified score 2.00 of raw 2.50" in events[0].text
+    assert events[0].kind == "vision_spaghetti_fast" and events[0].severity == WARNING
+    ordinary = [e for e in events if e.kind == "vision_spaghetti"]
+    assert ordinary and ordinary[0].severity == WARNING
+    assert "verified score 2.00 of raw 2.50" in ordinary[0].text
     assert "vision_spaghetti_vetoed" not in {e.kind for e in events}
 
 
@@ -88,7 +89,8 @@ def test_frame_scorer_drops_masked_boxes_before_verifying() -> None:
         clip,
         ignore=[[(0.0, 0.0), (0.3, 0.0), (0.3, 0.3), (0.0, 0.3)]],  # the dock corner
     )
-    img = np.zeros((90, 160, 3), np.uint8)
+    # This tests mask routing, so provide a lit frame; black frames correctly stop at admission.
+    img = np.full((90, 160, 3), 128, np.uint8)
     s = scorer.score_bgr(img)
     assert (s.masked, s.p, s.probs, clip.seen) == (1, 0.3, [0.5], [1])
     assert s.q == pytest.approx(0.15)
@@ -115,7 +117,9 @@ def test_build_scorer_rejects_a_malformed_ignore_polygon() -> None:
         [[0.1, 0.1], [0.2, 0.2]],  # not an area
     ],
 )
-def test_build_scorer_rejects_ignore_polygons_outside_the_frame(poly: list[list[float]]) -> None:
+def test_build_scorer_rejects_ignore_polygons_outside_the_frame(
+    poly: list[list[float]],
+) -> None:
     import vision_detect
     from errors import UsageError
 
@@ -129,14 +133,17 @@ def test_a_failed_context_poll_drops_the_previous_bed_mask() -> None:
     from printer_ops.vision import PrintContext
 
     class _Geometry:
-        def update(self, bgr: object, ctx: object, now: float) -> tuple[object, list[object]]:
+        def update(
+            self, bgr: object, ctx: object, now: float
+        ) -> tuple[object, list[object]]:
             return np.zeros((9, 16), np.uint8), []  # nothing inside the bed volume
 
     scorer = vision_detect.FrameScorer(
         _Detector([Box(0.4, 0.4, 0.6, 0.6, 0.9)]),  # type: ignore[arg-type]
         geometry=_Geometry(),  # type: ignore[arg-type]
     )
-    img = np.zeros((90, 160, 3), np.uint8)
+    # This tests mask routing, so provide a lit frame; black frames correctly stop at admission.
+    img = np.full((90, 160, 3), 128, np.uint8)
     scorer.context = PrintContext("job.gcode", 1.0, 0.0, 0.0)
     assert scorer.score_bgr(img).p == 0.0
     scorer.context = None  # the next poll failed: no mask, not the stale one
@@ -157,10 +164,15 @@ def test_bed_change_detectors_are_opt_in(
     monkeypatch.setattr(vision_detect, "ObicoScorer", lambda path: path)
     scorer = vision_detect.build_scorer(cfg, verify=False, camera=object(), scene=flag)
     assert scorer.geometry is not None
-    assert (scorer.geometry.scene is not None, scorer.geometry.growth is not None) == (on, on)
+    assert (scorer.geometry.scene is not None, scorer.geometry.growth is not None) == (
+        on,
+        on,
+    )
 
 
-def test_scene_without_geometry_is_a_usage_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_scene_without_geometry_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import vision_detect
     from errors import UsageError
 
@@ -168,10 +180,14 @@ def test_scene_without_geometry_is_a_usage_error(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(UsageError, match="calibration"):
         vision_detect.build_scorer({}, verify=False, camera=None, scene=True)
     with pytest.raises(UsageError, match="calibration"):
-        vision_detect.build_scorer({"scene": True, "geometry": False}, verify=False, camera=object())
+        vision_detect.build_scorer(
+            {"scene": True, "geometry": False}, verify=False, camera=object()
+        )
 
 
-def test_a_reprint_drops_the_bed_change_references(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_reprint_drops_the_bed_change_references(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pytest.importorskip("numpy")
     import vision_detect
 

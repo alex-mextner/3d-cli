@@ -1,0 +1,59 @@
+FFFF.F.FF                                                                [100%]
+=================================== FAILURES ===================================
+________________ test_first_layer_is_learning_not_broken_camera ________________
+tests/test_u1_incident_camera.py:21: in test_first_layer_is_learning_not_broken_camera
+    assert v.label=='learning'
+E   AssertionError: assert 'blind' == 'learning'
+E     
+E     - learning
+E     + blind
+____________ test_first_layer_unverified_reports_once_without_pause ____________
+tests/test_u1_incident_camera.py:28: in test_first_layer_unverified_reports_once_without_pause
+    assert any(f.kind=='first_layer_unverified' for f in v.findings)
+E   assert False
+E    +  where False = any(<generator object test_first_layer_unverified_reports_once_without_pause.<locals>.<genexpr> at 0x7954685e64d0>)
+___________ test_blind_camera_warns_but_never_reports_disappearance ____________
+tests/test_u1_incident_camera.py:36: in test_blind_camera_warns_but_never_reports_disappearance
+    assert any(f.kind=='camera_unavailable' for f in v.findings)
+E   assert False
+E    +  where False = any(<generator object test_blind_camera_warns_but_never_reports_disappearance.<locals>.<genexpr> at 0x7954685e5700>)
+_____________ test_real_false_pause_overlap_sequence_not_confirmed _____________
+tests/test_u1_incident_camera.py:44: in test_real_false_pause_overlap_sequence_not_confirmed
+    assert not any(f.kind==J.PART_GONE for f in findings)
+E   assert not True
+E    +  where True = any(<generator object test_real_false_pause_overlap_sequence_not_confirmed.<locals>.<genexpr> at 0x7954683f5b10>)
+____________________ test_blind_frame_breaks_absence_votes _____________________
+tests/test_u1_incident_camera.py:55: in test_blind_frame_breaks_absence_votes
+    assert not any(f.kind==J.PART_GONE for f in j.step(obs(24,10,overlap=.01)).findings)
+E   assert not True
+E    +  where True = any(<generator object test_blind_frame_breaks_absence_votes.<locals>.<genexpr> at 0x7954683f6e90>)
+__________________ test_quality_does_not_train_on_layer_zero ___________________
+tests/test_u1_incident_camera.py:66: in test_quality_does_not_train_on_layer_zero
+    assert not q.check(b'not-a-real-photo',obs(0,0))
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+lib/printer_ops/jobwatch_quality.py:113: in check
+    v = self.judge.feed(reading)
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+lib/printer_ops/quality.py:327: in feed
+    v = self._judge(r)
+        ^^^^^^^^^^^^^^
+lib/printer_ops/quality.py:339: in _judge
+    floor = self._floor_level(r, first)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+lib/printer_ops/quality.py:353: in _floor_level
+    return first_layer_floor(float(r.numbers["order"]), self.cfg)
+                                   ^^^^^^^^^^^^^^^^^^
+E   KeyError: 'order'
+_________________ test_quality_does_not_train_on_paused_frame __________________
+tests/test_u1_incident_camera.py:75: in test_quality_does_not_train_on_paused_frame
+    assert not calls
+E   AssertionError: assert not [['check', 'u1', '--frame', '/home/ultra/.cache/3d-cli/pytest/pytest-of-ultra/pytest-1158/test_quality_does_not_train_on1/quality-frame.jpg', '--z', '0.2', ...]]
+=========================== short test summary info ============================
+FAILED tests/test_u1_incident_camera.py::test_first_layer_is_learning_not_broken_camera
+FAILED tests/test_u1_incident_camera.py::test_first_layer_unverified_reports_once_without_pause
+FAILED tests/test_u1_incident_camera.py::test_blind_camera_warns_but_never_reports_disappearance
+FAILED tests/test_u1_incident_camera.py::test_real_false_pause_overlap_sequence_not_confirmed
+FAILED tests/test_u1_incident_camera.py::test_blind_frame_breaks_absence_votes
+FAILED tests/test_u1_incident_camera.py::test_quality_does_not_train_on_layer_zero
+FAILED tests/test_u1_incident_camera.py::test_quality_does_not_train_on_paused_frame
+7 failed, 2 passed in 0.18s

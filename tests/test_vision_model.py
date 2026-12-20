@@ -843,7 +843,7 @@ def test_frame_scorer_adds_tier_b_findings_and_forwards_new_prints() -> None:
     tier = Tier()
     scorer = vision_detect.FrameScorer(Detector(), model=tier)  # type: ignore[arg-type]
     scorer.context, scorer.now = CTX, 123.0
-    s = scorer.score_bgr(np.zeros((9, 16, 3), np.uint8))
+    s = scorer.score_bgr(np.full((9, 16, 3), 128, np.uint8))
     assert [f.kind for f in s.findings] == ["vision_model_spaghetti"] and s.p == 0.0 and s.q is None
     assert tier.seen == [(CTX, 123.0)]
     scorer.reset_print()

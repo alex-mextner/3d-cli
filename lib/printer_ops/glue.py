@@ -891,6 +891,9 @@ def tg_note(printer: str, *, history_for: HistoryFor = moonraker_history) -> str
     """The glue line of a Telegram alert (Russian, the owner's language) when the glue is due; else None.
     Never raises: an alert must go out whatever the glue record says."""
     try:
+        from printer_ops import plate_care
+        if plate_care.handles(printer):
+            return plate_care.note(printer, history_for=history_for)
         v = evaluate(printer, history_for=history_for)
     except Exception:  # noqa: BLE001 — the alert matters more than the glue line
         return None
@@ -923,10 +926,14 @@ def check_before_print(
     ask: Callable[[str], str] = input,
     echo: Callable[[str], None] = print,
     history_for: HistoryFor = moonraker_history,
+    gcode: Path | str | None = None,
 ) -> None:
     """Warn when the glue is due, before `printer upload|start` sends anything. On a TTY ask
     `Glue applied? [y/N]` (y records it now); elsewhere print the command that records it. Never raises."""
     try:
+        from printer_ops import plate_care
+        if plate_care.check_before_print(printer, gcode=gcode, echo=echo, history_for=history_for):
+            return
         v = evaluate(printer, history_for=history_for)
         lines = [] if v is None else ([summary(v)] if not v.due else warning_lines(v))
     except Exception as exc:  # noqa: BLE001 — a broken glue record must never stop a print

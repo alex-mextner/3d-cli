@@ -1,0 +1,75 @@
+.........................FFFFFF................F.FF.F.                   [100%]
+=================================== FAILURES ===================================
+__________ test_a_healthy_part_stays_present_over_30_layers_of_drift ___________
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_jobwatch.py:491: in test_a_healthy_part_stays_present_over_30_layers_of_drift
+    assert code == 0 and outcomes == [] and would_run(out) == []
+E   AssertionError: assert (0 == 0 and [{'printer': ...: False, ...}] == []
+E     
+E     Left contains one more item: {'printer': 'k1se', 'job': 'part.gcode', 'action': 'alert', 'dry_run': False, ...}
+E     Use -v to get more diff)
+____ test_a_detached_part_at_layer_30_is_gone_and_pauses_through_the_drift _____
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_jobwatch.py:509: in test_a_detached_part_at_layer_30_is_gone_and_pauses_through_the_drift
+    (o,) = outcomes
+    ^^^^
+E   ValueError: too many values to unpack (expected 1, got 2)
+_ test_a_lighting_change_at_layer_30_with_the_part_standing_is_no_finding[part.jpg] _
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_jobwatch.py:524: in test_a_lighting_change_at_layer_30_with_the_part_standing_is_no_finding
+    assert code == 0 and outcomes == [] and would_run(out) == []
+E   AssertionError: assert (0 == 0 and [{'printer': ...: False, ...}] == []
+E     
+E     Left contains one more item: {'printer': 'k1se', 'job': 'part.gcode', 'action': 'alert', 'dry_run': False, ...}
+E     Use -v to get more diff)
+_ test_a_lighting_change_at_layer_30_with_the_part_standing_is_no_finding[part_dark_room.jpg] _
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_jobwatch.py:524: in test_a_lighting_change_at_layer_30_with_the_part_standing_is_no_finding
+    assert code == 0 and outcomes == [] and would_run(out) == []
+E   AssertionError: assert (0 == 0 and [{'printer': ...: False, ...}] == []
+E     
+E     Left contains one more item: {'printer': 'k1se', 'job': 'part.gcode', 'action': 'alert', 'dry_run': False, ...}
+E     Use -v to get more diff)
+_ test_a_camera_that_jumps_beyond_what_can_be_followed_is_blind_never_gone[empty.jpg] _
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_jobwatch.py:538: in test_a_camera_that_jumps_beyond_what_can_be_followed_is_blind_never_gone
+    assert code == 0 and outcomes == [] and would_run(out) == []
+E   AssertionError: assert (0 == 0 and [{'printer': ...: False, ...}] == []
+E     
+E     Left contains 2 more items, first extra item: {'printer': 'k1se', 'job': 'part.gcode', 'action': 'alert', 'dry_run': False, ...}
+E     Use -v to get more diff)
+_ test_a_camera_that_jumps_beyond_what_can_be_followed_is_blind_never_gone[part.jpg] _
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_jobwatch.py:538: in test_a_camera_that_jumps_beyond_what_can_be_followed_is_blind_never_gone
+    assert code == 0 and outcomes == [] and would_run(out) == []
+E   AssertionError: assert (0 == 0 and [{'printer': ...: False, ...}] == []
+E     
+E     Left contains 2 more items, first extra item: {'printer': 'k1se', 'job': 'part.gcode', 'action': 'alert', 'dry_run': False, ...}
+E     Use -v to get more diff)
+_ test_stringing_debris_on_real_frames_is_warned_once_and_never_stops_the_job __
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_quality_watch.py:163: in test_stringing_debris_on_real_frames_is_warned_once_and_never_stops_the_job
+    (alert,) = quality_only(outcomes)
+    ^^^^^^^^
+E   ValueError: not enough values to unpack (expected 1, got 0)
+____ test_the_monitoring_report_counts_severities_and_keeps_the_worst_frame ____
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_quality_watch.py:214: in test_the_monitoring_report_counts_severities_and_keeps_the_worst_frame
+    assert doc["max_level"] == "warning"
+E   AssertionError: assert 'ok' == 'warning'
+E     
+E     - warning
+E     + ok
+_________ test_a_quality_alert_ships_the_frame_with_the_debris_marked __________
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_quality_watch.py:243: in test_a_quality_alert_ships_the_frame_with_the_debris_marked
+    d = Path(quality_only(outcomes)[0]["evidence_dir"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E   IndexError: list index out of range
+_______ test_the_report_is_written_even_when_a_lost_part_ends_the_watch ________
+/home/ultra/work/sr/u1-care-camera-20261207/tests/test_printer_quality_watch.py:278: in test_the_report_is_written_even_when_a_lost_part_ends_the_watch
+    assert code == 3
+E   assert 0 == 3
+=========================== short test summary info ============================
+FAILED tests/test_printer_jobwatch.py::test_a_healthy_part_stays_present_over_30_layers_of_drift
+FAILED tests/test_printer_jobwatch.py::test_a_detached_part_at_layer_30_is_gone_and_pauses_through_the_drift
+FAILED tests/test_printer_jobwatch.py::test_a_lighting_change_at_layer_30_with_the_part_standing_is_no_finding[part.jpg]
+FAILED tests/test_printer_jobwatch.py::test_a_lighting_change_at_layer_30_with_the_part_standing_is_no_finding[part_dark_room.jpg]
+FAILED tests/test_printer_jobwatch.py::test_a_camera_that_jumps_beyond_what_can_be_followed_is_blind_never_gone[empty.jpg]
+FAILED tests/test_printer_jobwatch.py::test_a_camera_that_jumps_beyond_what_can_be_followed_is_blind_never_gone[part.jpg]
+FAILED tests/test_printer_quality_watch.py::test_stringing_debris_on_real_frames_is_warned_once_and_never_stops_the_job
+FAILED tests/test_printer_quality_watch.py::test_the_monitoring_report_counts_severities_and_keeps_the_worst_frame
+FAILED tests/test_printer_quality_watch.py::test_a_quality_alert_ships_the_frame_with_the_debris_marked
+FAILED tests/test_printer_quality_watch.py::test_the_report_is_written_even_when_a_lost_part_ends_the_watch
+10 failed, 44 passed in 121.85s (0:02:01)

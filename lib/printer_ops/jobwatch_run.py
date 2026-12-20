@@ -360,6 +360,7 @@ class CameraCheck:
         run_dir.mkdir(parents=True, exist_ok=True)
         self.n = 0
         self.last_sha: str | None = None
+        self.selection_key: Any = None
 
     @property
     def reference(self) -> dict[str, Any] | None:
@@ -441,6 +442,26 @@ class CameraCheck:
             self.dir / f"annotated-{self.n % 6}.jpg",
         )
         frame.write_bytes(jpeg)
+        # Selection comes from the same live GET as this observation's filename.
+        selection_args: list[str] = []
+        relearn_selection = False
+        if "object_selection" in o.extra:
+            from printer_ops.object_selection import parse_selection
+            try:
+                selection = parse_selection(o.extra["object_selection"])
+            except ValueError as exc:
+                return PartReading("blind", {"reason": str(exc)}, str(frame))
+            key = (o.filename, selection)
+            if self.selection_key != key:
+                self.archive_state(False)
+                relearn_selection = True
+                self.selection_key = key
+            context_path = self.dir / "object-context.json"
+            context_path.write_text(json.dumps({"filename": o.filename,
+                "frame_sha256": sha, "selection": o.extra["object_selection"]}))
+            selection_args = ["--object-context", str(context_path), "--job", o.filename or ""]
+        elif self.selection_key is not None:
+            return PartReading("blind", {"reason": "object selection telemetry unavailable"}, str(frame))
         argv = [
             "check",
             self.name,
@@ -470,7 +491,9 @@ class CameraCheck:
             argv += ["--prev-ref", str(cached["id"])]
             if isinstance(cached.get("generation"), int):
                 argv += ["--prev-generation", str(cached["generation"])]
-        nums = self.tool(argv)
+        nums = self.tool(argv + selection_args)
+        if relearn_selection:
+            nums["relearn"] = "active/excluded object selection changed; old footprint and votes discarded"
         if (relearn := self.keep_reference(nums)) is not None:
             nums["relearn"] = relearn
         return PartReading(
@@ -521,6 +544,8 @@ class JobWatch:
         self.recheck_at: float | None = None
         self.ended = 0
         self.alerted: set[str] = set()
+        self.pending_alerts: list[dict[str, Any]] = []
+        self.failed_alerts: set[str] = set()
         self.unreadable = 0
         self.last_files: dict[str, str | None] = {}
         self.history: list[dict[str, Any]] = []
@@ -610,6 +635,8 @@ class JobWatch:
             **({"baseline.jpg": str(baseline)} if baseline.is_file() else {}),
             **({"baseline.json": str(receipt)} if receipt.is_file() else {}),
             "footprint.png": str(self.camera.dir / "footprint.png"),
+            **({"object-context.json": str(self.camera.dir / "object-context.json")}
+               if (self.camera.dir / "object-context.json").is_file() else {}),
         }
 
     def poll(self, now: float) -> Observation | None:
@@ -646,17 +673,44 @@ class JobWatch:
                 extra={"observations": self.history, "action": action},
             )
             return 3
-        fresh = [f for f in findings if f.kind not in self.alerted]
-        self.alerted.update(f.kind for f in fresh)
+        self.retry_alerts(o)
+        pending = {f.kind for item in self.pending_alerts for f in item["findings"]}
+        fresh = [f for f in findings if f.kind not in self.alerted | self.failed_alerts | pending]
         if fresh:
-            self.responder.respond(
-                "alert",
-                fresh,
-                layer=o.layer,
-                files=self.alert_files(fresh),
-                extra={"observations": self.history, "action": "alert"},
-            )
+            self.deliver_alert({"findings": fresh, "layer": o.layer,
+                                "filename": o.filename, "files": self.alert_files(fresh),
+                                "extra": {"observations": self.history, "action": "alert"},
+                                "attempts": 0}, o.now)
         return None
+
+    def deliver_alert(self, item: dict[str, Any], now: float) -> None:
+        """Only successful transport acknowledges an alert; preserve original evidence for retries."""
+        outcome = self.responder.respond("alert", item["findings"], layer=item["layer"],
+                                         files=item["files"], extra=item["extra"])
+        if any(s.ok and s.name in ("message", "message_plain") for s in outcome.steps):
+            self.alerted.update(f.kind for f in item["findings"])
+            return
+        item["attempts"] += 1
+        self.say(f"alert delivery FAILED (attempt {item['attempts']}/3); evidence {outcome.evidence_dir}")
+        if item["attempts"] >= 3:
+            self.failed_alerts.update(f.kind for f in item["findings"])
+            return
+        saved = Path(outcome.evidence_dir)
+        item["files"] = {p.name: str(p) for p in saved.iterdir()
+                         if p.name.startswith(("frame.", "baseline.", "footprint.", "object-context."))}
+        item["next_at"] = now + 60
+        self.pending_alerts.append(item)
+
+    def retry_alerts(self, o: Observation) -> None:
+        pending, self.pending_alerts = self.pending_alerts, []
+        for item in pending:
+            other_job = getattr(self.responder, "other_job", lambda: None)
+            if o.filename != item["filename"] or other_job():
+                self.say("discarded pending alert delivery after job identity changed")
+            elif o.now >= item["next_at"]:
+                self.deliver_alert(item, o.now)
+            else:
+                self.pending_alerts.append(item)
 
     def alert_files(self, fresh: list[Finding]) -> dict[str, str | None]:
         """The frames sent with an alert: the quality picture (debris marked) for a quality alert."""
@@ -791,6 +845,7 @@ def build_live(args: Args, cfg: JobConfig) -> tuple[Any, Any, Responder]:
         tg_dry_run=args.tg_dry_run,
         tg_binary=find_tg(),
         verify_s=cfg.verify_s,
+        telegram_topic=cfg.telegram_topic,
     )
     return adapter, source, responder
 
@@ -817,6 +872,7 @@ def build_fixture(args: Args, cfg: JobConfig, clock: Any) -> tuple[Any, Any, Res
         clock=clock,
         sleep=lambda s: None,
         verify_s=cfg.verify_s,
+        telegram_topic=cfg.telegram_topic,
         evidence_fn=lambda p, j, d: "fixture: there is no klippy.log to fetch",
     )
     return adapter, source, responder

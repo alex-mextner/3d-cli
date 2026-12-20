@@ -1276,3 +1276,11 @@ def test_write_devices_fixture_still_loads(env: Path) -> None:
     with fake.serve():
         write_devices(env, k1=fake)
         assert devices.load_devices()["k1se"].watch == {}
+
+
+def test_lost_homing_advice_never_requests_blind_rehoming_on_a_paused_bed() -> None:
+    _, events = started('paused', toolhead={'homed_axes': 'xy'})
+    event = next(e for e in events if e.kind == 'homing_lost')
+    assert 're-home first' not in event.text
+    assert 'inspect' in event.text.lower()
+    assert event.severity == CRITICAL

@@ -583,6 +583,7 @@ class ModelTier:
     runs: int = 0
     _state: dict[str, _ClassState] = field(default_factory=dict)
     _held: list[Finding] = field(default_factory=list)
+    _selection_key: Any = None
 
     def threshold(self, cls: str) -> float | None:
         if cls in self.config.thresholds:
@@ -607,6 +608,10 @@ class ModelTier:
     ) -> list[Finding]:
         """The Findings standing after this frame (scored only if `every_s` has passed)."""
         now = self.clock() if now is None else now
+        key = None if context is None else (context.filename, context.selection)
+        if key != self._selection_key:
+            self.reset_print()
+            self._selection_key = key
         if self.last_run is not None and 0 <= now - self.last_run < self.config.every_s:
             return list(self._held)
         t0 = time.perf_counter()
@@ -619,7 +624,11 @@ class ModelTier:
             min_z = self._min_z(cls)
             st = self._state.setdefault(cls, _ClassState())
             st.score = scores.get(cls, 0.0)
-            judged = thr is not None and (
+            # A global image classifier cannot assign a missing/detached part to an
+            # object ID. Geometric active-object checks handle this after a skip;
+            # full-frame spaghetti classification remains enabled.
+            skipped = context is not None and context.selection is not None and bool(context.selection.excluded_names)
+            judged = not (skipped and cls in ("part_detached", "empty_bed")) and thr is not None and (
                 min_z is None or (context is not None and context.z >= min_z)
             )
             if not judged or thr is None:
@@ -662,6 +671,9 @@ class ModelTier:
         }
         if ctx is not None:
             data["z"] = round(ctx.z, 2)
+            if ctx.selection is not None:
+                data["excluded_objects"] = list(ctx.selection.excluded_names)
+                data["active_objects"] = list(ctx.selection.active_names)
         return Finding(rule.kind, WARNING, text, data)
 
     def report(self) -> dict[str, Any]:

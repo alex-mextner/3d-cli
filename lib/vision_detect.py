@@ -247,7 +247,9 @@ class FrameScorer:
         model: Any = None,
         fixed_bed: Any = None,
         quality: Any = None,
+        min_luma: float = 20.0,
     ) -> None:
+        self.min_luma = min_luma
         self.quality = (
             quality  # vision_quality.QualityTier: print-quality Findings, never p/q
         )
@@ -288,6 +290,16 @@ class FrameScorer:
         return not any(_inside(cx, cy, poly) for poly in self.ignore)
 
     def score_bgr(self, bgr: np.ndarray) -> FrameScore:
+        # Cheap BGR luminance admission; no OpenCV/model call or adaptive-state update yet.
+        channels = bgr[::8, ::8].mean(axis=(0, 1))
+        brightness = float(
+            0.114 * channels[0] + 0.587 * channels[1] + 0.299 * channels[2]
+        )
+        if brightness < self.min_luma:
+            # Do not train geometric/quality references on an unreadable frame.
+            return FrameScore(
+                p=0.0, q=0.0 if self.verifier is not None else None, luma=brightness
+            )
         findings = self._bed_findings(bgr)
         s = self.detector.score_bgr(bgr)
         kept = [b for b in s.boxes if self._allowed(b)]
@@ -324,9 +336,17 @@ class FrameScorer:
                 self.roi, findings = self.geometry.update(
                     bgr, self.context, self._now()
                 )
-        if self.fixed_bed is not None:
+        skipped = self.context is not None and self.context.selection is not None and bool(self.context.selection.excluded_names)
+        if self.fixed_bed is not None and not skipped:
             findings = findings + self.fixed_bed.update(bgr, self._now())
         return findings
+
+    def preview(self, jpeg: bytes) -> FrameScore:
+        """Stateless appearance only: idle snapshots cannot train or report print quality."""
+        observer = FrameScorer(
+            self.detector, self.verifier, self.ignore, min_luma=self.min_luma
+        )
+        return observer(jpeg)
 
     def __call__(self, jpeg: bytes) -> FrameScore:
         return self.score_bgr(decode(jpeg))
@@ -372,6 +392,7 @@ class PrintGeometry:
         self.growth = GrowthWatch() if growth else None
         self.detach = None if detach is None else DetachWatch(detach)
         self.file: str | None = None
+        self._selection: Any = None
         self._key: tuple[Any, ...] | None = None
         self._masks: dict[str, np.ndarray] = {}
 
@@ -381,13 +402,15 @@ class PrintGeometry:
         import vision_geometry as vg
 
         g = self.params
-        key = (ctx.filename, round(ctx.z, 1), shape, ctx.objects)
+        key = (ctx.filename, round(ctx.z, 1), shape, ctx.objects, ctx.selection)
         if key != self._key:
             objs = [[(float(x), float(y)) for x, y in o] for o in ctx.objects]
             z = ctx.z
             grow = max(1, round(g.grow_px * shape[1] / 1920))
+            # Hazard detector keeps the entire original footprint, including skipped regions.
+            hazard_objs = list(ctx.selection.all_polygons) if ctx.selection is not None else objs
             roi = vg.volume_mask(
-                self.cam, z, shape, objs, pad_mm=g.pad_mm, above_mm=g.above_mm
+                self.cam, z, shape, hazard_objs, pad_mm=g.pad_mm, above_mm=g.above_mm
             )
             sil = vg.silhouette_mask(self.cam, z, shape, objs, pad_mm=3)
             self._masks = {
@@ -409,6 +432,11 @@ class PrintGeometry:
                     self.cam, z, shape, objs, z + g.band_mm, z + 3 * g.band_mm
                 ),
             }
+            from vision_exclusions import ignored_mask
+            self._masks["ignored"] = (
+                ignored_mask(ctx.selection, self.cam, z, shape)
+                if ctx.selection is not None else np.zeros(shape, np.uint8)
+            )
             self._key = key
         head = [
             (
@@ -435,10 +463,16 @@ class PrintGeometry:
     ) -> tuple[np.ndarray, list[Finding]]:
         """(ROI for the stage-1 boxes, Findings of the bed-change detectors) for one frame."""
         if (
-            ctx.filename != self.file
+            ctx.filename != self.file or ctx.selection != self._selection
         ):  # another file: no reference frames from the old one
             self.file = ctx.filename
+            self._selection = ctx.selection
             self.reset_print()
+            if ctx.selection is not None:
+                print("vision object selection: " + json.dumps({
+                    "file": ctx.filename, "active": ctx.selection.active_names,
+                    "excluded": ctx.selection.excluded_names,
+                }), file=sys.stderr, flush=True)
         m = self.masks(ctx, bgr.shape[:2])
         findings: list[Finding] = []
         if (
@@ -448,7 +482,7 @@ class PrintGeometry:
         free = 255 - m["head"]
         if self.scene is not None:
             findings += self.scene.update(
-                bgr, ctx.z, now, m["area"], m["silhouette"], m["head"] | m["band"]
+                bgr, ctx.z, now, m["area"], m["silhouette"], m["head"] | m["band"] | m["ignored"]
             )
         if self.detach is not None:
             findings += self.detach.update(
@@ -678,6 +712,7 @@ def build_scorer(
         tier_b,
         fixed_bed,
         quality,
+        min_luma=float((cfg.get("limits") or {}).get("dark_luma", 20.0)),
     )
 
 
@@ -784,20 +819,34 @@ def _detach_fields(scorer: FrameScorer) -> dict[str, Any]:
     }
 
 
+def _once_details(scorer: FrameScorer, active: bool) -> dict[str, Any]:
+    if not active:
+        fields: dict[str, Any] = {"findings": []}
+        if scorer.quality is not None:
+            fields["quality"] = {
+                "status": "not_applicable",
+                "reason": "no confirmed active print; appearance only",
+            }
+        return fields
+    fields = _detach_fields(scorer)
+    if scorer.quality is not None:
+        fields["quality"] = scorer.quality.once_report()
+    if scorer.model is not None and scorer.model.last_scores:
+        fields["model"] = scorer.model.report()
+    return fields
+
+
 def _once_report(
     args: argparse.Namespace, scorer: FrameScorer, monitor: Any, rep: Any, name: str
 ) -> dict[str, Any]:
     frame, score = rep.frame, rep.score
     report = rep.as_json(name)
+    active = report.get("state") in ("printing", "paused")
     if score is None and frame is not None:
-        score = scorer(frame.jpeg)  # not printing: still show what the model sees
+        score = scorer(frame.jpeg) if active else scorer.preview(frame.jpeg)
     if score is not None:
         report.update(_score_fields(score))
-    report.update(_detach_fields(scorer))
-    if scorer.quality is not None:
-        report["quality"] = scorer.quality.once_report()
-    if scorer.model is not None and scorer.model.last_scores:
-        report["model"] = scorer.model.report()
+    report.update(_once_details(scorer, active))
     report["trend"] = round(monitor.tracker.adjusted, 3)
     report["events"] = [e.to_json() for e in rep.events]
     if frame is not None and args.save:
@@ -1127,6 +1176,12 @@ def _record_frame(
     }
     if ctx.objects != objects:  # footprints only when they change
         row["objects"] = objects = ctx.objects
+    if ctx.selection is not None:
+        row["object_selection"] = {
+            "objects": [{"name": name, "polygon": polygon}
+                        for name, polygon in ctx.selection.objects],
+            "excluded_objects": list(ctx.selection.excluded_names),
+        }
     meta.write(json.dumps(row) + "\n")
     meta.flush()
     return objects
@@ -1147,12 +1202,15 @@ def load_replay(path: Path) -> dict[str, tuple[PrintContext, float]]:
                 objects = _footprints(row["objects"])
             if "frame" not in row:
                 continue
+            from printer_ops.object_selection import parse_selection
+            selection = parse_selection(row["object_selection"]) if "object_selection" in row else None
             ctx = PrintContext(
                 row.get("file"),
                 float(row["z"]),
                 float(row["x"]),
                 float(row["y"]),
-                objects,
+                selection.active_polygons if selection is not None else objects,
+                selection=selection,
             )
         except (ValueError, KeyError, TypeError):
             continue  # an error row or a torn last line

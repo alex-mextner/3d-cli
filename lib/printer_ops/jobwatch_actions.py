@@ -125,8 +125,13 @@ class Responder:
         evidence_fn: Callable[[str, str | None, Path], str] | None = None,
         echo: Callable[[str], None] = print,
         glue_note: Callable[[str], str | None] | None = None,
+        telegram_topic: int | None = None,
     ) -> None:
         self.adapter, self.bound = adapter, bound
+        if telegram_topic is not None and (isinstance(telegram_topic, bool) or not isinstance(telegram_topic, int) or telegram_topic <= 0):
+            from errors import UsageError
+            raise UsageError("telegram_topic must be a positive integer")
+        self.telegram_topic = telegram_topic
         self.out_dir, self.dry_run, self.tg_dry_run = (
             out_dir,
             dry_run,
@@ -297,7 +302,7 @@ class Responder:
             ok,
             line
             if ok
-            else f"{line}: exit {r.returncode}: {(r.stderr or r.stdout or '').strip()[:200]}",
+            else f"{line}: exit {r.returncode}: {(r.stderr or r.stdout or '').strip()[:1200]}",
         )
         return ok
 
@@ -309,17 +314,24 @@ class Responder:
     ) -> None:
         """The owner's message: the frame that showed the problem and, next to it, the RAW stored reference the
         judge compared it against (`reference`), so the owner can see both pictures, not only a path."""
+        from printer_ops.jobwatch_message import format_notice
+
         binary = self.tg_binary or "tg"
+        formatted = format_notice(text, out)
         photos = [p for p in (frame, reference) if p]
+        topic = ["--topic", str(self.telegram_topic)] if self.telegram_topic is not None else []
         rich = [
             binary,
             "--tag",
             "problem",
+            *topic,
+            "--format", "html",
             *(a for p in photos for a in ("--photo", p)),
-            text,
+            formatted,
         ]
         if not self.tg(rich, out, "message") and not self.tg_dry_run:
-            self.tg([binary, text], out, "message_plain")
+            # Keep the same validated structure when only an attachment/send fails.
+            self.tg([binary, "--tag", "problem", *topic, "--format", "html", formatted], out, "message_plain")
 
     def reference_note(self, d: Path) -> tuple[str | None, str | None]:
         """-> (the raw reference picture, one line of its metadata) saved in the evidence folder `d` by

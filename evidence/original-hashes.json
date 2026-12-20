@@ -1,0 +1,8 @@
+{
+  "lib/printer_ops/glue.py": "04f3320124f6fc4b4fbb21d6e6c33e27b39ae7a1b16d7ad71906d138533d7622",
+  "lib/printer_ops/jobwatch.py": "a194e2d6378f9737f1b7788a252f8b13f489a6570c1ddad1346f29a70d9ab77f",
+  "lib/printer_ops/jobwatch_run.py": "b21e263751b27e5b45b181d65b833ea967712907566dc93fc46ac65cef4130d7",
+  "lib/printer_ops/jobwatch_actions.py": "50740c9a9ba285b49752a44a6c28a942ad256d298f5beaf243ba9429f4ac4a81",
+  "lib/commands/printer.py": "a07ede1eb337068dbcda38e4dfabe71dbd5d459ddf5ca55d70f60e5ef3ee4530",
+  "lib/printer_ops/jobwatch_quality.py": "cdf130c63ed708cf859a01f6f0a9915daceabe8af62d6ec916386b3ff4236bf9"
+}

@@ -1,0 +1,16 @@
+...........FF                                                            [100%]
+=================================== FAILURES ===================================
+____________ test_required_leveling_checks_live_switch_before_start ____________
+tests/test_plate_care.py:166: in test_required_leveling_checks_live_switch_before_start
+    C.require_bed_leveling('u1',good)
+    ^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'printer_ops.plate_care' has no attribute 'require_bed_leveling'
+_______________ test_leveling_gate_does_not_touch_other_printers _______________
+tests/test_plate_care.py:177: in test_leveling_gate_does_not_touch_other_printers
+    C.require_bed_leveling('k1se',SimpleNamespace(query=forbidden))
+    ^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: module 'printer_ops.plate_care' has no attribute 'require_bed_leveling'
+=========================== short test summary info ============================
+FAILED tests/test_plate_care.py::test_required_leveling_checks_live_switch_before_start
+FAILED tests/test_plate_care.py::test_leveling_gate_does_not_touch_other_printers
+2 failed, 11 passed in 0.11s

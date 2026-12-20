@@ -288,6 +288,7 @@ def quality_numbers(
     roi: list[tuple[float, float]] | None = None,
     annotated: Path | None = None,
     label: str = "",
+    object_selection: Any = None,
 ) -> dict[str, Any]:
     """The numbers of one frame. Region: `roi` when given, else printer `name`'s plate surface at Z, else the
     whole frame. A frame that cannot be decoded or a plate that is out of view is a `blind` answer."""
@@ -304,7 +305,28 @@ def quality_numbers(
         import numpy as np
 
         region, source = np.ones(shape, bool), "whole frame"
+    selection_info: dict[str, Any] = {}
+    if object_selection is not None:
+        from printer_ops.object_selection import parse_selection
+        from printer_ops.devices import get_device
+        from vision_exclusions import ignored_mask
+        import bed_state as BS
+        try:
+            selection = parse_selection(object_selection)
+            if selection.all_excluded:
+                return blind("all objects intentionally excluded; no surface assessment")
+            if selection.excluded_names:
+                if name is None:
+                    return blind("object exclusions require a named calibrated printer")
+                device = get_device(name)
+                cam = BS.camera_model(device, BS.bed_config(device))
+                region &= ignored_mask(selection, cam, z, shape) == 0
+            selection_info = {"excluded_objects": list(selection.excluded_names),
+                              "active_objects": list(selection.active_names)}
+        except ValueError as exc:
+            return blind(str(exc))
     numbers, flecks = measure(img, shrink(region), source)
+    numbers.update(selection_info)
     if annotated is not None and numbers["status"] == "ok":
         annotate(
             img,
@@ -327,6 +349,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--frame", required=True)
     ap.add_argument("--z", type=float, default=0.0)
     ap.add_argument("--roi")
+    ap.add_argument("--object-context")
+    ap.add_argument("--job")
     ap.add_argument("--annotated")
     ap.add_argument("--label", default="")
     ap.add_argument("--json", action="store_true")
@@ -335,15 +359,27 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_check(args: argparse.Namespace) -> dict[str, Any]:
+    jpeg = Path(args.frame).read_bytes()
+    object_selection = None
+    if getattr(args, "object_context", None):
+        import hashlib
+        try:
+            doc = json.loads(Path(args.object_context).read_text())
+            if doc.get("filename") != args.job or doc.get("frame_sha256") != hashlib.sha256(jpeg).hexdigest():
+                return blind("object selection belongs to another job or frame")
+            object_selection = doc["selection"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            return blind(f"unreadable object selection: {exc}")
     whole = args.roi == "whole"
     roi = None if args.roi is None or whole else parse_roi(args.roi)
     return quality_numbers(
-        Path(args.frame).read_bytes(),
+        jpeg,
         name=None if whole else args.name,
         z=args.z,
         roi=roi,
         annotated=Path(args.annotated) if args.annotated else None,
         label=args.label,
+        object_selection=object_selection,
     )
 
 

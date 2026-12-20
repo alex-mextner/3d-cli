@@ -1,0 +1,16 @@
+...F....F                                                                [100%]
+=================================== FAILURES ===================================
+______________ test_detached_monitor_uses_explicit_telegram_topic ______________
+tests/test_jobwatch_message_format.py:48: in test_detached_monitor_uses_explicit_telegram_topic
+    r=Responder(None,SimpleNamespace(printer='u1',filename='x.gcode'),out_dir=tmp_path,
+E   TypeError: Responder.__init__() got an unexpected keyword argument 'telegram_topic'
+____________ test_retry_never_crosses_same_filename_new_native_job _____________
+tests/test_jobwatch_delivery_retry.py:87: in test_retry_never_crosses_same_filename_new_native_job
+    assert len(sender.calls)==1
+E   AssertionError: assert 2 == 1
+E    +  where 2 = len([('alert', [Finding(kind='quality', critical=False, text='test', data={})], {'layer': 1, 'files': {}, 'extra': {'obser..., critical=False, text='test', data={})], {'layer': 1, 'files': {}, 'extra': {'observations': [], 'action': 'alert'}})])
+E    +    where [('alert', [Finding(kind='quality', critical=False, text='test', data={})], {'layer': 1, 'files': {}, 'extra': {'obser..., critical=False, text='test', data={})], {'layer': 1, 'files': {}, 'extra': {'observations': [], 'action': 'alert'}})] = <test_jobwatch_delivery_retry.Sender object at 0x790eeab5ce90>.calls
+=========================== short test summary info ============================
+FAILED tests/test_jobwatch_message_format.py::test_detached_monitor_uses_explicit_telegram_topic
+FAILED tests/test_jobwatch_delivery_retry.py::test_retry_never_crosses_same_filename_new_native_job
+2 failed, 7 passed in 0.16s

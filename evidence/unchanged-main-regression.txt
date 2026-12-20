@@ -1,0 +1,29 @@
+F.FF.F.......................................                            [100%]
+=================================== FAILURES ===================================
+_ test_stringing_debris_on_real_frames_is_warned_once_and_never_stops_the_job __
+/home/ultra/xp/3d-cli/tests/test_printer_quality_watch.py:163: in test_stringing_debris_on_real_frames_is_warned_once_and_never_stops_the_job
+    (alert,) = quality_only(outcomes)
+    ^^^^^^^^
+E   ValueError: not enough values to unpack (expected 1, got 0)
+____ test_the_monitoring_report_counts_severities_and_keeps_the_worst_frame ____
+/home/ultra/xp/3d-cli/tests/test_printer_quality_watch.py:214: in test_the_monitoring_report_counts_severities_and_keeps_the_worst_frame
+    assert doc["max_level"] == "warning"
+E   AssertionError: assert 'ok' == 'warning'
+E     
+E     - warning
+E     + ok
+_________ test_a_quality_alert_ships_the_frame_with_the_debris_marked __________
+/home/ultra/xp/3d-cli/tests/test_printer_quality_watch.py:243: in test_a_quality_alert_ships_the_frame_with_the_debris_marked
+    d = Path(quality_only(outcomes)[0]["evidence_dir"])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+E   IndexError: list index out of range
+_______ test_the_report_is_written_even_when_a_lost_part_ends_the_watch ________
+/home/ultra/xp/3d-cli/tests/test_printer_quality_watch.py:278: in test_the_report_is_written_even_when_a_lost_part_ends_the_watch
+    assert code == 3
+E   assert 0 == 3
+=========================== short test summary info ============================
+FAILED tests/test_printer_quality_watch.py::test_stringing_debris_on_real_frames_is_warned_once_and_never_stops_the_job
+FAILED tests/test_printer_quality_watch.py::test_the_monitoring_report_counts_severities_and_keeps_the_worst_frame
+FAILED tests/test_printer_quality_watch.py::test_a_quality_alert_ships_the_frame_with_the_debris_marked
+FAILED tests/test_printer_quality_watch.py::test_the_report_is_written_even_when_a_lost_part_ends_the_watch
+4 failed, 41 passed in 122.26s (0:02:02)
